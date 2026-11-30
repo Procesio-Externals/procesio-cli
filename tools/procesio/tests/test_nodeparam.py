@@ -968,7 +968,7 @@ def test_handler_add_binding_regenerates_the_designer_copy(monkeypatch):
     assert designer.endswith('return o || "var-flex";')        # the designer copy moved too
 
 
-def _edit_with_findings(monkeypatch, *, stored_valid, before, after):
+def _edit_with_findings(monkeypatch, *, stored_valid, before, after, force=False):
     """node-replace-text on a stored flow whose designer findings are `before`; the edited
     flow's are `after`. Returns (result, the save_flow kwargs)."""
     import copy
@@ -1003,7 +1003,7 @@ def _edit_with_findings(monkeypatch, *, stored_valid, before, after):
     # documentation is not what these tests check (test_docwrite.py does)
     args = SimpleNamespace(id="p1", node="Node (1)", property="Code", find="return 1;",
                            replace="return 2;", expect=None, allow_binding_change=False, dry_run=False,
-                           allow_undocumented=True)
+                           allow_undocumented=True, force=force)
     return nodeparams.node_replace_text(_Client(), args), saved
 
 
@@ -1021,10 +1021,22 @@ def test_surgical_edit_keeps_valid_mark_over_preexisting_findings(monkeypatch):
     assert res["fe_preexisting"] == 1 and res["fe_new"] == []
 
 
-def test_surgical_edit_drops_valid_mark_for_a_finding_it_added(monkeypatch):
-    res, saved = _edit_with_findings(monkeypatch, stored_valid=True, before=[_OLD], after=[_OLD, _NEW])
+def test_surgical_edit_refuses_a_finding_it_added(monkeypatch):
+    """A new designer error stops the save (exit 2, nothing written), as process-create does.
+    Saving it anyway once reported put:true and exit 0 for a process the designer refused."""
+    from tools.procesio.errors import ValidationBlocked
+    with pytest.raises(ValidationBlocked) as exc:
+        _edit_with_findings(monkeypatch, stored_valid=True, before=[_OLD], after=[_OLD, _NEW])
+    report = exc.value.report
+    assert report["put"] is False and report["fe_new"] == [_NEW] and report["fe_preexisting"] == 1
+    assert report["blocked"] is True and report["forced"] is False
+
+
+def test_surgical_edit_drops_valid_mark_for_a_finding_it_added_when_forced(monkeypatch):
+    res, saved = _edit_with_findings(monkeypatch, stored_valid=True, before=[_OLD],
+                                     after=[_OLD, _NEW], force=True)
     assert saved["valid"] is False
-    assert res["fe_new"] == [_NEW]
+    assert res["fe_new"] == [_NEW] and res["put"] is True and res["forced"] is True
 
 
 def test_surgical_edit_never_promotes_a_flow_stored_invalid(monkeypatch):

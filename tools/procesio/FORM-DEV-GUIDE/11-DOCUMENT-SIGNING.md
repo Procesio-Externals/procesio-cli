@@ -89,18 +89,20 @@ export shape; the lint flags it).
   sign carries `signatureSpot`, which becomes a required SIGNATURE spot of theirs). Until they
   add a signature they can move or resize it, and **Place again** removes it. Still place a
   spot when the position on the page matters: otherwise the signer picks it.
-- ⚠ The exception: a FILLER with no spot and `setupEditable: false` on a public form is stuck
-  (measured). There is no Sign button, a click on the PDF does nothing, and the submit stays
-  blocked on "Sign the document before submitting - it is sent with your signature". The
-  designer no longer warns about this; the form lint does. With `setupEditable` on, the same
-  design works. On a private form that block does not apply: by the source, the signer signs
-  on their turn after the submit (not measured).
+- This includes a public form's FILLER with no spot and `setupEditable: false`, since
+  form-runtime v1.34.0 (ui-builder 1.49, PRC-5954; prod 2026-11-16). Measured 2026-11-30: **Sign**
+  shows, then "Click the document where you sign", a click places the block (the block-field
+  rows above the signature) and opens the Sign dialog; after signing the element reads "Signed -
+  sent with the form" with **Place again** and **Cancel signing**. On v1.33.0 the same design was
+  stuck (no Sign button, the submit blocked), so on an installation whose form runtime is older
+  place a spot or leave `setupEditable` on. On a private form the signer signs on their turn
+  after the submit (by the source, not measured).
 - Limits per envelope: 50 signers, 1000 spots, 10 rows per block, a draft of at most 1 MB.
 
 ## 5. Toggles
 
 `setupEditable` (default on): off sends the document exactly as designed, and the filler only
-signs (mind the exception in step 4). `fieldsEditable`: whether the preparer may rename, add or remove block rows.
+signs (with no spot of theirs they still place their own; see step 4 for older runtimes). `fieldsEditable`: whether the preparer may rename, add or remove block rows.
 `allowDecline` (default on) only hides **Decline**: the Web API does not check it, so an API
 caller can still decline. `required`: a document must be attached before submit.
 `maxHeight` (e.g. `600px`) scrolls the PDF inside the element instead of showing it whole.
@@ -208,3 +210,31 @@ FILLER without a SIGNATURE spot on a locked setup (see step 4), a MEMBER without
 and an inline PDF. To see it rendered, publish (`form-update --is-private false --status 1`,
 FILLER-only designs) and open `https://forms.procesio.app/forms/<form id>#<workspace id>`: the
 PDF shows with the placed blocks and a Sign button.
+
+## Public signers and external parties: what the API allows (measured 2026-11-29)
+
+Measured on Main-PROD while evaluating native signing for a two-party contract (an outside client, then a workspace member). Outcome: one envelope cannot hold an outside signer and a member; a public signer cannot decline; the signed PDF has no certificate page. Two chained envelopes work as a fallback.
+
+1. A public envelope can be prepared and sent entirely over the API, anonymously, before the signer opens anything: multipart create, then an anonymous `POST api/Form` whose `data.valueMap[<element uuid>]` is `{envelopeId, status: "DRAFT", signedFileId: null}`, then the public send. The minimal SetFormDto in step 3 above was accepted. Only the token holder can sign afterwards.
+2. The envelope's `elementId`, the `valueMap` key and the SIGNER step id (`nextStep.id` in `api/Form/assigned`) are all the element's top-level uuid, not its `name`.
+3. A public envelope's `createdById` is the form owner, so its completion e-mail goes to the owner. An anonymous `POST api/Form` lists the owner as the submitter.
+4. Signing e-mails (measured): `Signing update: <document name>` from `PROCESIO <nocode@procesio.com>`, English, status line, chain head, "View document" link to `/admin/form-assignments/<submission>#<workspace>`, no attachment. The decline e-mail has no reason. The sender in the first step is not e-mailed.
+5. An owner's in-app draft save on a public draft is accepted when every party is a member, which drops the public signer. A party carrying an e-mail is refused with 714, even the draft's own public party.
+6. There is no public decline route: `POST .../public/envelope/{id}/my-session/decline` answers a bare 401 "Unauthorized". A public route called with a session answers 404, code 710.
+7. Deleting the submission voids a sent envelope; the public sign then answers 409, code 711, with state VOIDED.
+8. The signed PDF carries no PDF signature and no certificate page (producer iText 7.2.3). `originalHash` and `currentHash` are SHA-256 of the source and signed file bytes (checked). In a chain of two envelopes, the second one's `originalHash` equals the first one's signed hash.
+9. DATE_SIGNED is stamped as `29 Nov 2026` whatever `timeZone` says; PRINTED_NAME is first plus last name as given at creation.
+10. CORS (preflight): `https://forms.procesio.app` is allowed with credentials on the public create, public sign, in-app create and `api/Form` routes; other origins get no ACAO. A signing page hosted anywhere else must go through a backend.
+11. No Web-Api endpoint returns the audit trail (source, 19.11.2026).
+12. The tool runs the public lifecycle (shipped 2026-11-30; the generic actions inject the session, which the public routes refuse, and do not cover the multipart create):
+
+    | action | what it does |
+    |---|---|
+    | `form-signing-public-create --form-id --pdf --first-name --last-name [--email] [--element-id] [--spots-file]` | anonymous multipart create (+ the spots for the one party); stores the token in Credential Manager as `agents-and-tools:procesio:signing-token-<envelope id>` and prints only that target |
+    | `form-signing-public-submit --envelope-id` | anonymous `POST api/Form` naming the envelope; form and element are read from the envelope |
+    | `form-signing-public-send --envelope-id --submission-id` | the public send with the stored token: SENT, expires 14 days later |
+    | `form-signing-public-start` | the three above in order; a failure stops it with `signing_incomplete`, naming what was created and how to undo it |
+    | `form-signing-public-status --envelope-id` | the owner's read: status, dates, both hashes, `signedFileId` (under `document`), the submission (`formId`), each party |
+    | `form-signing-public-void --submission-id` | deletes the submission (the envelope reads VOIDED) and the stored token |
+
+    Public calls go out on a fresh session with no cookie, API key or workspace header; one that carries an identity is refused before it is sent. A missing token is `token_missing`. Send, start and void are classed irreversible. Signing stays with the token holder (there is no action for it, and no public decline exists). Live-checked 2026-11-30 on a scratch public form: start reached SENT, a sign as the token holder made it COMPLETED (party SIGNED, `currentHash` changed), and a void on a second envelope read VOIDED.

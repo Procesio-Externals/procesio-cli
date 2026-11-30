@@ -65,9 +65,17 @@ actions:
   - name: audit
     description: >-
       Static best-practice + correctness audit of a process (action count, slow
-      actions, error handling, inline secrets, designer-vs-runtime parity).
+      actions, error ports per node family counted from the real ports, inline SQL,
+      disabled nodes, Decisionals without a Default, inline secrets,
+      designer-vs-runtime parity), or with --all a census of the whole workspace
+      (--dump a workspace-dump folder, else it dumps the live workspace first) with
+      its call graph: callers, duplicate titles, calls nothing resolves.
     args:
-      - {name: process-id, type: string, required: true, description: process (project) id to audit}
+      - {name: process-id, type: string, required: false, description: "process (project) id to audit (or --all for the workspace)"}
+      - {name: all, type: boolean, default: false, description: "census of the whole workspace: every process audited and summed, with callers, duplicate titles and calls nothing resolves"}
+      - {name: dump, type: string, description: "census of a workspace-dump folder, read offline (implies --all)"}
+      - {name: out, type: string, description: "with --all: write the live dump here and keep it (default: a temporary folder, removed after reading)"}
+      - {name: search, type: string, description: "with --all: only processes whose name matches"}
       - {name: profile, type: string, description: procesio credential profile to use}
       - {name: workspace-id, type: string, description: "workspace GUID the process lives in (required whenever it is not the profile's default workspace)"}
 

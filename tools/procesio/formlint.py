@@ -334,10 +334,11 @@ def _spot_geometry_problem(s: dict) -> str | None:
 def lint_document_signing(data: Any) -> list[str]:
     """Traps in a document-signing element's design that the server stores without a word
     and that only show when someone tries to sign: a spot whose party is not a signer, a
-    FILLER with no SIGNATURE spot while setupEditable is off (a signer without a spot may
-    place their own since form-runtime v1.33.0, but on a public form this filler gets no way
-    to, and the submit stays blocked), a MEMBER with no user, more than one FILLER, geometry
-    off the page, and a PDF stored inline."""
+    MEMBER with no user, more than one FILLER, geometry off the page, and a PDF stored
+    inline. A signer with no SIGNATURE spot is not one: they place their own (form-runtime
+    v1.33.0), and since v1.34.0 (ui-builder 1.49, PRC-5954) that includes a public form's
+    FILLER with setupEditable off, which earlier had no way to sign (measured on prod
+    2026-11-30: click the PDF, sign, Place again)."""
     out = []
     for el in _elements(data):
         if not isinstance(el, dict) or el.get("type") != "document-signing":
@@ -370,7 +371,6 @@ def lint_document_signing(data: Any) -> list[str]:
         if len(signers) > _MAX_SIGNERS or len(spots) > _MAX_SPOTS:
             out.append(f"document-signing {who}: at most {_MAX_SIGNERS} signers and "
                        f"{_MAX_SPOTS} spots per envelope")
-        signed = set()
         for sp in spots:
             if not isinstance(sp, dict):
                 continue
@@ -382,21 +382,12 @@ def lint_document_signing(data: Any) -> list[str]:
             if stype not in _SPOT_TYPES:
                 out.append(f"document-signing {who}: spot {sid!r} type {stype!r} is not one of "
                            f"{sorted(_SPOT_TYPES)}")
-            if stype == "SIGNATURE":
-                signed.add(sp.get("partyId"))
             if len(str(sp.get("value") or "")) > _MAX_TEXT or len(str(sp.get("label") or "")) > _MAX_LABEL:
                 out.append(f"document-signing {who}: spot {sid!r} text is limited to "
                            f"{_MAX_TEXT} characters and its label to {_MAX_LABEL}")
             problem = _spot_geometry_problem(sp)
             if problem:
                 out.append(f"document-signing {who}: spot {sid!r} {problem}")
-        stuck = [s.get("id") for s in signers if isinstance(s, dict)
-                 and str(s.get("kind") or "MEMBER").upper() == "FILLER"
-                 and s.get("id") and s.get("id") not in signed]
-        if stuck and _cfg_value(el, "setupEditable") in (False, "false"):
-            out.append(f"document-signing {who}: FILLER signer {stuck} has no SIGNATURE spot and "
-                       f"setupEditable is off; on a public form that filler gets no way to sign "
-                       f"and the submit stays blocked, so place a spot or turn setupEditable on")
         doc = _cfg_value(el, "document")
         if isinstance(doc, dict) and str(doc.get("src") or "").startswith("data:"):
             out.append(f"document-signing {who}: the PDF is inline in the form (a data: URL); "
@@ -519,6 +510,73 @@ def lint_event_scripts(data: Any) -> list[str]:
     return out
 
 
+def lint_carousel(data: Any) -> list[str]:
+    """A carousel shows the slides its `slides` config names. One with no slide shows an empty
+    frame; a `carousel-slide` child missing from the list exists and is never shown; a name in
+    the list with no slide behind it shows nothing for that position. A carousel anywhere inside
+    another carousel is refused by the designer (ui-builder 1.51 / 0.201, `isCarouselInCarousel`)
+    and has no runtime guard, so the API save is the only way to write one."""
+    elements = _elements(data)
+    by_id = {e.get("id"): e for e in elements if e.get("id")}
+    out = []
+    for el in elements:
+        if el.get("type") != "carousel":
+            continue
+        name = _cfg_value(el, "name") or el.get("id")
+        seen, parent = set(), by_id.get(el.get("parentId"))
+        while parent is not None and parent.get("id") not in seen:
+            seen.add(parent.get("id"))
+            if parent.get("type") == "carousel":
+                outer = _cfg_value(parent, "name") or parent.get("id")
+                out.append(f"carousel {name!r} sits inside carousel {outer!r}: the designer "
+                           f"refuses a carousel inside another one's slides; move it out")
+                break
+            parent = by_id.get(parent.get("parentId"))
+        listed = _cfg_value(el, "slides")
+        listed = list(listed) if isinstance(listed, list) else []
+        kids = [e for e in elements if e.get("parentId") == el.get("id")
+                and e.get("type") == "carousel-slide"]
+        kid_names = [_cfg_value(k, "name") for k in kids]
+        if not kids:
+            out.append(f"carousel {name!r} has no slide: add carousel-slide children "
+                       f"(`children` in form-create) or it shows an empty frame")
+            continue
+        unlisted = [n for n in kid_names if n not in listed]
+        if unlisted:
+            out.append(f"carousel {name!r}: slide(s) {unlisted} are not in its `slides` list, "
+                       f"so they are never shown")
+        missing = [n for n in listed if n not in kid_names]
+        if missing:
+            out.append(f"carousel {name!r} lists slide(s) {missing} that do not exist")
+    return out
+
+
+def lint_config_ranges(data: Any) -> list[str]:
+    """A number config outside the range the designer's own input allows (`min` / `max` on the
+    element's golden config, ui-builder 1.48+): autoplayInterval 1-60, transitionDuration
+    0-3000 ... The save accepts it; the designer could not have written it."""
+    from tools.procesio.dto.form import builder
+    out = []
+    for el in _elements(data):
+        try:
+            golden = builder._golden(el.get("type"))
+        except Exception:  # noqa: BLE001 - an element type with no golden has no ranges
+            continue
+        limits = {c.get("key"): (c.get("min"), c.get("max")) for c in golden.get("configs") or []
+                  if c.get("min") is not None or c.get("max") is not None}
+        for c in el.get("configs") or []:
+            lo, hi = limits.get(c.get("key"), (None, None))
+            value = c.get("value")
+            if (lo is None and hi is None) or isinstance(value, bool) \
+                    or not isinstance(value, (int, float)):
+                continue
+            if (lo is not None and value < lo) or (hi is not None and value > hi):
+                name = _cfg_value(el, "name") or el.get("id")
+                out.append(f"{el.get('type')} {name!r}: {c.get('key')} = {value} is outside "
+                           f"{lo}..{hi}, the range the designer allows")
+    return out
+
+
 def lint_form_data(data: Any) -> list[str]:
     """All structural (element-level) lints for a form's Data."""
     return (lint_phantom_parent(data)
@@ -527,4 +585,6 @@ def lint_form_data(data: Any) -> list[str]:
             + lint_string_boolean_conditions(data)
             + lint_field_names(data)
             + lint_document_signing(data)
+            + lint_carousel(data)
+            + lint_config_ranges(data)
             + lint_event_scripts(data))

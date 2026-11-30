@@ -35,6 +35,78 @@ sent, not the echoed `pageItemCount`, which shrinks to the total on page 1); wai
 empty page never terminates while rows exist. With `totalItemCount: 0` and `pageNumber > 1`
 the envelope can report `pageNumber: 0`.
 
+## ⚠ `/instances` alone misses finished runs: `list-instances` reads live first, then history, and merges them
+
+`list-instances` used to read `/instances` alone. Finished runs leave that tier within minutes,
+so it answered `totalItemCount: 0` for a process whose `/instances/count` was 10, and every
+reader (agents, and PROCESIO AI through its `procesio_list_instances` MCP tool) concluded "it
+never ran". It now reads both tiers by default:
+
+- **Live first, then history.** A move writes the history row before it deletes the live one,
+  so a run that moves during the read is seen in both tiers (merged into one row), never in
+  neither. Reading history first could miss it.
+- **Merged newest first, one row per instance id**, each tagged `source`: `live`, `history`,
+  or `both` (caught mid-move; the history copy is kept). Sorted on `createdOn` parsed as UTC,
+  not compared as text (the tiers write it differently, see below).
+- **History window `auto` (default): `this-year` (8), then `last-year` (13).** The two buckets
+  are disjoint and ordered, so reading them in turn is one newest-first list reaching 12 to 24
+  months back. `--history-window <name|number>` reads one bucket; `--history-month YYYY-MM`
+  reads one month (`CertainMonth=14`, `monthFilter` = the month's first day) for older runs.
+- **Exact paging.** Page `p` of size `n` needs at most the first `p*n` rows of each tier; each
+  tier is read from page 1 and stops at `ceil(total / n)` (the past-the-end rule above). A
+  page past the merged end comes back EMPTY with `next` saying so, unlike the raw endpoints.
+  A bucket whose rows are not needed for the page is still counted, with a 1-row read.
+- **`totalItemCount`** = live total + history total of the buckets read - instances found in
+  both tiers on the pages read. The output states this in `totalItemCountBasis`, with the
+  per-tier figures under `sources`. A run mid-move outside the pages read can be counted twice
+  for a few minutes; it is never dropped from the list.
+- **`--status`** goes to the live tier as `filterStatus` (exact). History has no status
+  filter, so its rows are filtered client-side while scanned (pages of 100); the history
+  count is exact only once a bucket is scanned to its end, otherwise `totalItemCountExact`
+  is `false` and the total is a lower bound.
+- **`--live-only`** keeps the old single-tier read (same query, rows tagged `source: live`);
+  an empty answer carries a `next` that says finished runs are elsewhere.
+
+## History buckets are calendar periods, and the two tiers write time differently (measured 2026-11-25)
+
+- ⚠ **Which `filter` buckets hold a run made ~20 hours earlier:** `Last24Hours` (2) through
+  `ThisYear` (8) did, and so did an omitted `filter` (the endpoint default `Last30Days`).
+  `LastHour` (1) did not (correct). `LastMonth` (9), `LastQuarter` (10), `Last3Months` (11),
+  `Last6Months` (12) and `LastYear` (13) answered 0: they are PREVIOUS calendar periods, and
+  `Last3Months` / `Last6Months` leave out the current month. Neither is a safe "recent" window.
+- ⚠ **Timestamps differ per tier.** Live rows: `2026-01-02T03:04:05.1234567Z` (7-digit
+  fraction, `Z`). History rows: `2026-01-02T03:04:05`, no zone, ROUNDED to the second, and
+  also UTC (a run created at `:48.709Z` live reads `:49` in history). Text comparison orders
+  them wrongly inside a second; parse both as UTC.
+- **Tier move took about 5 minutes**: runs finished at `11:12:40` and `11:12:49` UTC were still
+  live at `11:17`, in history at `11:18`.
+- `/instances` answered a call with NO paging parameters (page 1, `pageItemCount: 0` echo);
+  `/history` declares both as required. `filterStatus` accepts the numeric FlowStatus.
+- **`GET /api/Projects/{id}/archive` answered HTTP 500 (`statusCode` 100)** for a process with
+  history rows, so it is not a usable third tier on that installation; `list-instances` does
+  not read it.
+
+## ⚠ Process-named fields on a run (isValid, description) are not the process's
+
+An instance (`/status` `instance`) and every run row carry fields named like the process's
+own, which the platform does not fill for a run. Measured on runs of a process that validates
+(`isValid: true` on `get-process`) and is documented (non-empty `description`): every run read
+`isValid: false`, `description: null`, `active: false`, `createdBy` / `updatedBy` /
+`createdById` / `updatedById: null`, and `parentFlow` held all-zero GUIDs (no parent).
+
+- `get-instance-status` and `list-instances` therefore DROP `isValid` and `description` while
+  they hold that unfilled value (`false`/`null`), and say why under `omitted_fields`. A value
+  the platform does fill (`isValid: true`, a non-empty description) is kept, so a release
+  that starts filling them shows them again.
+- Read the process's validity with `process-validate` (or `isValid` on `get-process`), and its
+  description with `get-process` or `process-docs`.
+- `active` is left in: on a run it is not the process's activation state, but its meaning for a
+  run still in progress is not measured.
+- `run-process` without `--synchronous` now adds a `next` hint BESIDE `result` (never inside
+  it, so `result.instanceId` reads as before): poll `get-instance-status` to a terminal status,
+  or run with `--synchronous`. A synchronous run whose wait ran out (non-terminal `status`)
+  gets the same hint.
+
 ## Traps (each cost a real diagnosis)
 
 - ⚠ **`timeConsumed` / `totalTimeConsumed` are billed MILLISECONDS, not wall time.** To know how
@@ -50,7 +122,8 @@ the envelope can report `pageNumber: 0`.
   the endpoint default is `Last30Days=5`. Probe more than one window before concluding empty.
 - ⚠ **`/instances/count` and `/instances` report different tiers.** The count can equal
   the **history** total while the live `/instances` list is **empty** (finished runs have
-  left the live tier). For finished runs read `/history` (right window), not `/instances`.
+  left the live tier). For finished runs read `/history` (right window), not `/instances`. `list-instances` reads both tiers by default (section above); `--live-only` is the
+  single-tier read.
 - ⚠ **A history/instance list ROW carries no variables.** camelCase, ~26 fields: identity
   = `id` (instance id) + `parentId` (the process id) + `title` + trigger (`formName` /
   `webhookName` / `scheduleName`); timing = `createdOn` / `updatedOn` / `timeConsumed` /
@@ -73,8 +146,12 @@ the envelope can report `pageNumber: 0`.
   action). `/output` (`GetInstanceOutput`) is deprecated ("Not used by FE+BE"); prefer
   `/status`. Casing: **live reads are camelCase; export bundles are PascalCase** - running
   one shape's keys against the other yields a census of zeros.
-- ✅ **With `isArchived=true` (the `get-instance-status` default) a recent finished run DOES carry
-  its values, in `defaultValue`.** Observed 2026-11-17 on runs one day old: INPUT (10) and OUTPUT
+- ✅ **A recent finished run's `/status` with `getVariables=true` DOES carry its values, in
+  `defaultValue`.** (Corrected 2026-11-30: `get-instance-status` sends no `isArchived` at all, and the
+  values come back on that plain read. With `isArchived=true` the same same-day run answered 400 code
+  450 "Database requested information not found." (target `flow`), so do not add it. Process-Monitor
+  v3.2.0's source answers 403 "Archive storage not enabled." on archive reads where the archive is
+  off.) Observed 2026-11-17 on runs one day old: INPUT (10) and OUTPUT
   (30) variables held the run's real values (lists as JSON), and PROCESS (20) ones mostly too, before
   any retention cleanup. That makes `/history` (filter `8`, this year) + one `/status --variables`
   per run a complete read-only way to learn a process's real data shapes, without running anything.
@@ -159,8 +236,18 @@ rely on them:
   `{instanceId}` and launches asynchronously.** To get the run's output in one call pass
   **`--synchronous`** (`run-process --id … --synchronous --timeout N`) - it polls to a terminal
   status and returns `{instanceId, status, variable{<name>: <value>}, error}`. Without it you get
-  the id and nothing else. `run-process-with-file` already publishes → uploads → launches →
+  the id and nothing else (plus a `next` hint beside `result` that says so). `run-process-with-file` already publishes → uploads → launches →
   **polls** → returns that same output shape, so it needs no flag.
+- ⚠ **A caller that shells out per call waits by accident; one that calls in-process does not.**
+  The asynchrony above is survivable through a CLI because launching a fresh subprocess for the
+  next call takes seconds, which happens to cover a short run. Move the same sequence into one
+  process - import the client, launch, read the output - and the read lands before the flow
+  finishes. The variables come back unset, which is indistinguishable from a flow that returned
+  nothing, so EVERY assertion fails at once on a healthy workspace and the fault looks like the
+  system rather than the caller. **The tell is breadth:** one broken guard fails one check,
+  while an unwaited run fails everything that reads an answer. Wait for a terminal status (or
+  run synchronously) before reading, and do not treat a working CLI script as proof that the
+  sequence is safe in-process.
 - ⚠ **A finished instance's output can be UNREADABLE afterwards, so capture at run time.**
   Measured 01/09/2026 on finished scratch instances (status 50, minutes old): `/status`
   (`get-instance-status`) returned **HTTP 400 / statusCode 450 "Database requested information not
@@ -261,3 +348,26 @@ list last). A step that cannot read its data stops the move for a retry instead 
 instance with missing variables, values or actions, so such an instance stays under `/instances`
 longer; it is still force-moved after 7 days. A failed lookup of the workspace's retention setting
 now stops the move too, instead of being read as "no setting".
+
+## The output call does NOT carry every variable a flow used - assert on the answer, not the internals
+
+`get-instance-output` returns a subset of a flow's variables. Internal working variables - the
+HTTP status a call came back with, an intermediate verdict string, a row count a guard computed -
+can come back absent, indistinguishable from "the node never ran".
+
+**Why it matters.** This is a trap for exactly the test you most want to write. Checking that a
+guard actually executed by asserting its status variable is non-empty tests whether the OUTPUT
+CALL carries that variable, not whether the guard ran; the assertion fails on working code and
+suggests the guard is being skipped. That misreading is especially easy right after fixing a bug
+whose signature WAS a skipped guard.
+
+**How to apply:**
+
+* assert on what the caller can see: the result object the flow is built to return, and the
+  message a person would read. A guard that ran is proved by the specific refusal only that
+  guard can produce, not by its internal counter
+* an error variable a node is explicitly wired to IS returned, so it is safe to assert on - check
+  `variableErrorId` on the action to know whether one exists. A node with no error variable has
+  nowhere to report, so its throw is invisible to the caller (see the node-code notes)
+* when a variable comes back absent, confirm which it is before concluding anything: a run whose
+  observable answer is correct had the branch run, whatever the internals show

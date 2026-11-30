@@ -127,11 +127,12 @@ def test_unknown_id_is_reported():
 # -- rename_actions (handler) -------------------------------------------------
 
 def test_dry_run_does_not_save():
+    """A dry run runs the save gate (the runtime validator does not persist) and writes nothing."""
     c = FakeClient(_flow_camel())
     out = pn.rename_actions(c, _args(map='{"aaaa1111": "Extrage nume"}', dry_run=True))["result"]
-    assert out["saved"] is False and out["dry_run"] is True
+    assert out["saved"] is False and out["dry_run"] is True and out["would_save"] is True
     assert out["renamed_count"] == 1
-    assert c.puts == [] and c.posts == []
+    assert c.puts == [] and [p for p, _ in c.posts] == ["/api/Projects/validate"]
 
 
 def test_validates_then_saves():

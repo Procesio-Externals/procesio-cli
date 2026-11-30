@@ -41,26 +41,27 @@ routing:
   - switch procesio environment / work on PROCESIO Main-QA / Main-DEV / a client env
   - list / add / set the default procesio environment (<Client>-<ENV>); bind a credential to an environment
   - run procesio against QA / DEV / staging / a client installation
+  - send a PDF for signature to an outside signer (no PROCESIO account) / public signing envelope; void or read a public envelope
   primary_action: run-process
-  example: 'procesio list-processes   (run: procesio run-process --id <id> --payload ''{...}'')'
+  example: 'procesio list-processes   (run and get the outputs: procesio run-process --id <id> --payload ''{...}'' --synchronous --timeout 120; without --synchronous it only starts the run and returns an instanceId)'
 secrets:
 - name: credentials
   description: JSON index of stored credential profiles. Profiles live under agents-and-tools:procesio:cred-<name>
     (API keys and username/password accounts). Manage with add-credential / list-credentials.
 - name: form-code-key
   optional: true
-  description: AES passphrase used to encrypt a form's Data.code blob (the designer's
-    'Switch to code' CSS + JavaScript). Required only to build forms WITH form-level
-    CSS/JS; theme, element styles, and element events do not need it. It is a STATIC
-    PLATFORM key, one per INSTALLATION (the same on every workspace of it, not
-    guaranteed to match on another), so it is stored PER ENVIRONMENT as
-    form-code-key@<environment> (e.g. form-code-key@Main-QA). This bare name is the
-    DEFAULT environment's key and is never used for another one, because a blob
-    encrypted with another installation's key blanks the form. Not a per-user
-    credential - it is not
-    issued or generated per person, so it is obtained from someone who already holds
-    it, or read from the webapp bundle that performs the AES step. Optional because
-    without it every other procesio action works, and only form-level code fails.
+  description: >-
+    OPTIONAL OVERRIDE of the passphrase a form's Data.code blob (the
+    designer's 'Switch to code' CSS + JavaScript) is AES-encrypted with. The passphrase is
+    PUBLIC, not a credential: the installation's web app ships it in the JavaScript every
+    browser loads, and this tool carries the value of PROCESIO's own installations
+    (Main-PROD, Main-QA, Main-DEV; form_code_keys.py), so nothing needs storing there. It is
+    one per INSTALLATION (the same on every workspace of it, not guaranteed to match on
+    another): for a client installation that uses another value, store
+    form-code-key@<environment> or put form_code_key on its environments.json entry. This
+    bare name overrides the DEFAULT environment only (the web platform hands an on-premise
+    installation's value this way) and is never used for another one, because a blob
+    encrypted with another installation's key blanks the form.
 healthcheck:
   action: check-auth
   label: "auth check (active environment)"
@@ -86,9 +87,11 @@ requires:
   - name: playwright-chromium
     kind: browser
     why: >
-      process-screenshot opens the Process Designer in a headless Chromium. `uv sync`
-      installs the Playwright package, not the browser binary, and Playwright is imported
-      lazily, so every other procesio action works and only that one fails without it.
+      process-screenshot opens the Process Designer in a headless Chromium, and the form
+      kit's behavioural tests (tests/test_form_kit_runtime.py) run its JavaScript there.
+      `uv sync` installs the Playwright package, not the browser binary, and Playwright is
+      imported lazily, so every other procesio action works and only those fail (the tests
+      skip, naming this install) without it.
     check: '{python} -c "from playwright.sync_api import sync_playwright; p=sync_playwright().start(); p.chromium.executable_path; p.stop()"'
     install: uv run playwright install chromium
 
@@ -101,6 +104,172 @@ procesio_credential:
   adapter: procesio-profile
 
 actions:
+- name: aat-ask
+  description: 'Send one chat turn to PROCESIO AI (the dashboard assistant, AAT) and wait for it: POST /api/aat/messages then poll. Returns status, the answer, artifacts, status transitions and timing (wall + server). --session-id continues a conversation; --no-wait returns at once.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: message
+    type: string
+    required: false
+    description: the chat turn to send
+  - name: message-file
+    type: string
+    required: false
+    description: UTF-8 file holding the chat turn (avoids shell quoting)
+  - name: session-id
+    type: string
+    required: false
+    description: 'continue this conversation (default: a new one)'
+  - name: no-wait
+    type: boolean
+    required: false
+    description: return as soon as the turn is accepted (poll later with aat-status)
+  - name: timeout
+    type: number
+    required: false
+    description: seconds to wait for a terminal status (default 1800)
+  - name: poll-interval
+    type: number
+    required: false
+    description: seconds between status polls (default 5.0)
+- name: aat-cancel
+  description: Stop a running PROCESIO AI chat turn (--message-id) or autonomous run (--run-id).
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: message-id
+    type: string
+    required: false
+    description: a chat turn's id
+  - name: run-id
+    type: string
+    required: false
+    description: an autonomous run's id
+- name: aat-goal
+  description: Start a PROCESIO AI autonomous run (POST /api/aat/runs) with a goal and wait for it; returns status, steps/notes, transitions and timing. --max-steps caps the planner.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: goal
+    type: string
+    required: false
+    description: the goal for the autonomous run
+  - name: goal-file
+    type: string
+    required: false
+    description: UTF-8 file holding the goal
+  - name: session-id
+    type: string
+    required: false
+    description: 'run inside this conversation (default: a new one)'
+  - name: max-steps
+    type: integer
+    required: false
+    description: override the default cap on planner steps
+  - name: no-wait
+    type: boolean
+    required: false
+    description: return as soon as the turn is accepted (poll later with aat-status)
+  - name: timeout
+    type: number
+    required: false
+    description: seconds to wait for a terminal status (default 1800)
+  - name: poll-interval
+    type: number
+    required: false
+    description: seconds between status polls (default 5.0)
+- name: aat-sessions
+  description: List PROCESIO AI conversations, or one conversation's chat lines with --session-id.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: session-id
+    type: string
+    required: false
+    description: list this conversation's chat lines instead of the sessions
+  - name: cursor
+    type: string
+    required: false
+    description: the nextCursor of a previous page
+- name: aat-settings
+  description: Which AI credential and AI-assistant API key PROCESIO AI uses in this workspace (names and ids only, never a secret).
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+- name: aat-status
+  description: Status and result of one PROCESIO AI chat turn (--message-id) or autonomous run (--run-id).
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: message-id
+    type: string
+    required: false
+    description: a chat turn's id
+  - name: run-id
+    type: string
+    required: false
+    description: an autonomous run's id
 - name: add-credential
   description: Store a new credential profile (apikey or userpass) in Credential Manager.
   args:
@@ -269,7 +438,7 @@ actions:
     required: false
     description: 'name of the copy (default: the source credential''s name)'
 - name: credential-create
-  description: Create a PROCESIO credential from a validated config (build->validate->POST->re-GET). --config carries the WHOLE definition in ONE call - not a skeleton to fill in later. There is no separate add/insert step afterwards. --dry-run previews the DTO without creating; --brief returns an outline of the object in place of the object.
+  description: 'Create a PROCESIO credential from --config (format: tools/procesio/dto/credential/description.md; schema: config.schema.json beside it). build->validate->POST->re-GET. --config carries the WHOLE definition in ONE call - not a skeleton to fill in later. There is no separate add/insert step afterwards. --dry-run previews the DTO without creating; --brief returns an outline of the object in place of the object.'
   args:
   - name: profile
     type: string
@@ -286,7 +455,7 @@ actions:
   - name: config
     type: string
     required: false
-    description: resource config as a JSON object
+    description: 'the credential config as a JSON object. Format: tools/procesio/dto/credential/description.md (the reference, with examples); JSON Schema: tools/procesio/dto/credential/config.schema.json'
     schema: &id001
       $schema: https://json-schema.org/draft/2020-12/schema
       title: PROCESIO Credential config
@@ -308,6 +477,12 @@ actions:
           description: instance name
         description:
           type: string
+        label:
+          type:
+          - string
+          - 'null'
+          maxLength: 50
+          description: 'the connector type the credential is labelled for (Web-Api v3.3+), at most 50 characters (the server refuses more with code 131): a custom action whose credential component names a connectorType lists only credentials with that label. On credential-edit, leaving it out KEEPS the current label (the server stores an absent label as none); null or an empty string clears it.'
         properties:
           type: object
           description: property label (or id) -> value (secrets included here). A value may be an array (e.g. an OAuth2 'Scopes' pills list) or object for structured properties.
@@ -323,7 +498,7 @@ actions:
   - name: config-file
     type: string
     required: false
-    description: path to a JSON config file
+    description: path to a UTF-8 JSON file holding the same config as --config
   - name: dry-run
     type: boolean
     required: false
@@ -369,7 +544,7 @@ actions:
     required: true
     description: credential id
 - name: credential-edit
-  description: 'Edit a PROCESIO credential (--id required). DESIRED STATE: the --config you send REPLACES the whole definition - send the COMPLETE config every time, not only the fields you want to change. Anything you omit is REMOVED (refused unless --allow-remove). --dry-run previews the DTO; --brief returns an outline of the object in place of the object.'
+  description: 'Edit a PROCESIO credential (--id; format: tools/procesio/dto/credential/description.md). DESIRED STATE: the --config you send REPLACES the whole definition - send the COMPLETE config every time, not only the fields you want to change. Anything you omit is REMOVED (refused unless --allow-remove). --dry-run previews the DTO; --brief returns an outline of the object in place of the object.'
   args:
   - name: profile
     type: string
@@ -390,12 +565,12 @@ actions:
   - name: config
     type: string
     required: false
-    description: desired-state config as a JSON object
+    description: 'the desired-state credential config (the WHOLE definition) as a JSON object. Format: tools/procesio/dto/credential/description.md (the reference, with examples); JSON Schema: tools/procesio/dto/credential/config.schema.json'
     schema: *id001
   - name: config-file
     type: string
     required: false
-    description: path to a JSON config file
+    description: path to a UTF-8 JSON file holding the same config as --config
   - name: dry-run
     type: boolean
     required: false
@@ -591,7 +766,7 @@ actions:
     required: true
     description: 'rows as a JSON array of dicts keyed by column DISPLAY name: [{"Name":"...","Status":"..."}]'
 - name: datastore-create
-  description: Create a data store (POST /api/DataStore) from a JSON --payload.
+  description: Create a data store (POST /api/DataStore) from a JSON --payload. Column types take a GUID or a name (string, integer, double, float, boolean, datetime, guid, json, object); columns need a primary key (checked first).
   args:
   - name: profile
     type: string
@@ -608,7 +783,7 @@ actions:
   - name: payload
     type: string
     required: true
-    description: 'DataStoreMetadataDto as JSON: {"name","description"?,"columns"?:[{"name","dataTypeId","isList"?,"isPrimaryKey"?,"isRequired"?}]}'
+    description: 'DataStoreMetadataDto as JSON: {"name","description"?,"columns"?:[{"name","dataTypeId","isList"?,"isPrimaryKey"?,"isRequired"?}]}. When columns are given, at least one must have "isPrimaryKey": true (PROCESIO refuses otherwise; the tool stops before sending). System columns (CreatedOn, UpdatedOn, CreatedById, UpdatedById) are added by the server; do not name a column like one. Column types (dataTypeId): boolean=0317bfee-b2f5-4bde-bfe8-121212121210, integer=0317bfee-b2f5-4bde-bfe8-121212121211, float=0317bfee-b2f5-4bde-bfe8-121212121212, double=0317bfee-b2f5-4bde-bfe8-121212121213, string=0317bfee-b2f5-4bde-bfe8-121212121214, datetime=0317bfee-b2f5-4bde-bfe8-121212121218, json=0317bfee-b2f5-4bde-bfe8-121212121220, object=0317bfee-b2f5-4bde-bfe8-121212121221, guid=0317bfee-b2f5-4bde-bfe8-121212121222; or a name above (also bool, int, long, number=double, text, str, uuid), or a data model id.'
 - name: datastore-delete
   description: Delete a data store (DELETE /api/DataStore/{id}).
   args:
@@ -942,9 +1117,9 @@ actions:
   - name: payload
     type: string
     required: true
-    description: 'DataStoreModifyColumnDto as JSON: {"originalColumn":{...},"updatedColumn":{...}}'
+    description: 'DataStoreModifyColumnDto as JSON: {"originalColumn":{...},"updatedColumn":{...}}. A column''s dataTypeId may be a type GUID or a type name (string, integer, double, float, boolean, datetime, guid, json, object); see datastore-create --help.'
 - name: datastore-update
-  description: Update a data store's metadata (PUT /api/DataStore) from --payload (include id).
+  description: Update a data store's metadata (PUT /api/DataStore) from --payload (include id). Same column rules as datastore-create (type names, primary key).
   args:
   - name: profile
     type: string
@@ -961,7 +1136,7 @@ actions:
   - name: payload
     type: string
     required: true
-    description: 'DataStoreMetadataDto as JSON: {"name","description"?,"columns"?:[{"name","dataTypeId","isList"?,"isPrimaryKey"?,"isRequired"?}]}'
+    description: 'DataStoreMetadataDto as JSON: {"name","description"?,"columns"?:[{"name","dataTypeId","isList"?,"isPrimaryKey"?,"isRequired"?}]}. When columns are given, at least one must have "isPrimaryKey": true (PROCESIO refuses otherwise; the tool stops before sending). System columns (CreatedOn, UpdatedOn, CreatedById, UpdatedById) are added by the server; do not name a column like one. Column types (dataTypeId): boolean=0317bfee-b2f5-4bde-bfe8-121212121210, integer=0317bfee-b2f5-4bde-bfe8-121212121211, float=0317bfee-b2f5-4bde-bfe8-121212121212, double=0317bfee-b2f5-4bde-bfe8-121212121213, string=0317bfee-b2f5-4bde-bfe8-121212121214, datetime=0317bfee-b2f5-4bde-bfe8-121212121218, json=0317bfee-b2f5-4bde-bfe8-121212121220, object=0317bfee-b2f5-4bde-bfe8-121212121221, guid=0317bfee-b2f5-4bde-bfe8-121212121222; or a name above (also bool, int, long, number=double, text, str, uuid), or a data model id.'
 - name: datastore-update-row
   description: Update rows (PUT /api/DataStore/{id}/rows) — set --values on rows a --filter/--filters selects (filter mandatory).
   args:
@@ -1099,7 +1274,7 @@ actions:
     required: true
     description: inner model id to promote/clone
 - name: datatype-create
-  description: 'Create a PROCESIO datatype from a validated config (build->validate->POST->re-GET). --config carries the WHOLE definition in ONE call - not a skeleton to fill in later: put all of attributes in it up front. There is no separate add/insert step afterwards. --dry-run previews the DTO without creating; --brief returns an outline of the object in place of the object.'
+  description: 'Create a PROCESIO datatype from --config (format: tools/procesio/dto/datatype/description.md; schema: config.schema.json beside it). build->validate->POST->re-GET. --config carries the WHOLE definition in ONE call - not a skeleton to fill in later: put all of attributes in it up front. There is no separate add/insert step afterwards. --dry-run previews the DTO without creating; --brief returns an outline of the object in place of the object.'
   args:
   - name: profile
     type: string
@@ -1116,7 +1291,7 @@ actions:
   - name: config
     type: string
     required: false
-    description: resource config as a JSON object
+    description: 'the datatype config as a JSON object. Format: tools/procesio/dto/datatype/description.md (the reference, with examples); JSON Schema: tools/procesio/dto/datatype/config.schema.json'
     schema: &id003
       $schema: https://json-schema.org/draft/2020-12/schema
       title: PROCESIO Data Model (DataType) config
@@ -1210,7 +1385,7 @@ actions:
   - name: config-file
     type: string
     required: false
-    description: path to a JSON config file
+    description: path to a UTF-8 JSON file holding the same config as --config
   - name: dry-run
     type: boolean
     required: false
@@ -1292,7 +1467,7 @@ actions:
     required: true
     description: attribute id or current name
 - name: datatype-edit
-  description: 'Edit a PROCESIO datatype (--id required). DESIRED STATE: the --config you send REPLACES the whole definition. There is NO add / insert / append action - to ADD or change one item, GET the datatype, append yours to the matching list (attributes), and send the WHOLE config back. Batch freely: N items cost the same single call as 1. Anything you omit is REMOVED (refused unless --allow-remove). --dry-run previews the DTO; --brief returns an outline of the object in place of the object.'
+  description: 'Edit a PROCESIO datatype (--id; format: tools/procesio/dto/datatype/description.md). DESIRED STATE: the --config you send REPLACES the whole definition. There is NO add / insert / append action - to ADD or change one item, GET the datatype, append yours to the matching list (attributes), and send the WHOLE config back. Batch freely: N items cost the same single call as 1. Anything you omit is REMOVED (refused unless --allow-remove). --dry-run previews the DTO; --brief returns an outline of the object in place of the object.'
   args:
   - name: profile
     type: string
@@ -1313,12 +1488,12 @@ actions:
   - name: config
     type: string
     required: false
-    description: desired-state config as a JSON object
+    description: 'the desired-state datatype config (the WHOLE definition) as a JSON object. Format: tools/procesio/dto/datatype/description.md (the reference, with examples); JSON Schema: tools/procesio/dto/datatype/config.schema.json'
     schema: *id003
   - name: config-file
     type: string
     required: false
-    description: path to a JSON config file
+    description: path to a UTF-8 JSON file holding the same config as --config
   - name: dry-run
     type: boolean
     required: false
@@ -2256,7 +2431,7 @@ actions:
     required: false
     description: compose and return the request without sending it
 - name: document-create
-  description: 'Create a PROCESIO document from a validated config (build->validate->POST->re-GET). --config carries the WHOLE definition in ONE call - not a skeleton to fill in later: put all of variables in it up front. There is no separate add/insert step afterwards. --dry-run previews the DTO without creating; --brief returns an outline of the object in place of the object.'
+  description: 'Create a PROCESIO document from --config (format: tools/procesio/dto/document/description.md; schema: config.schema.json beside it). build->validate->POST->re-GET. --config carries the WHOLE definition in ONE call - not a skeleton to fill in later: put all of variables in it up front. There is no separate add/insert step afterwards. --dry-run previews the DTO without creating; --brief returns an outline of the object in place of the object.'
   args:
   - name: profile
     type: string
@@ -2273,7 +2448,7 @@ actions:
   - name: config
     type: string
     required: false
-    description: resource config as a JSON object
+    description: 'the document config as a JSON object. Format: tools/procesio/dto/document/description.md (the reference, with examples); JSON Schema: tools/procesio/dto/document/config.schema.json'
     schema: &id005
       $schema: https://json-schema.org/draft/2020-12/schema
       title: PROCESIO Document Template config
@@ -2352,7 +2527,7 @@ actions:
   - name: config-file
     type: string
     required: false
-    description: path to a JSON config file
+    description: path to a UTF-8 JSON file holding the same config as --config
   - name: dry-run
     type: boolean
     required: false
@@ -2399,7 +2574,7 @@ actions:
     required: true
     description: document template id
 - name: document-edit
-  description: 'Edit a PROCESIO document (--id required). DESIRED STATE: the --config you send REPLACES the whole definition. There is NO add / insert / append action - to ADD or change one item, GET the document, append yours to the matching list (variables), and send the WHOLE config back. Batch freely: N items cost the same single call as 1. Anything you omit is REMOVED (refused unless --allow-remove). --dry-run previews the DTO; --brief returns an outline of the object in place of the object.'
+  description: 'Edit a PROCESIO document (--id; format: tools/procesio/dto/document/description.md). DESIRED STATE: the --config you send REPLACES the whole definition. There is NO add / insert / append action - to ADD or change one item, GET the document, append yours to the matching list (variables), and send the WHOLE config back. Batch freely: N items cost the same single call as 1. Anything you omit is REMOVED (refused unless --allow-remove). --dry-run previews the DTO; --brief returns an outline of the object in place of the object.'
   args:
   - name: profile
     type: string
@@ -2420,12 +2595,12 @@ actions:
   - name: config
     type: string
     required: false
-    description: desired-state config as a JSON object
+    description: 'the desired-state document config (the WHOLE definition) as a JSON object. Format: tools/procesio/dto/document/description.md (the reference, with examples); JSON Schema: tools/procesio/dto/document/config.schema.json'
     schema: *id005
   - name: config-file
     type: string
     required: false
-    description: path to a JSON config file
+    description: path to a UTF-8 JSON file holding the same config as --config
   - name: dry-run
     type: boolean
     required: false
@@ -2664,7 +2839,7 @@ actions:
     required: true
     description: flow (process) id to lint
 - name: form-add-element
-  description: 'Add one or more controls to a LIVE form (authoring-config elements), splicing them into Data.elements AND the data model without regenerating what is already there - so every existing field path, and every process map that references one, survives. --parent places them in a container by name or id; --dry-run previews. A new control with an assignee or approver is routed: the form''s top-level Assignees is re-derived as the designer would, reported under `assignees`.'
+  description: 'Add one or more controls to a LIVE form (authoring-config elements), splicing them into Data.elements AND the data model without regenerating what is already there - so every existing field path, and every process map that references one, survives. --parent places them in a container by name or id; --dry-run previews. A new control with an assignee or approver is routed: the form''s top-level Assignees is re-derived as the designer would, reported under `assignees`. An event can run one of the form''s saved queries ({"on":"click","do":"datastore","operation":"query","query":"<name or id>","inputs":[...],"outputs":[...]}), resolved against the live queries and checked like form-create (parameter names exactly as declared, outputs rows|columns|count|success); the queries themselves are never changed. Each added control lists its events under `added[].events`; a query that fills a table or dropdown with no LIMIT is reported under `warnings`. The form side of every map is resolved as form-set-element-event does it: a RUN_PROCESS form side must name a field, a variable or a path (a literal is refused), and a Data Store typed value is given as {"left","value"}.'
   args:
   - name: profile
     type: string
@@ -2703,7 +2878,7 @@ actions:
     required: false
     description: overwrite even if the resource changed since it was read (skip the optimistic-concurrency check)
 - name: form-create
-  description: 'Create a PROCESIO form from a validated config (build->validate->POST->re-GET). --config carries the WHOLE definition in ONE call - not a skeleton to fill in later: put all of assignees, elements, queries, events in it up front. There is no separate add/insert step afterwards. --dry-run previews the DTO without creating; --brief returns an outline of the object in place of the object. Non-blocking lint findings come back as `warnings`.'
+  description: 'Create a PROCESIO form from --config (format: tools/procesio/dto/form/description.md; schema: config.schema.json beside it). build->validate->POST->re-GET. --config carries the WHOLE definition in ONE call - not a skeleton to fill in later: put all of assignees, elements, queries, events in it up front. There is no separate add/insert step afterwards. --dry-run previews the DTO without creating; --brief returns an outline of the object in place of the object. Non-blocking lint findings come back as `warnings`.'
   args:
   - name: profile
     type: string
@@ -2720,7 +2895,7 @@ actions:
   - name: config
     type: string
     required: false
-    description: resource config as a JSON object
+    description: 'the form config as a JSON object. Format: tools/procesio/dto/form/description.md (the reference, with examples); JSON Schema: tools/procesio/dto/form/config.schema.json'
     schema: &id007
       $schema: https://json-schema.org/draft/2020-12/schema
       title: PROCESIO Form Template config
@@ -2757,6 +2932,31 @@ actions:
         hideBranding:
           type: boolean
           default: false
+        messages:
+          oneOf:
+          - type: object
+            additionalProperties:
+              oneOf:
+              - type: string
+              - type: object
+                additionalProperties: false
+                properties:
+                  text:
+                    type: string
+                  title:
+                    type: string
+          - type: array
+            items:
+              type: object
+              required:
+              - type
+          description: 'the texts the form shows after a submit or an approval (Data.messages): {type: text} or {type: {text, title}} (title = the line above the text, an emoji by default). Types: SUBMIT_SUCCESS (the thank-you after a submit), SUBMIT_FOR_APPROVAL_SUCCESS, APPROVE_SUCCESS, REJECT_SUCCESS, SUBMIT_FAILED, FILES_UPLOAD_FAILED, NOT_AUTHORIZED; case, ''-'' and camelCase are accepted. Listed = those types take the given text and every other type the platform default; omitted = form-create saves the defaults and form-edit keeps the live messages'
+        publicUrl:
+          oneOf:
+          - type: boolean
+          - type: string
+            minLength: 1
+          description: 'opt-in: after the save, create the form''s public link (a custom URL record, POST /api/CustomUrl/FormTemplate) unless it has one. true = a slug made from the form name, a string = that slug. The reachable link is the server''s tinyUrl on the environment''s forms host; the report is under validation.after_save (link, tiny, by_id, resolves) and the read-back''s customUrl. A personal workspace cannot hold a custom URL: its link is <forms host>/forms/<form id>#00000000-0000-0000-0000-000000000000'
         assignees:
           type: array
         theme:
@@ -3011,6 +3211,7 @@ actions:
               - signed
               - declined
               - completed
+              - slidechange
             do:
               type: string
               enum:
@@ -3058,7 +3259,7 @@ actions:
   - name: config-file
     type: string
     required: false
-    description: path to a JSON config file
+    description: path to a UTF-8 JSON file holding the same config as --config
   - name: dry-run
     type: boolean
     required: false
@@ -3097,7 +3298,7 @@ actions:
       label: Submit
       submit: true
 - name: form-delete
-  description: Delete a resource by id (DELETE /api/FormTemplate/{id}).
+  description: Delete a form template (DELETE /api/FormTemplate/{id}) and its public link. The form delete leaves the form's custom URL record behind (its slug stays taken and its tiny URL answers 400), so the record is read first and deleted by its own id after the form is gone, then read back. Reports `custom_url_deleted`, the removed `custom_url` {id, url, tinyUrl}, and `custom_url_reason` when nothing was removed; a form with no link is a no-op, and a `warning` says when the slug may still be reserved.
   args:
   - name: profile
     type: string
@@ -3185,6 +3386,45 @@ actions:
     type: boolean
     required: false
     description: overwrite even if the resource changed since it was read (skip the optimistic-concurrency check)
+- name: form-designer-save
+  description: 'Press Save (and, with --publish, Publish) on a live form in the Form Designer, the way a person does: opens the designer headless with the profile''s own sign-in (a userpass profile; no saved browser login), clicks the topbar buttons and confirms each by the answer to the PUT /api/FormTemplate it sends. A designer save rewrites much of a form''s definition, so use it to check whether an API-built form survives a person''s first save; it reports which data keys the save changed. Without --confirm nothing is clicked. Needs the Playwright Chromium browser. Workspace-scoped: pass --workspace-id.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: form (FormTemplate) id
+  - name: publish
+    type: boolean
+    required: false
+    description: press Publish after the Save (the designer publishes only a saved form)
+  - name: confirm
+    type: boolean
+    required: false
+    description: really press the buttons (else open the designer and only report them)
+  - name: out
+    type: string
+    required: false
+    description: PNG of the designer after the last step (optional)
+  - name: settle-ms
+    type: integer
+    required: false
+    description: wait after the topbar appears, for the designer to load the form (default 3000)
+  - name: headed
+    type: boolean
+    required: false
+    description: show the browser window
 - name: form-digest
   description: 'Readable Markdown digest of forms: structure tree, every element / form-level event, RUN_PROCESS input/output maps with form paths and process variables resolved to names, MAP_FORM_DATA conditions, scripts saved beside. --in a file, a directory, or a live form id; --processes a directory or live process ids (the cheapest way to check a live form''s process mapping). --out adds FORM-PROCESS-MAP.md.'
   args:
@@ -3232,7 +3472,7 @@ actions:
     required: true
     description: form template id
 - name: form-edit
-  description: 'Edit a PROCESIO form (--id required). DESIRED STATE: the --config you send REPLACES the whole definition. To ADD one item WITHOUT restating the rest, use form-add-element; otherwise GET the form, append yours to the matching list (assignees, elements, queries, events), and send the WHOLE config back. Batch freely: N items cost the same single call as 1. Anything you omit is REMOVED (refused unless --allow-remove). To move ONE field without restating the rest, use form-update instead - it deep-merges a patch. --dry-run previews the DTO; --brief returns an outline of the object in place of the object. If the live resource cannot be read, the edit stops before writing; --dry-run still previews and names the failure in `live_read_failed`. Non-blocking lint findings come back as `warnings`.'
+  description: 'Edit a PROCESIO form (--id; format: tools/procesio/dto/form/description.md). DESIRED STATE: the --config you send REPLACES the whole definition. To ADD one item WITHOUT restating the rest, use form-add-element; otherwise GET the form, append yours to the matching list (assignees, elements, queries, events), and send the WHOLE config back. Batch freely: N items cost the same single call as 1. Anything you omit is REMOVED (refused unless --allow-remove). To move ONE field without restating the rest, use form-update instead - it deep-merges a patch. --dry-run previews the DTO; --brief returns an outline of the object in place of the object. If the live resource cannot be read, the edit stops before writing; --dry-run still previews and names the failure in `live_read_failed`. Non-blocking lint findings come back as `warnings`.'
   args:
   - name: profile
     type: string
@@ -3253,12 +3493,12 @@ actions:
   - name: config
     type: string
     required: false
-    description: desired-state config as a JSON object
+    description: 'the desired-state form config (the WHOLE definition) as a JSON object. Format: tools/procesio/dto/form/description.md (the reference, with examples); JSON Schema: tools/procesio/dto/form/config.schema.json'
     schema: *id007
   - name: config-file
     type: string
     required: false
-    description: path to a JSON config file
+    description: path to a UTF-8 JSON file holding the same config as --config
   - name: dry-run
     type: boolean
     required: false
@@ -3446,6 +3686,61 @@ actions:
     type: string
     required: false
     description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+- name: form-replica
+  description: Serve a local replica of a form that draws it from its own DTO and runs its REAL chains (FORM_LOAD, input/click/step triggers; RUN_JAVASCRIPT in a sandbox whose parent is the page, MAP_FORM_DATA, RUN_PROCESS as publish/upload/launch/variables) against a local server answering from a mocks file, so steps a public visitor cannot reach (behind a login check) can be driven headless. Nothing reaches the platform. Prints {url, elements, chains, processes, mocked, unmocked} and serves until stopped; --dry-run prints the inventory only.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: in
+    type: string
+    required: true
+    description: 'the form: a form-get JSON file (a sibling <name>.code.json from form-get-code adds its CSS/JS), or a live form id'
+  - name: procs
+    type: string
+    required: false
+    description: 'a folder of process definitions (get-process answers, exports or a workspace-dump); default: read each RUN_PROCESS target live'
+  - name: mocks
+    type: string
+    required: false
+    description: 'JSON file: {"<process id or title>": {"<variable>": value}, "scenario": {"<process>": "fail" | "delay:<ms>" | "status:<n>"}}'
+  - name: code-css
+    type: string
+    required: false
+    description: CSS file to use instead of the form's own (test a build)
+  - name: code-js
+    type: string
+    required: false
+    description: JS file to use instead of the form's own (test a build)
+  - name: plan
+    type: string
+    required: false
+    description: 'JSON file of config values to apply first: {"<element id|name>": {"<config>": value}}'
+  - name: port
+    type: integer
+    required: false
+    description: local port (default 8765; 0 picks a free one)
+  - name: sandbox-idle-ms
+    type: integer
+    required: false
+    description: how long a script run may stay silent before it counts as over (default 60000, the platform's; a script that throws holds the form this long, as it does live)
+  - name: offline
+    type: boolean
+    required: false
+    description: 'never read the platform: without --procs, processes run with their variables addressed by id'
+  - name: dry-run
+    type: boolean
+    required: false
+    description: print the routes and the chain inventory, then exit without serving
 - name: form-run-saved-statement
   description: 'RUN one of a form''s saved Data Store queries the way the form does (POST api/Form/dataStore/query/{id}). NOT read-only: the statement can be an INSERT, UPDATE or DELETE, and it runs for real. --params names are checked against the declared ones first. Returns rows (keyed by column display name), columns and count; for a write, count is the affected rows and rows is empty.'
   args:
@@ -3630,7 +3925,7 @@ actions:
   - name: 'on'
     type: string
     required: true
-    description: 'trigger: afterapprovalsubmit | afterapprove | afterreject | beforeapprovalsubmit | beforeapprove | beforereject | blur | change | click | close | completed | declined | focus | hover | input | messagesent | messagesfetch | nextstep | open | paginated | previousstep | ready | rowadded | rowdeleted | signed | stepchange | tabchange (case, ''-'' and ''_'' are ignored). A slot missing from an element saved before that trigger existed is added from the element template and reported under `backfilled`'
+    description: 'trigger: afterapprovalsubmit | afterapprove | afterreject | beforeapprovalsubmit | beforeapprove | beforereject | blur | change | click | close | completed | declined | focus | hover | input | messagesent | messagesfetch | nextstep | open | paginated | previousstep | ready | rowadded | rowdeleted | signed | slidechange | stepchange | tabchange (case, ''-'' and ''_'' are ignored). A slot missing from an element saved before that trigger existed is added from the element template and reported under `backfilled`'
   - name: action
     type: string
     required: true
@@ -3672,7 +3967,7 @@ actions:
     required: false
     description: overwrite even if the resource changed since it was read (skip the optimistic-concurrency check)
 - name: form-set-saved-statement
-  description: 'Add or change ONE saved Data Store query of a form in place (surgical: the other queries and the form''s content are untouched). Selects by --query-id, else by --name; no match creates it. Omitted fields keep their value; a new --sql without --parameters re-derives the @names. Checks tags against bindings, parameter names, timeout and duplicate ids/names before the save, then reads the form back. Returns the previous query. Wire the query to an event (operation QUERY) or the next designer save drops it.'
+  description: 'Add or change ONE saved Data Store query of a form in place (surgical: the other queries and the form''s content are untouched). Selects by --query-id, else by --name; no match creates it. Omitted fields keep their value; a new --sql without --parameters re-derives the @names. A statement may name its stores and columns as {{ds:Store}} / {{col:Store.Column}}: they become tags and bindings, as in a Query Store node. Checks tags against bindings, parameter names, timeout and duplicate ids/names before the save, then reads the form back. Returns the previous query. Wire the query to an event (operation QUERY) or the next designer save drops it.'
   args:
   - name: profile
     type: string
@@ -3701,7 +3996,7 @@ actions:
   - name: sql
     type: string
     required: false
-    description: the statement, with a numbered tag for each bound Data Store table or column and @name for each parameter
+    description: the statement, with a numbered tag for each bound Data Store table or column and @name for each parameter; or name them as {{ds:Store}} / {{col:Store.Column}} and leave out --bindings
   - name: sql-file
     type: string
     required: false
@@ -3713,7 +4008,7 @@ actions:
   - name: parameters
     type: string
     required: false
-    description: JSON array of the @names the statement takes; when omitted and --sql is given they are derived from the statement
+    description: 'JSON array of the @names the statement takes; when omitted and --sql is given they are derived from the statement, leaving out the user variables the script assigns itself (SET @x = ..., SELECT ... INTO @x, @x := ...; reported as script_variables). Naming one of those here is refused: the server would turn SET @x into a syntax error'
   - name: timeout-seconds
     type: integer
     required: false
@@ -3730,6 +4025,196 @@ actions:
     type: boolean
     required: false
     description: overwrite even if the resource changed since it was read (skip the optimistic-concurrency check)
+- name: form-signing-public-create
+  description: 'Create a PUBLIC signing envelope for an outside signer (no PROCESIO account) on a public form''s document-signing element: anonymous multipart POST api/form/signing/public/envelope with the PDF, then (--spots-file) the spots for the one signer. Returns the envelope (DRAFT), its hashes and the credential target of the token. The signer''s access token is stored in Windows Credential Manager as agents-and-tools:procesio:signing-token-<envelope id> and never printed.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: form-id
+    type: string
+    required: true
+    description: the PUBLIC form (public, published, enabled) whose document-signing element takes the envelope
+  - name: element-id
+    type: string
+    required: false
+    description: 'the document-signing element: its uuid, `name` or `id` config; optional when the form has one'
+  - name: pdf
+    type: string
+    required: true
+    description: the PDF to sign (at most 10 MB)
+  - name: first-name
+    type: string
+    required: true
+    description: the signer's first name (stamped by a PRINTED_NAME spot)
+  - name: last-name
+    type: string
+    required: true
+    description: the signer's last name
+  - name: email
+    type: string
+    required: false
+    description: the signer's e-mail (stored on the party; PROCESIO e-mails nobody outside the workspace)
+  - name: name
+    type: string
+    required: false
+    description: 'document name (default: the PDF''s file name)'
+  - name: spots-file
+    type: string
+    required: false
+    description: 'JSON array of spots for the one signer ({type: SIGNATURE|PRINTED_NAME|DATE_SIGNED, page, x, y, w, h} as page fractions); without spots the signer places the signature'
+- name: form-signing-public-send
+  description: 'Send a public envelope (POST .../public/envelope/{id}/send with the stored token): SENT, expires 14 days later, and only the token holder can sign. PROCESIO e-mails nobody outside the workspace: getting the link to the signer is the caller''s job.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: envelope-id
+    type: string
+    required: true
+    description: ''
+  - name: submission-id
+    type: string
+    required: true
+    description: the submission form-signing-public-submit made
+- name: form-signing-public-start
+  description: Create, submit and send a public envelope in one call. Stops at the first failure with signing_incomplete, naming what it created and how to undo it, so a retry leaves no orphans. The signer's access token is stored in Windows Credential Manager as agents-and-tools:procesio:signing-token-<envelope id> and never printed.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: form-id
+    type: string
+    required: true
+    description: the PUBLIC form (public, published, enabled) whose document-signing element takes the envelope
+  - name: element-id
+    type: string
+    required: false
+    description: 'the document-signing element: its uuid, `name` or `id` config; optional when the form has one'
+  - name: pdf
+    type: string
+    required: true
+    description: the PDF to sign (at most 10 MB)
+  - name: first-name
+    type: string
+    required: true
+    description: the signer's first name (stamped by a PRINTED_NAME spot)
+  - name: last-name
+    type: string
+    required: true
+    description: the signer's last name
+  - name: email
+    type: string
+    required: false
+    description: the signer's e-mail (stored on the party; PROCESIO e-mails nobody outside the workspace)
+  - name: spots-file
+    type: string
+    required: false
+    description: 'JSON array of spots for the one signer ({type: SIGNATURE|PRINTED_NAME|DATE_SIGNED, page, x, y, w, h} as page fractions); without spots the signer places the signature'
+  - name: name
+    type: string
+    required: false
+    description: 'document and submission name (default: the PDF''s file name)'
+- name: form-signing-public-status
+  description: 'Read a public envelope with the owner''s session (GET api/form/signing/envelope/{id}): status, sent/expires/completed dates, both SHA-256 hashes, signedFileId, and per party status, signedOn and declineReason; plus whether its token is stored.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: envelope-id
+    type: string
+    required: true
+    description: ''
+- name: form-signing-public-submit
+  description: Attach a public envelope to a new submission of its form (anonymous POST api/Form naming the envelope in valueMap[<element uuid>]), which the send needs. Returns the submission id. Deleting that submission voids the envelope (form-signing-public-void).
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: envelope-id
+    type: string
+    required: true
+    description: ''
+  - name: form-id
+    type: string
+    required: false
+    description: the public form (read from the envelope when left out)
+  - name: element-id
+    type: string
+    required: false
+    description: the signing element uuid (read from the envelope when left out)
+  - name: name
+    type: string
+    required: false
+    description: submission name
+- name: form-signing-public-void
+  description: 'Void a public envelope by deleting its submission (DELETE api/Form/{id}, the owner''s session): the only way to void a SENT envelope; a later sign answers 409, code 711. Deletes the stored token. A DRAFT is discarded with delete-form-signing-public-envelope-by-id instead. Irreversible.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: submission-id
+    type: string
+    required: true
+    description: the submission that holds the envelope; deleting it voids a SENT envelope
+  - name: envelope-id
+    type: string
+    required: false
+    description: the envelope (read from the submission when left out), whose stored token is deleted
 - name: form-signing-upload-document
   description: 'Store the PDF a document-signing form element asks people to sign (POST /api/form/signing/template-document, multipart) -> {fileId, name, pageCount}. With --element, also set that element''s `document` config to the stored file, surgically (previous value returned). Signers and signature spots are configs: set templateSigners / templateSpots with form-set-element-config.'
   args:
@@ -4382,6 +4867,10 @@ actions:
     type: string
     required: false
     description: query parameter
+  - name: label
+    type: string
+    required: false
+    description: query parameter
   - name: dry-run
     type: boolean
     required: false
@@ -4405,6 +4894,10 @@ actions:
     type: string
     required: true
     description: path segment {typeId}
+  - name: label
+    type: string
+    required: false
+    description: query parameter
   - name: dry-run
     type: boolean
     required: false
@@ -4433,6 +4926,10 @@ actions:
     required: false
     description: query parameter
   - name: pageItemCount
+    type: string
+    required: false
+    description: query parameter
+  - name: label
     type: string
     required: false
     description: query parameter
@@ -5966,7 +6463,7 @@ actions:
     required: true
     description: flowTemplateId, the id of the process this instance belongs to (the call fails without it)
 - name: get-instance-status
-  description: Get an instance's status/variables (GET /api/Projects/instances/{id}/status).
+  description: Get an instance's status/variables (GET /api/Projects/instances/{id}/status). Drops isValid/description, which the platform does not fill on a run.
   args:
   - name: profile
     type: string
@@ -7192,6 +7689,29 @@ actions:
     type: boolean
     required: false
     description: compose and return the request without sending it
+- name: get-workspace-by-parentid-subworkspaces-limit
+  description: 'GET /api/Workspace/{parentId}/subworkspaces/limit  [Workspace] - Permission required: MasterWorkspace.Read'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: parentId
+    type: string
+    required: true
+    description: path segment {parentId}
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
 - name: get-workspace-settings-default
   description: 'GET /api/Workspace/settings/default  [Workspace] - Permission required: MasterWorkspace.Read'
   args:
@@ -7332,12 +7852,24 @@ actions:
     required: false
     description: which flow when the bundle has more than one
 - name: layout-flow
-  description: Recompute tidy canvas positions for a flow (deterministic, offline). Writes positions back into a re-importable bundle (--out) or prints it.
+  description: Recompute tidy canvas positions for a flow (deterministic). Writes positions back into a re-importable bundle (--out) or prints it. --in a file, raw JSON, or a live process id (read only; relayout-process saves).
   args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
   - name: in
     type: string
     required: true
-    description: '.procesio export or flow JSON: a path, ''-'' for stdin, or raw JSON'
+    description: '.procesio export or flow JSON: a path, ''-'' for stdin, raw JSON, or the id (GUID) of a live process, read from the workspace (with --workspace-id)'
   - name: flow-id
     type: string
     required: false
@@ -7363,7 +7895,7 @@ actions:
     required: false
     description: emit the computed positions only; write/print nothing else
 - name: layout-report
-  description: 'Engine-agnostic layout verification: readability report for a laid-out flow (hard issues + crossings, edge lengths, vertical rows, For-Each padding/size). Works for ANY layout engine. Offline via --in, or LIVE via --id + --workspace-id.'
+  description: 'Engine-agnostic layout verification: readability report for a laid-out flow (hard issues + crossings, edge lengths, vertical rows, For-Each padding/size). Works for ANY layout engine. Offline via --in, or LIVE via --id (or --in <process id>) + --workspace-id.'
   args:
   - name: profile
     type: string
@@ -7380,7 +7912,7 @@ actions:
   - name: in
     type: string
     required: false
-    description: '.procesio export or flow JSON: a path, ''-'' for stdin, or raw JSON (offline). Omit and pass --id to verify a LIVE process instead.'
+    description: '.procesio export or flow JSON: a path, ''-'' for stdin, raw JSON, or the id (GUID) of a live process, read from the workspace (with --workspace-id). Omit and pass --id to verify a LIVE process instead.'
   - name: id
     type: string
     required: false
@@ -7405,7 +7937,7 @@ actions:
     required: false
     description: 'max depth each side (default: unlimited)'
 - name: list-actions-catalog
-  description: List the action/connector catalog (GET /api/Actions).
+  description: 'List the action/connector catalog (GET /api/Actions): compact by family. --template <name or actionId> for one action''s input/output property labels (the names a build binds by); --full for the raw ~280KB catalog.'
   args:
   - name: profile
     type: string
@@ -7439,6 +7971,10 @@ actions:
     type: string
     required: false
     description: return only one family's actions
+  - name: template
+    type: string
+    required: false
+    description: 'one action template''s INPUT and OUTPUT property labels (with type, data type, required, list, setting id, select options, side-panel settings): an action name (case-insensitive; a name two templates share returns both) or an actionId; comma-separated for several. A few KB, where --full is ~280KB. These labels are what a process build binds by'
 - name: list-api-keys
   description: List API keys in the workspace (GET /api/ApiKey).
   args:
@@ -7549,7 +8085,7 @@ actions:
   description: List known PROCESIO environments (URLs, default, bound credentials).
   args: []
 - name: list-instances
-  description: List a process's run instances (GET /api/Projects/{id}/instances).
+  description: List a process's runs, live AND finished, newest first (GET /api/Projects/{id}/instances + /history, rows tagged source); --live-only reads live alone.
   args:
   - name: profile
     type: string
@@ -7570,15 +8106,27 @@ actions:
   - name: page
     type: integer
     required: false
-    description: page number (1-based)
+    description: page number (1-based, default 1)
   - name: page-size
     type: integer
     required: false
-    description: items per page
+    description: runs per page (default 10)
   - name: status
     type: string
     required: false
-    description: filterStatus value
+    description: 'only runs in this status: a FlowStatus number or name, comma-separated for several (50 finished, 40 finished with errors, 6 stopped, 30 running). The live tier filters server-side; history rows are filtered here, so the history count is exact only once scanned to the end'
+  - name: live-only
+    type: boolean
+    required: false
+    description: read only the live tier (GET /instances), the single-tier read this action did before it merged history. Finished runs leave that tier within minutes, so an empty answer does NOT mean the process never ran
+  - name: history-window
+    type: string
+    required: false
+    description: 'which finished runs to merge in: auto (default: this calendar year, then the previous one) or one ProcessTimeSpanFilterType bucket by name or number: last-hour (1), last-24-hours (2), last-3-days (3), last-7-days (4), last-30-days (5), this-month (6), this-quarter (7), this-year (8), last-month (9), last-quarter (10), last-3-months (11), last-6-months (12), last-year (13). Buckets are calendar periods: last-year is the previous calendar year, and last-3-months / last-6-months leave out the current month'
+  - name: history-month
+    type: string
+    required: false
+    description: merge in the finished runs of one calendar month instead (YYYY-MM; CertainMonth=14), e.g. for runs older than the previous year
 - name: list-processes
   description: List processes (GET /api/Projects).
   args:
@@ -7756,7 +8304,7 @@ actions:
     required: false
     description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
 - name: node-add-binding
-  description: Add bindings to ONE node parameter, optionally editing its text in the same write - the edit neither node-bind-var nor node-replace-text can make. node-bind-var takes a STRING parameter and replaces the whole binding list; node-replace-text refuses a replacement that contains a <%N%>. This one reaches inside a STRUCTURED parameter (an HTTP body template is a dict), may introduce a new placeholder, and KEEPS the bindings already there. --bind INDEX=variable.Attribute resolves the attribute by NAME against the variable's model, so a wrong one is refused with the list of real ones instead of binding to nothing at run time. Refuses an edit that leaves a <%N%> unbound or a binding unused. Validates + flow-lints before PUT; --dry-run previews.
+  description: Add bindings to ONE node parameter, optionally editing its text in the same write - the edit neither node-bind-var nor node-replace-text can make. node-bind-var takes a STRING parameter and replaces the whole binding list; node-replace-text refuses a replacement that contains a <%N%>. This one reaches inside a STRUCTURED parameter (an HTTP body template is a dict), may introduce a new placeholder, and KEEPS the bindings already there. --bind INDEX=variable.Attribute resolves the attribute by NAME against the variable's model, so a wrong one is refused with the list of real ones instead of binding to nothing at run time. Refuses an edit that leaves a <%N%> unbound or a binding unused. Validates + flow-lints before PUT; --dry-run previews. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.
   args:
   - name: profile
     type: string
@@ -7811,8 +8359,12 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: node-bind-var
-  description: 'Bind a process variable into one node parameter''s value: set its variable[] so a <%N%> placeholder actually substitutes at runtime. --bind INDEX=variable (repeatable); optional --find/--replace turns a mistyped literal token (e.g. a text ''<%firstName%>'' that never resolves) into ''<%0%>'' in the same write. The value''s placeholder set must equal the bound set. Regenerates the designer layer -> validate + flow-lint -> PUT. --dry-run previews.'
+  description: 'Bind a process variable into one node parameter''s value: set its variable[] so a <%N%> placeholder actually substitutes at runtime. --bind INDEX=variable (repeatable); optional --find/--replace turns a mistyped literal token (e.g. a text ''<%firstName%>'' that never resolves) into ''<%0%>'' in the same write. The value''s placeholder set must equal the bound set. Regenerates the designer layer -> validate + flow-lint -> PUT. --dry-run previews. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.'
   args:
   - name: profile
     type: string
@@ -7867,8 +8419,12 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: node-delete
-  description: 'Delete ONE action from a live process and heal the graph: every port that pointed at it is re-pointed at its successor (or dropped when it has none) -> validate + flow-lint -> PUT. Refuses Start/Stop and a node with more than one outgoing port. --dry-run previews; variables are left alone.'
+  description: 'Delete ONE action from a live process and heal the graph: every port that pointed at it is re-pointed at its successor (or dropped when it has none) -> validate + flow-lint -> PUT. Refuses Start/Stop and a node with more than one outgoing port. --dry-run previews; variables are left alone. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.'
   args:
   - name: profile
     type: string
@@ -7906,8 +8462,12 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: node-edit-batch
-  description: 'Make SEVERAL node-parameter changes on a live process in ONE save: each change is a set (as node-set-param), a bind (as node-bind-var), an add-binding (as node-add-binding) or a replace-text (as node-replace-text), on any node of the process. The changes are applied in order to one copy of the process, then the designer layer is regenerated -> validate + flow-lint -> PUT, once for the whole list. Use it instead of several single edits: each of those validates and saves the whole process again. All or nothing: a change that cannot be applied refuses the whole list and names its position, and nothing is written. Documentation as for the single writers: a change carries its node''s {action, area} under `doc`, --doc carries {process} and may carry an action and an area for every node whose change gives none; a text replaces, true confirms. --dry-run previews.'
+  description: 'Make SEVERAL node-parameter changes on a live process in ONE save: each change is a set (as node-set-param), a bind (as node-bind-var), an add-binding (as node-add-binding) or a replace-text (as node-replace-text), on any node of the process. The changes are applied in order to one copy of the process, then the designer layer is regenerated -> validate + flow-lint -> PUT, once for the whole list. Use it instead of several single edits: each of those validates and saves the whole process again. All or nothing: a change that cannot be applied refuses the whole list and names its position, and nothing is written. Documentation as for the single writers: a change carries its node''s {action, area} under `doc`, --doc carries {process} and may carry an action and an area for every node whose change gives none; a text replaces, true confirms. --dry-run previews. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.'
   args:
   - name: profile
     type: string
@@ -7995,8 +8555,12 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: node-insert
-  description: 'Insert ONE action into a live process immediately after another, rewiring the graph: the new node takes the anchor''s successor and the anchor is repointed at it -> validate + flow-lint -> PUT. Refuses an anchor with more than one outgoing port (which branch it belongs on is a design decision). --dry-run previews.'
+  description: 'Insert ONE action into a live process immediately after another, rewiring the graph: the new node takes the anchor''s successor and the anchor is repointed at it -> validate + flow-lint -> PUT. Refuses an anchor with more than one outgoing port (which branch it belongs on is a design decision). --dry-run previews. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.'
   args:
   - name: profile
     type: string
@@ -8050,6 +8614,10 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: node-params
   description: List a live process's nodes with each runtime parameter's designer label, current value, editability and bound variables (read-only).
   args:
@@ -8074,7 +8642,7 @@ actions:
     required: false
     description: one node's actionName (canvas label) or id; omit for every node
 - name: node-repair-designer
-  description: 'Repair a live process the designer cannot open (blank canvas, instance view will not draw): rebuild customData.configuration for every node that has none from its template and its runtime parameters, set each node''s canvas shape and port counts back to its template''s (an unknown shape such as ''rhombus'' hangs the canvas with no error), then resync string designer settings that drifted from the runtime. A raw PUT leaves such nodes behind; the runtime never reads this layer, so what executes is unchanged. Validates + flow-lints before PUT; --dry-run previews.'
+  description: 'Repair a live process the designer cannot open (blank canvas, instance view will not draw): rebuild customData.configuration for every node that has none from its template and its runtime parameters, set each node''s canvas shape and port counts back to its template''s (an unknown shape such as ''rhombus'' hangs the canvas with no error), then resync string designer settings that drifted from the runtime. A raw PUT leaves such nodes behind; the runtime never reads this layer, so what executes is unchanged. Validates + flow-lints before PUT; --dry-run previews. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.'
   args:
   - name: profile
     type: string
@@ -8101,8 +8669,12 @@ actions:
     type: boolean
     required: false
     description: rebuild + resync + validate but do not PUT
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: node-replace-text
-  description: Replace an EXACT literal in every string leaf of a node's runtime parameters AND designer settings on a live process - the safe way to reach a value nested inside a structured parameter (a Map Data expression, a decisional literal). --expect N asserts the hit count; --dry-run previews. Validates + flow-lints before PUT.
+  description: Replace an EXACT literal in every string leaf of a node's runtime parameters AND designer settings on a live process - the safe way to reach a value nested inside a structured parameter (a Map Data expression, a decisional literal). --expect N asserts the hit count; --dry-run previews. Validates + flow-lints before PUT. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.
   args:
   - name: profile
     type: string
@@ -8160,8 +8732,12 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: node-set-error-port
-  description: Wire ONE node's error port to a handler action on a live process, so a fault routes instead of killing the run. Writes all THREE parts the engine needs (the type-1 port, the node's variableErrorId, and an isError variable of the error datatype); wiring only some of them validates clean and never fires. Reach for it when a flow a FORM launches on load must still reach Stop with one section empty. The handler is named, never inferred, because it has to tolerate a null input - the node's own successor is the usual choice. --clear removes it. Refused on Start/Stop/Join/For Each, which have no error port. Validates + flow-lints before PUT; --dry-run previews.
+  description: Wire ONE node's error port to a handler action on a live process, so a fault routes instead of killing the run. Writes all THREE parts the engine needs (the type-1 port, the node's variableErrorId, and an isError variable of the error datatype); wiring only some of them validates clean and never fires. Reach for it when a flow a FORM launches on load must still reach Stop with one section empty. The handler is named, never inferred, because it has to tolerate a null input - the node's own successor is the usual choice. --clear removes it. Refused on Start/Stop/Join/For Each, which have no error port. Validates + flow-lints before PUT; --dry-run previews. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.
   args:
   - name: profile
     type: string
@@ -8207,8 +8783,12 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: node-set-param
-  description: Surgically set ONE node parameter's literal text on a live process (an endpoint, timeout, SQL or script body) -> regenerate the designer layer from the runtime layer -> validate + flow-lint -> PUT. --dry-run to preview; an invalid flow is never PUT. Structured (list/dict) parameters stay process-edit territory.
+  description: Surgically set ONE node parameter's literal text on a live process (an endpoint, timeout, SQL or script body) -> regenerate the designer layer from the runtime layer -> validate + flow-lint -> PUT. --dry-run to preview. Structured (list/dict) parameters stay process-edit territory. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.
   args:
   - name: profile
     type: string
@@ -8262,8 +8842,12 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: node-set-query
-  description: 'Replace a Query Store node''s STATEMENT and its Data Store chips together on a live process, writing the SQL with the same {{ds:Store}} / {{col:Store.Column}} tokens a process config uses. This is the edit node-set-param cannot make: it holds the `<%N%>` set fixed (those indices bind Variable[] positionally), so it refuses a statement that names one more column - or names the same column twice, which is unavoidable when a value must be rebuilt from several expressions over it, because a placeholder is not reusable. Each token occurrence gets its own chip. Refused when the node''s Parameters map is non-empty, since the map''s sources share the index sequence. Validates + flow-lints before PUT; --dry-run previews.'
+  description: 'Replace a Query Store node''s STATEMENT and its Data Store chips together on a live process, writing the SQL with the same {{ds:Store}} / {{col:Store.Column}} tokens a process config uses. This is the edit node-set-param cannot make: it holds the `<%N%>` set fixed (those indices bind Variable[] positionally), so it refuses a statement that names one more column - or names the same column twice, which is unavoidable when a value must be rebuilt from several expressions over it, because a placeholder is not reusable. Each token occurrence gets its own chip. Refused when the node''s Parameters map is non-empty, since the map''s sources share the index sequence. Validates + flow-lints before PUT; --dry-run previews. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.'
   args:
   - name: profile
     type: string
@@ -8317,6 +8901,10 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: patch-actions-folders-rename
   description: 'PATCH /api/Actions/folders/rename  [Actions] - Permission required: ProcessDesigner.Update'
   args:
@@ -9703,6 +10291,33 @@ actions:
     type: boolean
     required: false
     description: compose and return the request without sending it
+- name: post-form-datastore-query-by-queryid
+  description: POST /api/Form/dataStore/query/{queryId}  [FormDataStore] - Run a Data Store query saved with the form template, for form instance operations.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: queryId
+    type: string
+    required: true
+    description: path segment {queryId}
+  - name: body
+    type: string
+    required: false
+    description: request body as JSON (object or array)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
 - name: post-form-signing-envelope
   description: POST /api/form/signing/envelope  [FormSigning] - Create a signing envelope from a PDF dropped into a form's signing element.
   args:
@@ -10906,8 +11521,35 @@ actions:
     type: boolean
     required: false
     description: compose and return the request without sending it
+- name: process-callers
+  description: 'Who starts this process: forms (element, trigger, sync) and processes (Call / Trigger Subprocess), other places that mention its id or call one of its webhooks, the schedules that target it and its own live webhooks (by name). Live (reads every process and form) or --in a workspace-dump folder. Read-only. Run it before editing a shared process.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: process (project) id whose callers to list
+  - name: in
+    type: string
+    required: false
+    description: a workspace-dump folder to read offline instead of the live workspace
+  - name: limit
+    type: integer
+    required: false
+    description: 'live: read at most this many processes and forms (default 1000)'
 - name: process-create
-  description: 'Create a PROCESIO process from a validated config (build->validate->POST->re-GET). --config carries the WHOLE definition in ONE call - not a skeleton to fill in later: put all of variables, actions, groups, edges, webhooks in it up front. There is no separate add/insert step afterwards. --dry-run previews the DTO without creating; --brief returns an outline of the object in place of the object.'
+  description: 'Create a PROCESIO process from --config (format: tools/procesio/dto/process/description.md; schema: config.schema.json beside it). build->validate->POST->re-GET. --config carries the WHOLE definition in ONE call - not a skeleton to fill in later: put all of variables, actions, groups, edges, webhooks in it up front. There is no separate add/insert step afterwards. --dry-run previews the DTO without creating; --brief returns an outline of the object in place of the object.'
   args:
   - name: profile
     type: string
@@ -10924,7 +11566,7 @@ actions:
   - name: config
     type: string
     required: false
-    description: resource config as a JSON object
+    description: 'the process config as a JSON object. Format: tools/procesio/dto/process/description.md (the reference, with examples); JSON Schema: tools/procesio/dto/process/config.schema.json'
     schema: &id009
       $schema: https://json-schema.org/draft/2020-12/schema
       title: PROCESIO Process (Flow) config
@@ -11099,7 +11741,7 @@ actions:
                 $ref: '#/$defs/binding'
             onError:
               type: string
-              description: action id to route this action's error port to (captures the error in an ErrorDataModel variable)
+              description: 'action id to route this action''s error port to. The error is captured in an ErrorDataModel variable named <this action''s id>_error, which other actions of the same config can bind by that name, also as {"var": "<id>_error", "path": ["message"]} (attributes message, code, actionName). Not into a Node''s Code: the designer refuses an error variable there (CODE_ERROR_SCOPE); copy it into a string variable with a Map Data first.'
             parent:
               type: string
               description: id of the For Each action that contains this action (loop body). A For Each cannot be nested directly inside another For Each.
@@ -11139,6 +11781,38 @@ actions:
                 - number
                 - boolean
                 - object
+            mapData:
+              description: 'Map Data (action ''Map Data''): assign values to process variables. {"<destVarName>": source}, or [{"to": "<destVarName>" | {"var", "path"}, "from": source}] when the destination is an attribute. A source is a LITERAL (bare string/number/boolean, or {"value": x}; stored as text like the designer stores it, a JSON object/list as its JSON text) or {"var": name[, "path": [...]]} to copy a variable or one of its attributes. Destinations resolve BY NAME at build time; an onError action''s <id>_error variable is bindable as a source in the same config.'
+              oneOf:
+              - type: object
+                minProperties: 1
+                additionalProperties:
+                  $ref: '#/$defs/operand'
+              - type: array
+                minItems: 1
+                items:
+                  type: object
+                  additionalProperties: false
+                  required:
+                  - to
+                  - from
+                  properties:
+                    to:
+                      anyOf:
+                      - type: string
+                      - type: object
+                        additionalProperties: false
+                        required:
+                        - var
+                        properties:
+                          var:
+                            type: string
+                          path:
+                            type: array
+                            items:
+                              type: string
+                    from:
+                      $ref: '#/$defs/operand'
             dsWhere:
               description: 'Data Store Where (SelectRows/UpdateRows/DeleteRows): conditions as a list [{column, op, value}] combined by AND, or {logic:''and''|''or'', conditions:[...]}. op is a QueryOperators name (equals, notEquals, contains, startsWith, greaterThan, lessThan, between, in, isNull, isNotNull, ...) or a numeric value; value is a binding (literal, {var}, {var, path}).'
               oneOf:
@@ -11346,7 +12020,7 @@ actions:
   - name: config-file
     type: string
     required: false
-    description: path to a JSON config file
+    description: path to a UTF-8 JSON file holding the same config as --config
   - name: dry-run
     type: boolean
     required: false
@@ -11426,7 +12100,7 @@ actions:
     required: true
     description: process (project) id
 - name: process-edit
-  description: 'Edit a PROCESIO process (--id required). DESIRED STATE: the --config you send REPLACES the whole definition. There is NO add / insert / append action (no add-node either: a node IS an entry in actions) - to ADD or change one item, GET the process, append yours to the matching list (variables, actions, groups, edges, webhooks), and send the WHOLE config back. Batch freely: N items cost the same single call as 1. Anything you omit is REMOVED (refused unless --allow-remove). --dry-run previews the DTO; --brief returns an outline of the object in place of the object. If the live resource cannot be read, the edit stops before writing; --dry-run still previews and names the failure in `live_read_failed`.'
+  description: 'Edit a PROCESIO process (--id; format: tools/procesio/dto/process/description.md). DESIRED STATE: the --config you send REPLACES the whole definition. There is NO add / insert / append action (no add-node either: a node IS an entry in actions) - to ADD or change one item, GET the process, append yours to the matching list (variables, actions, groups, edges, webhooks), and send the WHOLE config back. Batch freely: N items cost the same single call as 1. Anything you omit is REMOVED (refused unless --allow-remove). --dry-run previews the DTO; --brief returns an outline of the object in place of the object. If the live resource cannot be read, the edit stops before writing; --dry-run still previews and names the failure in `live_read_failed`.'
   args:
   - name: profile
     type: string
@@ -11447,12 +12121,12 @@ actions:
   - name: config
     type: string
     required: false
-    description: desired-state config as a JSON object
+    description: 'the desired-state process config (the WHOLE definition) as a JSON object. Format: tools/procesio/dto/process/description.md (the reference, with examples); JSON Schema: tools/procesio/dto/process/config.schema.json'
     schema: *id009
   - name: config-file
     type: string
     required: false
-    description: path to a JSON config file
+    description: path to a UTF-8 JSON file holding the same config as --config
   - name: dry-run
     type: boolean
     required: false
@@ -11510,7 +12184,7 @@ actions:
     required: false
     description: also run the back-end validator (POST /api/Projects/validate)
 - name: process-rename
-  description: Rename a live process (its title) -> validate + flow-lint -> PUT. The title is cosmetic (wiring is by id), so this is the safe way to give a '... (Copy)' from duplicate-process a real name without a desired-state rebuild. --dry-run previews.
+  description: Rename a live process (its title) -> validate + flow-lint -> PUT. The title is cosmetic (wiring is by id), so this is the safe way to give a '... (Copy)' from duplicate-process a real name without a desired-state rebuild. --dry-run previews. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.
   args:
   - name: profile
     type: string
@@ -11536,6 +12210,10 @@ actions:
     type: boolean
     required: false
     description: patch + validate but do not PUT
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: process-screenshot
   description: 'Screenshot a live process in the Process Designer, as a person sees it: opens the designer headless with the profile''s own sign-in (a userpass profile; no saved browser login), pans every action and canvas area into view at real scale and writes a PNG. Read-only: nothing is clicked or saved. Use it to check what the API cannot show - areas around their actions, labels clear of borders, connector routing. Needs the Playwright Chromium browser. Workspace-scoped: pass --workspace-id.'
   args:
@@ -12426,7 +13104,7 @@ actions:
     required: false
     description: emit every flow + the cross-process (process→process) edge list
 - name: relayout-process
-  description: 'Re-lay-out a LIVE process in place: read the flow, run the auto-layout engine (LAYOUT_ENGINE env: legacy default / elk), validate, and save back (PUT /api/Projects). --dry-run to preview without saving. Workspace-scoped: pass --workspace-id.'
+  description: 'Re-lay-out a LIVE process in place: read the flow, run the auto-layout engine (LAYOUT_ENGINE env: legacy default / elk), validate, and save back (PUT /api/Projects). --dry-run to preview without saving. Workspace-scoped: pass --workspace-id. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.'
   args:
   - name: profile
     type: string
@@ -12447,11 +13125,15 @@ actions:
   - name: no-validate
     type: boolean
     required: false
-    description: skip the POST /api/Projects/validate safety gate before saving
+    description: skip the runtime validator (POST /api/Projects/validate); the designer checks still run and still refuse a save that adds an error
   - name: dry-run
     type: boolean
     required: false
-    description: compute + return the new layout WITHOUT saving (no PUT)
+    description: compute + return the new layout and the gate's verdict (blocked / blocked_reasons / would_save) WITHOUT saving (no PUT)
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
   - name: no-cluster
     type: boolean
     required: false
@@ -12471,7 +13153,7 @@ actions:
     required: true
     description: environment name to switch to
 - name: rename-actions
-  description: 'Rename a LIVE process''s canvas actions in bulk from an id → name map (--map JSON or --map-file), setting BOTH ActionName and CustomData.name; validates, then saves (PUT /api/Projects). Names are cosmetic — wiring is by id — so this cannot break a flow. --dry-run to preview. Workspace-scoped: pass --workspace-id.'
+  description: 'Rename a LIVE process''s canvas actions in bulk from an id → name map (--map JSON or --map-file), setting BOTH ActionName and CustomData.name; validates, then saves (PUT /api/Projects). Names are cosmetic — wiring is by id — so this cannot break a flow. --dry-run to preview. Workspace-scoped: pass --workspace-id. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block. Findings are compared without the node label, so a fault a node already had is not new under its new name. --force also skips the optimistic-concurrency check.'
   args:
   - name: profile
     type: string
@@ -12500,15 +13182,15 @@ actions:
   - name: no-validate
     type: boolean
     required: false
-    description: skip the POST /api/Projects/validate safety gate before saving
+    description: skip the runtime validator (POST /api/Projects/validate); the designer checks still run and still refuse a save that adds an error
   - name: dry-run
     type: boolean
     required: false
-    description: report the renames WITHOUT saving (no PUT)
+    description: report the renames and the gate's verdict (blocked / blocked_reasons / would_save) WITHOUT saving (no PUT)
   - name: force
     type: boolean
     required: false
-    description: overwrite even if the resource changed since it was read (skip the optimistic-concurrency check)
+    description: overwrite even if the process changed since it was read (skip the optimistic-concurrency check), and save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: repair-datastore-mapper
   description: 'Repair a .procesio pack whose Data Store mapper the export re-spelled into the refused `document`/`process` form (offline). An imported process carrying the exported form cannot run. Idempotent: an already-correct pack is unchanged.'
   args:
@@ -12564,7 +13246,7 @@ actions:
     required: false
     description: path to a UTF-8 JSON file for the request body (use instead of --body for large payloads like full flow DTOs)
 - name: run-form-with-files
-  description: 'Submit a form the way a browser does: publish -> upload files -> launch -> read variables, through the public FormProcess endpoints. Proves the form''s own input/output maps carry values.'
+  description: 'Submit a form the way a browser does: publish -> upload files -> launch -> read variables, through the public FormProcess endpoints. Proves the form''s own input/output maps carry values. The calls are scoped to the FORM''s workspace (the formTemplateWorkspaceId header): --workspace-id when given, else read from the form, all zeros for a personal workspace; the answer says which under `workspace_source`.'
   args:
   - name: profile
     type: string
@@ -12608,7 +13290,7 @@ actions:
     required: false
     description: synchronous wait, seconds (default 120)
 - name: run-process
-  description: Run a process (POST /api/Projects/{id}/run). Supports --dry-run.
+  description: 'Run a process (POST /api/Projects/{id}/run). Async by default: returns only an instanceId; add --synchronous to wait and get the outputs. Supports --dry-run.'
   args:
   - name: profile
     type: string
@@ -12637,7 +13319,7 @@ actions:
   - name: synchronous
     type: boolean
     required: false
-    description: wait for completion (runSynchronous=true)
+    description: wait for the run to end and return its status and output variables (runSynchronous=true). Without it the call only STARTS the run and returns its instanceId
   - name: timeout
     type: integer
     required: false
@@ -12735,7 +13417,7 @@ actions:
     required: true
     description: notifications config as a JSON object
 - name: set-schedule-status
-  description: Enable/disable a schedule (PATCH /api/Schedules/{id}/status --active true|false).
+  description: 'Enable/disable a schedule (PATCH /api/Schedules/{id}/status --active true|false), then read it back: returns active, applied and nextDate.'
   args:
   - name: profile
     type: string
@@ -12772,7 +13454,7 @@ actions:
     required: true
     description: environment name to switch to
 - name: sql-convert
-  description: Move one SQL node between the Execute Command and Execute Query families (--to) and optionally rebind its Output (--output-variable); validate + flow-lint then PUT (--dry-run to preview). A SELECT-ing procedure on a Command node discards its result set silently - this is the fix.
+  description: Move one SQL node between the Execute Command and Execute Query families (--to) and optionally rebind its Output (--output-variable); validate + flow-lint then PUT (--dry-run to preview). A SELECT-ing procedure on a Command node discards its result set silently - this is the fix. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.
   args:
   - name: profile
     type: string
@@ -12805,7 +13487,11 @@ actions:
   - name: dry-run
     type: boolean
     required: false
-    description: convert + validate + lint but do not PUT
+    description: convert + validate + lint but do not PUT; reports blocked / blocked_reasons / would_save
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
   - name: doc
     type: string
     required: false
@@ -12819,7 +13505,7 @@ actions:
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
 - name: sql-parameterize
-  description: Convert inline N'<%N%>' SQL nodes to safe named-@param binding (--node or --all); validate then PUT (--dry-run to preview).
+  description: Convert inline N'<%N%>' SQL nodes to safe named-@param binding (--node or --all); validate then PUT (--dry-run to preview). A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.
   args:
   - name: profile
     type: string
@@ -12848,7 +13534,11 @@ actions:
   - name: dry-run
     type: boolean
     required: false
-    description: convert + validate but do not PUT
+    description: convert + validate but do not PUT; reports blocked / blocked_reasons / would_save
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: sql-scan
   description: List a process's SQL Server actions (Execute Query/Command) with inline-vs-parameterized status.
   args:
@@ -12984,7 +13674,7 @@ actions:
     required: false
     description: ISO-8601 activation end (optional)
 - name: variable-add
-  description: 'Add ONE variable to a live process (name, data type, direction) -> validate + flow-lint -> PUT. Safe for existing wiring: everything else addresses variables by id, and nothing can already point at an id that did not exist. Refuses a duplicate NAME (the form-event tooling resolves names to ids) and an unknown direction. --dry-run previews.'
+  description: 'Add ONE variable to a live process (name, data type, direction) -> validate + flow-lint -> PUT. Safe for existing wiring: everything else addresses variables by id, and nothing can already point at an id that did not exist. Refuses a duplicate NAME (the form-event tooling resolves names to ids) and an unknown direction. --dry-run previews. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.'
   args:
   - name: profile
     type: string
@@ -13009,7 +13699,7 @@ actions:
   - name: data-type
     type: string
     required: true
-    description: alias (string, integer, boolean, json, object, file, date, datetime, guid) or a data-type GUID
+    description: alias (bool, boolean, date, date-time, datetime, decimal, double, file, float, guid, int, integer, json, long, number, object, str, string, text, time, uuid) or a data-type GUID. number and decimal mean Double, the platform's fractional type
   - name: direction
     type: string
     required: true
@@ -13042,8 +13732,12 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: variable-delete
-  description: 'Remove ONE variable from a live process -> validate + flow-lint -> PUT. REFUSES while anything still references it - a node parameter bind, a source inside a Query Store Parameters map, an error-port variableErrorId, a subprocess input/output map - and NAMES every reference, because ''it is used somewhere'' is not actionable. Refuses an input/output without --allow-contract-change. Renumbers nothing: a node''s <%N%> indices address that node''s own variable[] list, not the flow''s. --dry-run previews.'
+  description: 'Remove ONE variable from a live process -> validate + flow-lint -> PUT. REFUSES while anything still references it - a node parameter bind, a source inside a Query Store Parameters map, an error-port variableErrorId, a subprocess input/output map - and NAMES every reference, because ''it is used somewhere'' is not actionable. Refuses an input/output without --allow-contract-change. Renumbers nothing: a node''s <%N%> indices address that node''s own variable[] list, not the flow''s. --dry-run previews. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.'
   args:
   - name: profile
     type: string
@@ -13085,8 +13779,12 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: variable-set-default
-  description: 'Set (or --clear) one variable''s defaultValue on a live process -> validate + flow-lint -> PUT. This is how an input stops being something the caller must supply: a File default is honoured on a run that omits it, and the platform re-stages the file into that run''s own instance. Needs --allow-contract-change on an input/output. --json parses the value first (use for a File object).'
+  description: 'Set (or --clear) one variable''s defaultValue on a live process -> validate + flow-lint -> PUT. This is how an input stops being something the caller must supply: a File default is honoured on a run that omits it, and the platform re-stages the file into that run''s own instance. Needs --allow-contract-change on an input/output. --json parses the value first (use for a File object). A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.'
   args:
   - name: profile
     type: string
@@ -13144,8 +13842,12 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: variable-set-required
-  description: Set or clear one INPUT variable's isRequired flag on a live process -> validate + flow-lint -> PUT. Clearing it is allowed outright (no existing caller breaks); making an optional input required needs --allow-contract-change. Refused on a non-input variable. Guard any bare raw placeholder that reads the variable (`var f = <%6%>;` -> `[<%6%>][0]`) BEFORE clearing, or an absent value becomes a SyntaxError at run time.
+  description: Set or clear one INPUT variable's isRequired flag on a live process -> validate + flow-lint -> PUT. Clearing it is allowed outright (no existing caller breaks); making an optional input required needs --allow-contract-change. Refused on a non-input variable. Guard any bare raw placeholder that reads the variable (`var f = <%6%>;` -> `[<%6%>][0]`) BEFORE clearing, or an absent value becomes a SyntaxError at run time. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.
   args:
   - name: profile
     type: string
@@ -13191,8 +13893,12 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: variable-set-type
-  description: Retype one variable of a live process (dataType, optionally isList) -> validate + flow-lint -> PUT. Refuses an input/output variable without --allow-contract-change, because those are the run payload and the response shape callers depend on.
+  description: Retype one variable of a live process (dataType, optionally isList) -> validate + flow-lint -> PUT. Refuses an input/output variable without --allow-contract-change, because those are the run payload and the response shape callers depend on. A save that ADDS a blocking finding (runtime-validator rejection, new designer error, new leftover placeholder) is refused with exit 2 and nothing written, unless --force; findings the process already had do not block.
   args:
   - name: profile
     type: string
@@ -13217,7 +13923,7 @@ actions:
   - name: data-type
     type: string
     required: true
-    description: target dataType id (e.g. ...121221 Object, ...121220 Json, ...121214 String)
+    description: 'target data type: a dataType GUID (e.g. ...121221 Object, ...121220 Json, ...121214 String) or an alias (bool, boolean, date, date-time, datetime, decimal, double, file, float, guid, int, integer, json, long, number, object, str, string, text, time, uuid)'
   - name: is-list
     type: string
     required: false
@@ -13242,19 +13948,39 @@ actions:
     type: boolean
     required: false
     description: save even when the documentation this change needs is missing; the gaps come back under `documentation`
+  - name: force
+    type: boolean
+    required: false
+    description: save even though the edit ADDS a blocking finding (the runtime validator rejects the process, a new designer error, a new leftover customData placeholder); the process is saved stamped invalid. Without it such a save is refused with exit 2 and nothing is written. Findings the stored process already had never block
 - name: verify-layout
-  description: Simulate the designer's rendering of a flow's positions and report problems (container children outside their frame, node overlaps).
+  description: Simulate the designer's rendering of a flow's positions and report problems (container children outside their frame, node overlaps). Counts `containers` (For Each frames), `areas` (canvas area shapes that group actions) and `notes` (shapes holding no action) separately. --in a file, raw JSON, or a live process id (or --id).
   args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
   - name: in
     type: string
-    required: true
-    description: '.procesio export or flow JSON: a path, ''-'' for stdin, or raw JSON'
+    required: false
+    description: '.procesio export or flow JSON: a path, ''-'' for stdin, raw JSON, or the id (GUID) of a live process, read from the workspace (with --workspace-id). Or pass --id instead.'
+  - name: id
+    type: string
+    required: false
+    description: a LIVE process id to verify (same as --in <id>; needs --workspace-id when the profile's workspace is not the process's)
   - name: flow-id
     type: string
     required: false
     description: which flow when the bundle has more than one
 - name: webhook-create
-  description: Create a PROCESIO webhook from a validated config (build->validate->POST->re-GET). --config carries the WHOLE definition in ONE call - not a skeleton to fill in later. There is no separate add/insert step afterwards. --dry-run previews the DTO without creating; --brief returns an outline of the object in place of the object.
+  description: 'Create a PROCESIO webhook from --config (format: tools/procesio/dto/webhook/description.md; schema: config.schema.json beside it). build->validate->POST->re-GET. --config carries the WHOLE definition in ONE call - not a skeleton to fill in later. There is no separate add/insert step afterwards. --dry-run previews the DTO without creating; --brief returns an outline of the object in place of the object.'
   args:
   - name: profile
     type: string
@@ -13271,7 +13997,7 @@ actions:
   - name: config
     type: string
     required: false
-    description: resource config as a JSON object
+    description: 'the webhook config as a JSON object. Format: tools/procesio/dto/webhook/description.md (the reference, with examples); JSON Schema: tools/procesio/dto/webhook/config.schema.json'
     schema: &id011
       $schema: https://json-schema.org/draft/2020-12/schema
       title: PROCESIO Webhook config
@@ -13321,7 +14047,7 @@ actions:
   - name: config-file
     type: string
     required: false
-    description: path to a JSON config file
+    description: path to a UTF-8 JSON file holding the same config as --config
   - name: dry-run
     type: boolean
     required: false
@@ -13366,7 +14092,7 @@ actions:
     required: true
     description: webhook id
 - name: webhook-edit
-  description: 'Edit a PROCESIO webhook (--id required). DESIRED STATE: the --config you send REPLACES the whole definition - send the COMPLETE config every time, not only the fields you want to change. Anything you omit is REMOVED (refused unless --allow-remove). --dry-run previews the DTO; --brief returns an outline of the object in place of the object.'
+  description: 'Edit a PROCESIO webhook (--id; format: tools/procesio/dto/webhook/description.md). DESIRED STATE: the --config you send REPLACES the whole definition - send the COMPLETE config every time, not only the fields you want to change. Anything you omit is REMOVED (refused unless --allow-remove). --dry-run previews the DTO; --brief returns an outline of the object in place of the object.'
   args:
   - name: profile
     type: string
@@ -13387,12 +14113,12 @@ actions:
   - name: config
     type: string
     required: false
-    description: desired-state config as a JSON object
+    description: 'the desired-state webhook config (the WHOLE definition) as a JSON object. Format: tools/procesio/dto/webhook/description.md (the reference, with examples); JSON Schema: tools/procesio/dto/webhook/config.schema.json'
     schema: *id011
   - name: config-file
     type: string
     required: false
-    description: path to a JSON config file
+    description: path to a UTF-8 JSON file holding the same config as --config
   - name: dry-run
     type: boolean
     required: false
@@ -13487,3 +14213,38 @@ actions:
     type: boolean
     required: false
     description: include every action's purpose and area per process
+- name: workspace-dump
+  description: 'Write every process and form of the workspace as raw JSON files (plus each schedule''s target process, without its stored inputs) under --out, for an offline census: `procesio` agent `audit --dump <out>` and `process-callers --in <out>`. Read-only on the platform.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: out
+    type: string
+    required: true
+    description: 'folder to write processes/<id>.json, forms/<id>.json, SCHEDULES.json and INDEX.json into. The files hold the definitions as stored, literal values and webhook ids included: keep the folder private and out of version control'
+  - name: search
+    type: string
+    required: false
+    description: only processes whose name matches (searchName); the census of such a dump does not report callers it cannot see
+  - name: limit
+    type: integer
+    required: false
+    description: read at most this many processes and forms (default 1000); a dump cut short says so in `truncated`
+  - name: no-forms
+    type: boolean
+    required: false
+    description: skip the forms
+  - name: no-schedules
+    type: boolean
+    required: false
+    description: skip the schedules (one read per schedule)

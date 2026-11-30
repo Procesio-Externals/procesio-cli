@@ -119,6 +119,60 @@ Compare a template before and after a designer save by these rules, not byte for
 designer's Default). An unknown value is silently reset to Default on the next UI save, so the
 builder maps a size to its canonical spelling and refuses an unknown one.
 
+## Generate Document pagination (wkhtmltopdf 0.12.6, patched Qt 4.8.7)
+
+The PDF producer field reads `Qt 4.8.7`: Generate Document renders with wkhtmltopdf. Its page
+breaking is decided at LAYOUT time on a fixed grid of page heights (verified in the wk_4.8.7 Qt
+source, `RenderTableSection::layoutRows` and `RenderBlock` pagination, and in rendered PDFs):
+
+- The designer's header/footer markers do not repeat. For a header and footer on every page, put
+  the document in ONE table: `<thead>` = header, `<tfoot>` = footer, `<tbody>` = one row per block.
+  The tfoot is painted right after the last row of each page, not at the page bottom.
+- A table row that does not fit before the next page line (minus the tfoot height) is pushed whole
+  below it plus the thead height. This applies to every row; `page-break-inside: avoid` changes
+  almost nothing for rows, and `page-break-*` on a row or cell is not used by this logic.
+- A row TALLER than a page is not pushed: it runs across the page line and the repeated thead/tfoot
+  are painted over its text, and the last footer falls on an extra, otherwise blank page. A
+  heading row followed by a nearly page-tall row ends up alone on its page. So keep every row well
+  under a page: cut long content (product sheets, long descriptions) into one row per paragraph,
+  list item, table or attribute, and carry a heading inside the first small row it introduces.
+- A row's height is measured with line-level pagination struts computed where its cell sat at that
+  moment. When the row is then pushed, or the table moves after a forced page break, the cell is
+  relaid without the strut but keeps the taller height: white gaps appear between rows mid-page.
+  WebKit turns pagination off inside a box that scrolls, so give such cells
+  `overflow-y: auto; overflow-x: hidden` (no scrollbar appears when the content fits): row heights
+  become exact and the row push alone does the paging.
+  The same cure applies to every cell of a page table, not only to long ones: a table whose rows
+  fill a page almost exactly was seen to push its final `<tfoot>` onto a page of its own (a page
+  holding only the repeated header and footer). With `overflow-y: auto` on the cells the blank page
+  went away and nothing else moved.
+- Inside a bordered box drawn across several rows (side borders on per-row divs), keep vertical
+  margins at zero and use padding: a child's margin collapses out of the div and breaks the border.
+- The same image `src` (a data URI) used by several `<img>` elements is stored ONCE in the PDF, even
+  when it is painted at different sizes (measured: one image object shared by a small row thumbnail
+  and a large picture further on, and the image bytes of the PDF did not change when the thumbnails
+  were added). So a thumbnail of a picture the document already shows costs nothing: reuse the large
+  data URI with `max-width`/`max-height` instead of embedding a separate small image. The image is
+  embedded at its own pixel size (no downsampling to the painted size), so a picture used only small
+  is worth downscaling before it goes into the HTML.
+- Sizes come out at about 0.8 of their CSS value (the wrapper's smart shrinking): `max-width: 300px`
+  paints 180 pt, `22.5mm` paints about 18 mm. Size boxes by measuring the rendered PDF, not from the CSS.
+- `page-break-before: always` on a block between two tables starts the second on a new page.
+  `@page` margins, page counters ("page X of Y"), CSS transforms and `position: fixed` repetition do
+  not work; the only sans font is DejaVu Sans.
+
 **PDF styling is pinned.** Generate Document and HTML to PDF embed the **Froala 5.5.0** CSS in
 the PDF, and the HTML-string output links the `froala-editor` package at version 5.5.0 instead of `@latest`. Document
 CSS is kept as written, and a `url(data:image/png;base64,...)` is no longer truncated.
+
+## The renderer behind Generate Document: wkhtmltopdf (measured 2026-11-29)
+
+Generate Document renders with **wkhtmltopdf 0.12.6 on Qt 4.8.7** (the NReco wrapper; read from the PDF's producer field). That is an old WebKit, so lay the template out for it, not for a current browser:
+
+- The designer's header, footer and page-number markers (`pup-c-template-*`) are not honoured. The header renders once at the top of page 1, the footer once after the content on the last page, and there are no page numbers.
+- `@page` margins, margin boxes and CSS page counters do nothing. `position: fixed` is relative to the whole document, so a fixed element does not repeat on every page.
+- A table's `<thead>` (and `<tfoot>`) repeats on every page, absolutely positioned children included. For a band and a watermark on every page, use one flat table and put the band and an absolutely positioned watermark image in its `<thead>`. Avoid nested tables with their own `<thead>`: the repeated headers overlap.
+- Inside the repeated `<thead>`, text, borders and backgrounds repeat in place, but images do not behave the same way. An `<img>` in normal flow (a logo in the header) is painted only on the first page of the table, and an absolutely positioned one repeats but lands lower on the following pages, by about the header's height (harmless for a centred watermark, wrong for a logo). For a logo on every page, make it the background of a box of the logo's size: `<div style="height:12mm;width:60mm;background:url(data:image/png;base64,...) no-repeat left bottom;background-size:contain">`. A header built from plain divs (no nested table) was seen to repeat its `<img>`, so check the rendered pages whichever way you build it.
+- `page-break-*` on a table row or cell is ignored, and on a block element it works. To break between two tables, put a block with `page-break-before: always` between them.
+- No CSS `transform`, not even `-webkit-transform` (a rotated watermark stays flat). Rotate the image itself.
+- Fonts: only DejaVu Sans renders.

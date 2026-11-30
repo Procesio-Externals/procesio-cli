@@ -21,6 +21,7 @@ API (verified live):
 from __future__ import annotations
 
 import copy
+import html
 import json
 import re
 import uuid
@@ -29,7 +30,7 @@ from pathlib import Path
 
 from tools.procesio import formlint
 from tools.procesio.client import VARIABLES_ONLY
-from tools.procesio.dto.form import fieldpath, queries as form_queries
+from tools.procesio.dto.form import fieldpath, publicurl, queries as form_queries
 from tools.procesio.dto.framework import Component
 from tools.procesio.errors import UsageError
 
@@ -71,6 +72,8 @@ _EVENT_KEY = {
     # document-signing element (TriggerKey.ON_SIGNING_*)
     "signed": "onSignedEvents", "declined": "onDeclinedEvents",
     "completed": "onCompletedEvents",
+    # carousel (ui-builder 1.48+ / 0.197+, TriggerKey.ON_CAROUSEL_SLIDE_CHANGE)
+    "slidechange": "onSlideChangeEvents",
 }
 _EVENT_TYPE = {
     "click": "CLICK", "input": "INPUT", "change": "INPUT", "focus": "FOCUS",
@@ -87,6 +90,7 @@ _EVENT_TYPE = {
     "messagesfetch": "CHAT_MESSAGES_FETCH", "messagesent": "CHAT_MESSAGE_SENT",
     "signed": "SIGNING_SIGNED", "declined": "SIGNING_DECLINED",
     "completed": "SIGNING_COMPLETED",
+    "slidechange": "CAROUSEL_SLIDE_CHANGE",
 }
 _KEY_ALIASES = {"infoText": "info-text", "default": "defaultValue"}
 
@@ -117,13 +121,22 @@ def _slug(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9_]", "", (s or "").title().replace(" ", "")) or "field"
 
 
-def _field_slug(s: str) -> str:
+_HTML_TAG = re.compile(r"<[^>]*>")
+
+
+def _field_slug(s: str, fallback: str = "field") -> str:
     """An auto-generated field NAME: a single lowercase word. A designer save lowercases
     and camelCases around underscores, so a single lowercase word survives it unchanged
     and formlint.lint_field_names does not flag it. Human-readable text stays in the
     field's label, not its name (_slug, which keeps case for flowgraph display, is left
-    for that)."""
-    return re.sub(r"[^a-z0-9]", "", (s or "").lower()) or "field"
+    for that).
+
+    A paragraph or heading label is HTML. Its tags and entities are markup, not words:
+    without stripping them first, `<p>Send us a message</p>` became `psendusamessagep`
+    and `Terms &amp; conditions` became `termsampconditions`. A label that is ALL markup
+    (`<hr>`) falls back to `fallback`."""
+    text = html.unescape(_HTML_TAG.sub(" ", str(s or "")))
+    return re.sub(r"[^a-z0-9]", "", text.lower()) or fallback
 
 
 def _options(raw):
@@ -258,7 +271,34 @@ def _map_rows(rows, ctx) -> list:
     return out
 
 
-def _proc_map(rows, ctx, pvars: dict, kind: str) -> list:
+def _plain_side(v):
+    """The text of one side of a map row, whichever shape it was given in."""
+    return v.get("value") if isinstance(v, dict) and "value" in v else v
+
+
+def _proc_side(value, *, process_side: bool, is_list: bool) -> dict:
+    """One side of a RUN_PROCESS map row, in the shape the DESIGNER writes:
+    `{value, isList, path}`, with `path: {}` on the process side and `path: null` on the form
+    side. Bare strings are accepted by the API and give a row the designer cannot render
+    (FORM-DEV-GUIDE/06 section 2), and form-set-element-event writes this same object.
+
+    `isList` follows the designer, counted over every designer-written row in the reference
+    exports (2026-11): on the process side it is the process variable's own `isList`, and on
+    the form side of a value path it is always false, even when the field holds a list (a
+    multiple select's value, a dynamic row's source). A side given already in this shape is
+    kept as it is, so a caller can still state `path` (a model-typed variable mapped one
+    attribute at a time) or `isList` itself."""
+    if isinstance(value, dict) and "value" in value:
+        side = dict(value)
+        side.setdefault("isList", bool(is_list) if process_side else False)
+        side.setdefault("path", {} if process_side else None)
+        return side
+    text = value if isinstance(value, str) or value is None else str(value)
+    return {"value": text, "isList": bool(is_list) if process_side else False,
+            "path": {} if process_side else None}
+
+
+def _proc_map(rows, ctx, pvars: dict, kind: str, pid=None) -> list:
     """RUN_PROCESS input/output map. One side names a PROCESS VARIABLE (resolved to its
     GUID via pvars — the backend requires the id, not the name; live-confirmed 2026-06-29),
     the other names a FORM FIELD (resolved to its value-path) or a literal/process-var id.
@@ -266,38 +306,91 @@ def _proc_map(rows, ctx, pvars: dict, kind: str) -> list:
     (verified across OMS/Diligentic 2026-06-29) -- the orientation is the SAME for input
     and output; only which spec key names the process var differs:
     kind='in':  {to: procVar, from: formField}  -> left=procVarId(to),   right=fieldPath(from)
-    kind='out': {to: formField, from: procVar}  -> left=procVarId(from),  right=fieldPath(to)"""
+    kind='out': {to: formField, from: procVar}  -> left=procVarId(from),  right=fieldPath(to)
+    Each side is written as the designer's `{value, isList, path}` object (_proc_side).
+    A form side that names a data-model path (instance.currentUser.id) is kept as written here
+    and resolved by _resolve_model_paths once the data model is built.
+
+    When the process's variables are known (form-create reads them), a process side that is
+    neither a variable name nor a variable id is refused: the API accepts it, the designer
+    shows a raw text and the launch fails."""
     paths = ctx.get("field_paths", {})
+    known = pid is not None and pid in (ctx.get("process_vars") or {})
+    lists = (ctx.get("process_var_lists") or {}).get(pid, {})
+    ids = set(pvars.values())
 
     def field(v):
-        return paths.get(v, v if isinstance(v, str) else str(v))
+        text = _plain_side(v)
+        text = paths.get(text, text) if isinstance(text, str) else text
+        return {**v, "value": text} if isinstance(v, dict) and "value" in v else text
 
-    def pvar(v):
-        return pvars.get(v, v if isinstance(v, str) else str(v))
+    def pvar(v, where):
+        text = _plain_side(v)
+        text = text if isinstance(text, str) else str(text)
+        vid = pvars.get(text, text)
+        if known and vid not in ids:
+            raise UsageError(
+                f"RUN_PROCESS {where}: {text!r} is neither a variable name nor a variable id "
+                f"of process {pid}. Its variables: {', '.join(sorted(pvars)) or '(none)'}")
+        return ({**v, "value": vid} if isinstance(v, dict) and "value" in v else vid), \
+            bool(lists.get(vid))
     out = []
+    side_name = "inputMap" if kind == "in" else "outputMap"
     for i, m in enumerate(rows or []):
         a = m.get("to", m.get("left"))
         b = m.get("from", m.get("value", m.get("right", "")))
-        if kind == "in":   # process input <- form field
-            out.append({"id": i, "left": pvar(a), "right": field(b)})
-        else:              # form field <- process output (process var still on the LEFT)
-            out.append({"id": i, "left": pvar(b), "right": field(a)})
+        proc, form = (a, b) if kind == "in" else (b, a)   # the process var stays on the LEFT
+        left, is_list = pvar(proc, f"{side_name} row {i}")
+        out.append({"id": i,
+                    "left": _proc_side(left, process_side=True, is_list=is_list),
+                    "right": _proc_side(field(form), process_side=False, is_list=is_list)})
     return out
+
+
+# A Data Store map row given as {"left", "value"} carries a TYPED value (description.md): it is
+# sent as written, never read as a field name or a model path, even when the text matches one.
+# The builder marks such a row with this key while it resolves names, and removes the mark before
+# the DTO leaves the builder (strip_typed_marks); form-add-element hands the row to the live-form
+# resolver as {"left", "value"} instead.
+TYPED_MARK = "\x00typed"
+
+
+def _typed_text(value) -> str:
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, (list, dict)):
+        return json.dumps(value)
+    return "" if value is None else str(value)
 
 
 def _ds_map(rows) -> list:
     """A DataStore operation input/output map: a list of DataStoreMapItem
     {id, left, right}. Accepts rows as {left,right} or {to,from} and passes the two
     sides through unchanged (their orientation is DataStore-op specific and confirmed
-    live), only assigning the row id."""
+    live), only assigning the row id. A row with `value` (and no right/from) is a typed
+    value: its text goes to `right`, marked TYPED_MARK until the build strips it."""
     out = []
     for i, m in enumerate(rows or []):
         if not isinstance(m, dict):
             continue
         left = m.get("left", m.get("to"))
+        if "value" in m and "right" not in m and "from" not in m:
+            out.append({"id": m.get("id", i), "left": left, "right": _typed_text(m["value"]),
+                        TYPED_MARK: True})
+            continue
         right = m.get("right", m.get("from", m.get("value")))
         out.append({"id": m.get("id", i), "left": left, "right": right})
     return out
+
+
+def strip_typed_marks(elements: list, form_events: list | None = None) -> None:
+    """Remove TYPED_MARK from every map row: it never goes on the wire."""
+    for ev in _all_events(elements or [], form_events):
+        ecfg = ev.get("config") if isinstance(ev, dict) else None
+        for key in ("inputMap", "outputMap", "mapping"):
+            for row in (ecfg or {}).get(key) or []:
+                if isinstance(row, dict):
+                    row.pop(TYPED_MARK, None)
 
 
 # Data Store event filters, as the designer saves them (captured on production 2026-11-19):
@@ -457,8 +550,8 @@ def _trigger(ev: dict, ctx) -> dict:
         return {"action": "RUN_PROCESS", "config": {
             "processId": pid, "syncRun": bool(ev.get("syncRun", False)),
             "mapLatestTriggerOnly": bool(ev.get("mapLatestTriggerOnly", False)),
-            "inputMap": _proc_map(ev.get("inputs"), ctx, pvars, "in"),
-            "outputMap": _proc_map(ev.get("outputs"), ctx, pvars, "out"),
+            "inputMap": _proc_map(ev.get("inputs"), ctx, pvars, "in", pid),
+            "outputMap": _proc_map(ev.get("outputs"), ctx, pvars, "out", pid),
             "conditions": [], "areConditionsConfigured": True}}
     if do in ("js", "javascript", "run_javascript"):
         return {"action": "RUN_JAVASCRIPT", "config": {"code": ev.get("code", "")}}
@@ -557,12 +650,15 @@ def _resolve_late_field_refs(elements: list, ctx, form_events: list | None = Non
 
     def fix(rows, sides) -> None:
         for row in rows or []:
-            if not isinstance(row, dict):
+            if not isinstance(row, dict) or row.get(TYPED_MARK):
                 continue
             for side in sides:
                 v = row.get(side)
-                if isinstance(v, str) and v in paths:
-                    row[side] = paths[v]
+                # a RUN_PROCESS side is the designer's {value, isList, path} object
+                holder, key = (v, "value") if isinstance(v, dict) and "value" in v else (row, side)
+                text = holder.get(key)
+                if isinstance(text, str) and text in paths:
+                    holder[key] = paths[text]
 
     def list_target(target: str, what: str):
         """A list of rows reaches a dynamic table through its row's source, and a dropdown
@@ -594,10 +690,12 @@ def _resolve_late_field_refs(elements: list, ctx, form_events: list | None = Non
                 v = operand.get("value") if isinstance(operand, dict) else None
                 if isinstance(v, str) and v.startswith(_FIELD_REF):
                     name = v[len(_FIELD_REF):]
-                    if name not in paths:
+                    if name in paths:
+                        operand["value"] = paths[name]
+                    elif "." not in name:
+                        # a dotted name may be a data-model path: _resolve_model_paths decides
                         raise UsageError(f"a Data Store filter names form field {name!r}, "
                                          f"which the form does not have")
-                    operand["value"] = paths[name]
             filter_fields(cond.get("value") if isinstance(cond.get("value"), list) else None)
 
     def resolve(ev: dict) -> None:
@@ -626,20 +724,87 @@ def _resolve_late_field_refs(elements: list, ctx, form_events: list | None = Non
                 # A process's list output fills a table or a dropdown the same way (verified
                 # in the form runtime for a table). The form side of a process map is `right`.
                 for row in ecfg.get("outputMap") or []:
-                    target = row.get("right")
+                    side = row.get("right")
+                    holder, key = (side, "value") if isinstance(side, dict) else (row, "right")
+                    target = holder.get(key)
                     if isinstance(target, str) and (target in row_sources or target in options):
-                        row["right"] = list_target(target, "a process output")
+                        holder[key] = list_target(target, "a process output")
         for key in ("inputMap", "outputMap", "mapping"):
             fix(ecfg.get(key), sides)
 
+    for ev in _all_events(elements, form_events):
+        resolve(ev)
+
+
+def _all_events(elements: list, form_events: list | None = None):
+    """Every event of the form: each element's trigger slots, then the form's own events."""
     for el in elements:
         for cfg in el.get("configs") or []:
             # {debounce, events} or a bare list of events (older / hand-written slots)
-            for ev in formlint.slot_events(cfg.get("key"), cfg.get("value")):
-                resolve(ev)
+            yield from formlint.slot_events(cfg.get("key"), cfg.get("value"))
     for ev in form_events or []:
         if isinstance(ev, dict):
-            resolve(ev)
+            yield ev
+
+
+def _resolve_model_paths(data: dict) -> None:
+    """Third pass, once the data model exists: a form side written as data-model attribute
+    NAMES (`instance.currentUser.id`, the signed-in user) becomes the id path the runtime
+    reads, `<form root>.<attribute id>...`, through the resolver form-set-element-event uses
+    (`fieldpath.LiveForm.model_path`).
+
+    Without it the row kept the words: the API accepted them, the designer showed them, and
+    the runtime sent them to the process as a typed value (seen on production). Only the form
+    side is read (`right` of a process or Data Store map row, a filter's `field`). A text whose
+    first name is not a top-level attribute of the model (instance, flow, fields,
+    preventFormSubmit, browserTitle) stays as written, so a typed value stays typed; a first
+    name that matches and a later one that does not is refused with the attributes that exist."""
+    live = fieldpath.LiveForm({"data": data})
+
+    def model_path(text: str, where: str):
+        try:
+            return live.model_path(text.strip())
+        except UsageError as e:
+            raise UsageError(f"{where}: {e}") from None
+
+    def fix_row(row: dict, where: str) -> None:
+        if row.get(TYPED_MARK):
+            return                                  # a typed value is sent as written
+        right = row.get("right")
+        holder, key = (right, "value") if isinstance(right, dict) else (row, "right")
+        text = holder.get(key)
+        if isinstance(text, str):
+            resolved = model_path(text, where)
+            if resolved is not None:
+                holder[key] = resolved
+
+    def fix_filters(conds) -> None:
+        for cond in conds or []:
+            if not isinstance(cond, dict):
+                continue
+            for side in ("rightOperator", "auxOperator"):
+                operand = cond.get(side)
+                v = operand.get("value") if isinstance(operand, dict) else None
+                if isinstance(v, str) and v.startswith(_FIELD_REF):
+                    name = v[len(_FIELD_REF):]
+                    resolved = model_path(name, "a Data Store filter")
+                    if resolved is None:
+                        raise UsageError(f"a Data Store filter names form field {name!r}, "
+                                         f"which the form does not have")
+                    operand["value"] = resolved
+            fix_filters(cond.get("value") if isinstance(cond.get("value"), list) else None)
+
+    for ev in _all_events(data.get("elements") or [], data.get("events")):
+        action = ev.get("action")
+        if action not in ("RUN_PROCESS", "RUN_DATA_STORE_OPERATION"):
+            continue
+        ecfg = ev.get("config") or {}
+        for key in ("inputMap", "outputMap"):
+            for i, row in enumerate(ecfg.get(key) or []):
+                if isinstance(row, dict):
+                    fix_row(row, f"{action} {key} row {i}")
+        if action == "RUN_DATA_STORE_OPERATION":
+            fix_filters(ecfg.get("filters"))
 
 
 # Rows a form should load into one element. The backend does not limit what a form read
@@ -795,7 +960,7 @@ def _build_element(spec: dict, ctx: dict, out: list) -> dict:
             c["value"] = False
         if c.get("key") in _CLEAR_DEFAULT:
             c["value"] = ""
-    field = spec.get("name") or _field_slug(spec.get("label") or kind)
+    field = spec.get("name") or _field_slug(spec.get("label") or kind, kind)
     _set_config(configs, "name", field, ctx)
     _set_config(configs, "id", field, ctx)
     val_cfg = next((c for c in configs if c.get("key") == _value_key(kind)), None)
@@ -851,6 +1016,10 @@ def _build_element(spec: dict, ctx: dict, out: list) -> dict:
         _set_config(configs, "columns", [_config_value(ce, "name") for ce in child_els], ctx)
     elif kind == "tabs":
         _set_config(configs, "tabs", [_config_value(ce, "name") for ce in child_els], ctx)
+    elif kind == "carousel":
+        # like tabs: the carousel lists its slides by NAME; a slide missing from the list
+        # exists and is never shown
+        _set_config(configs, "slides", [_config_value(ce, "name") for ce in child_els], ctx)
     return el
 
 
@@ -867,7 +1036,7 @@ def _build_table(spec: dict, ctx: dict, out: list) -> dict:
         c["id"] = _new_id(ctx)
         if c.get("key") == "visible":
             c["value"] = True
-    name = spec.get("name") or _field_slug(spec.get("label") or "table")
+    name = spec.get("name") or _field_slug(spec.get("label") or "table", "table")
     _set_config(configs, "name", name, ctx)
     _set_config(configs, "id", name, ctx)
     if spec.get("label") is not None:
@@ -967,6 +1136,72 @@ def _apply_theme(theme: list, overrides: dict) -> list:
             if cv in norm:
                 prop["value"] = norm[cv]
     return theme
+
+
+# The texts the form runtime shows after a submit, an approval, or a failure (`Data.messages`,
+# ui-builder model/index.ts getDefaultFormMessages). The designer lets a user edit only the
+# `customizable` ones; NOT_FOUND and NOT_ALLOWED are shown when the form itself cannot be
+# used. A type the shell does not carry (it was captured before NOT_AUTHORIZED existed) is
+# added from the ui-builder default when a config sets it.
+_EXTRA_MESSAGES = {
+    "NOT_AUTHORIZED": {"title": "\U0001F512", "customizable": True,
+                       "text": "Oops! You are not authorized to submit this form. <br />"
+                               "Please contact the form administrator."},
+}
+
+
+def _message_type(key) -> str:
+    """`SUBMIT_SUCCESS`, `submit_success`, `submitSuccess` and `submit-success` are one type."""
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", str(key or "").strip())
+    return re.sub(r"[\s-]+", "_", text).upper()
+
+
+def _build_messages(spec, base) -> list:
+    """Config `messages` -> `Data.messages`: the platform defaults with the types the config
+    names replaced. (A config without `messages` keeps the live form's on an edit: `base` is
+    then the live list and `spec` is None.)
+
+    `spec` maps a message type to its text, or to {text, title} (title is the line above the
+    text, an emoji by default); a list of {type, text, title} is read the same way. Text may
+    carry the same HTML the designer saves (`<br />`)."""
+    messages = copy.deepcopy(base or [])
+    if spec in (None, {}, []):
+        return messages
+    if isinstance(spec, list):
+        if not all(isinstance(m, dict) and m.get("type") for m in spec):
+            raise UsageError("messages as a list takes objects {type, text, title}")
+        spec = {m["type"]: {k: v for k, v in m.items() if k != "type"} for m in spec}
+    if not isinstance(spec, dict):
+        raise UsageError("messages must map a message type to its text, e.g. "
+                         "{\"SUBMIT_SUCCESS\": \"Thank you, we got your message.\"}")
+    by_type = {m.get("type"): m for m in messages if isinstance(m, dict)}
+    known = sorted({*by_type, *_EXTRA_MESSAGES})
+    for raw_type, value in spec.items():
+        mtype = _message_type(raw_type)
+        current = by_type.get(mtype)
+        if current is None and mtype in _EXTRA_MESSAGES:
+            current = {"type": mtype, **copy.deepcopy(_EXTRA_MESSAGES[mtype])}
+            messages.append(current)
+            by_type[mtype] = current
+        if current is None:
+            raise UsageError(f"messages: {raw_type!r} is not a form message type; use one of "
+                             f"{', '.join(t for t in known if t)}")
+        if not current.get("customizable"):
+            editable = sorted(t for t, m in {**by_type, **_EXTRA_MESSAGES}.items()
+                              if t and m.get("customizable"))
+            raise UsageError(f"messages: {mtype} is shown when the form itself cannot be used, "
+                             f"and the designer does not offer it; set one of "
+                             f"{', '.join(editable)}")
+        fields = value if isinstance(value, dict) else {"text": value}
+        unknown = sorted(set(fields) - {"text", "title"})
+        if unknown:
+            raise UsageError(f"messages.{raw_type}: takes `text` and `title`, not {unknown}")
+        for key in ("text", "title"):
+            if key in fields:
+                if not isinstance(fields[key], str):
+                    raise UsageError(f"messages.{raw_type}.{key} must be text")
+                current[key] = fields[key]
+    return messages
 
 
 def _norm_vars(overrides: dict) -> dict:
@@ -1088,7 +1323,7 @@ def _value_is_list(el: dict) -> bool:
 # FORM-DEV-GUIDE/08, "A script reads a select's options and gets nothing").
 _SKIP_DM_ATTR = {"options", "childrenIdPerColumn",
                  "tableColumnsSourceValue", "tableColumnsSourceType", "rows", "columns",
-                 "tabs", "style",
+                 "tabs", "slides", "style",
                  # a document-signing element's design (exposed: false): the designer gives
                  # them no attribute, and the envelope is seeded from the saved form instead
                  "templateSigners", "templateSpots", "blockFields"}
@@ -1349,13 +1584,19 @@ def build(config: dict, ctx: dict) -> dict:
         "events": form_events,
         "images": shell.get("images", {"logo": None, "header": None}),
         "elements": elements,
-        "messages": shell.get("messages"),
+        # A config that lists `messages` changes those types; one that does not keeps the
+        # live form's (an edit, the PUT replaces the whole template) or the defaults.
+        "messages": _build_messages(config.get("messages"),
+                                    ctx["live_messages"] if ctx.get("live_messages") is not None
+                                    else shell.get("messages")),
         "dataModel": _build_data_model(ctx["dm_root_id"], elements, ctx),
         "variables": shell.get("variables"),
         "browserTitle": config.get("browserTitle", config["name"]),
         "hideBranding": bool(config.get("hideBranding", False)),
         "dataModelAttributeFormatVersion": _DM_FORMAT_VERSION,
     }
+    _resolve_model_paths(data)
+    strip_typed_marks(data["elements"], data.get("events"))
     if config.get("chainConfig") is not None:
         data["chainConfig"] = config["chainConfig"]
     # Dark theme: the dark palette is persisted INSIDE the single `theme` array, as the
@@ -1401,11 +1642,33 @@ def build(config: dict, ctx: dict) -> dict:
         "State": bool(config.get("enabled", True)),
         "Assignees": assignees,
         "Data": data,
-        "CustomUrl": None,
+        "CustomUrl": _custom_url_request(config, ctx),
     }
     if queries is not None:
         dto["Queries"] = queries
     return dto
+
+
+def _custom_url_request(config: dict, ctx: dict):
+    """The custom URL record a config's `publicUrl` asks for, or None.
+
+    The form POST and PUT ignore this field (the record is a separate entity, created after
+    the save by _create / _edit through /api/CustomUrl/FormTemplate). It is written here so a
+    dry run shows the request and the read-back can tell a link that was asked for and not
+    made (_persist_check)."""
+    wanted = publicurl.requested_slug(config.get("publicUrl"), config.get("name") or "")
+    if not wanted:
+        return None
+    if config.get("isPrivate"):
+        _warn(ctx, "publicUrl on a private form: its link answers \"Form not found\" to anyone "
+                   "not signed in to the workspace (there is no sign-in prompt). Leave isPrivate "
+                   "off for a link people open anonymously.")
+    if not config.get("enabled", True):
+        # a draft (publish false) is reported by _lint already
+        _warn(ctx, "publicUrl on a disabled form (enabled false): the link answers \"Form not "
+                   "found\" until the form is enabled.")
+    return {"EntityId": ctx["form_id"], "EntityType": publicurl.ENTITY_FORM,
+            "Type": publicurl.TYPE_ENTITY, "Url": wanted}
 
 
 def _collect_process_ids_config(config: dict, out: set) -> None:
@@ -1470,6 +1733,7 @@ def _prepare_ctx(client, config: dict) -> dict:
     if not pids:
         return ctx
     pvars: dict = {}
+    lists: dict = {}
     for pid in pids:
         try:
             body = client.get(f"/api/Projects/{pid}", VARIABLES_ONLY)
@@ -1482,7 +1746,10 @@ def _prepare_ctx(client, config: dict) -> dict:
         src = flow if isinstance(flow, dict) else (body if isinstance(body, dict) else {})
         variables = src.get("variables") or []
         pvars[pid] = {v.get("name"): v.get("id") for v in variables if v.get("name")}
+        # whether each variable holds a list: the process side of a map row says so (isList)
+        lists[pid] = {v.get("id"): bool(v.get("isList")) for v in variables if v.get("id")}
     ctx["process_vars"] = pvars
+    ctx["process_var_lists"] = lists
     return ctx
 
 
@@ -1499,56 +1766,164 @@ def _live_form(client, resource_id) -> dict:
     if isinstance(body, dict) and isinstance(body.get("result"), dict):
         body = body["result"]
     if not isinstance(body, dict) or "data" not in body:
-        raise UsageError(f"could not read form {resource_id!r} to keep its saved queries "
-                         f"and form events; nothing was written")
+        raise UsageError(f"could not read form {resource_id!r} to keep its saved queries, "
+                         f"form events and messages; nothing was written")
     return body
 
 
 def _edit_ctx(client, resource_id, config, ctx):
-    """What an edit carries over from the LIVE form: its saved queries and its own events
-    (onLoad, before / after submit), each unless the config lists it. Shared with the
-    dry-run preview."""
+    """What an edit carries over from the LIVE form: its saved queries, its own events
+    (onLoad, before / after submit) and its messages (the thank-you after a submit, ...),
+    each unless the config lists it. A config that lists all three is not read against the
+    live form at all. Shared with the dry-run preview."""
     ctx = dict(ctx)
     ctx["form_id"] = resource_id
-    if "queries" not in config or "events" not in config:
+    if any(key not in config for key in ("queries", "events", "messages")):
         live = _live_form(client, resource_id)
         if "queries" not in config:
             ctx["live_queries"] = live.get("queries") or []
         if "events" not in config:
             ctx["live_events"] = (live.get("data") or {}).get("events") or []
             ctx["live_elements"] = (live.get("data") or {}).get("elements") or []
+        messages = (live.get("data") or {}).get("messages")
+        if "messages" not in config and isinstance(messages, list) and messages:
+            ctx["live_messages"] = messages
+        ctx["live_workspace_id"] = live.get("workspaceId")
     return ctx
 
 
+def _public_url_after_save(client, dto, ctx, workspace_id=None) -> dict | None:
+    """Create the public link a config's `publicUrl` asked for (dto CustomUrl), once the form
+    is saved. The outcome goes to the validation report (`after_save`) and to
+    ctx["_public_url"]; a refusal is reported, never raised, because the form already exists."""
+    wanted = (dto or {}).get("CustomUrl") if isinstance(dto, dict) else None
+    if not isinstance(wanted, dict) or not wanted.get("Url"):
+        return None
+    form_id = dto.get("Id")
+    if workspace_id is None:
+        try:
+            workspace_id = (_live_form(client, form_id) or {}).get("workspaceId")
+        except Exception:  # noqa: BLE001 - the client's own scope is the fallback
+            workspace_id = getattr(client, "workspace_id", None) or (
+                getattr(client, "profile", None) or {}).get("workspace_id")
+    from tools.procesio import config as pconfig
+    # a slug made from the form name may already be taken (names repeat, slugs are unique in a
+    # workspace): then the form id's first block tells the two apart. A chosen slug stays.
+    derived = wanted["Url"] == publicurl.slug(dto.get("Name"))
+    report = publicurl.ensure(client, form_id, workspace_id, wanted["Url"],
+                              pconfig.forms_base(getattr(client, "profile", None)),
+                              fallback_slug=f"{wanted['Url']}-{str(form_id)[:8]}" if derived else None)
+    ctx["_public_url"] = report
+    validation = ctx.get("_validation")
+    if isinstance(validation, dict):
+        for check in validation.get("after_save") or []:
+            if check.get("check") == "public URL":
+                check.clear()
+                check.update({"check": "public URL", **report})
+    return report
+
+
+def _create(client, dto, ctx):
+    """POST the form, then create its public link when the config asked for one."""
+    method, path = COMPONENT.create_endpoint
+    resp = client.request(method, path, body=dto)
+    _public_url_after_save(client, dto, ctx)
+    return resp
+
+
 def _edit(client, resource_id, config, ctx):
-    dto = build(config, _edit_ctx(client, resource_id, config, ctx))
+    ectx = _edit_ctx(client, resource_id, config, ctx)
+    dto = build(config, ectx)
     client.put("/api/FormTemplate", dto)
     ctx["_sent_dto"] = dto   # for persist_check on the read-back
+    _public_url_after_save(client, dto, ctx, ectx.get("live_workspace_id"))
     return client.get(f"/api/FormTemplate/{resource_id}")
 
 
+# What form-create and a dry run report under `validation`. PROCESIO has no pre-save
+# validator for a form, unlike a process (POST /api/Projects/validate): the FormTemplate API
+# has no validate route and accepts any well-formed DTO, including one the designer cannot
+# render. These are the checks this tool runs instead.
+_NO_SERVER_VALIDATOR = (
+    "PROCESIO has no pre-save validator for forms: the FormTemplate API has no validate route "
+    "and accepts any well-formed form, including one the designer cannot render or a field "
+    "reference that points at nothing. The checks below are the ones this tool ran; their "
+    "findings are under `warnings`.")
+
+
+def _validate(client, dto, ctx) -> dict:
+    """The validation report for a form: the checks that ran before the save, and the ones
+    that run on the read-back after it. Pure (no request); the create hook fills in the
+    after-save results it owns (the public link)."""
+    findings = len(_lint(dto)) + len(ctx.get("_build_warnings") or [])
+    report: dict = {
+        "server_validator": False,
+        "note": _NO_SERVER_VALIDATOR,
+        "checks": [
+            {"check": "config schema", "result": "passed",
+             "covers": "dto/form/config.schema.json"},
+            {"check": "build", "result": "passed",
+             "covers": "every form field an event names exists; process variables in a "
+                       "RUN_PROCESS map exist on the process; Data Store columns and key "
+                       "rules for writes; saved-query parameter names; message types; the "
+                       "data-model root and every value path"},
+            {"check": "lint", "result": f"{findings} finding(s)" if findings else "no findings",
+             "covers": "field names a designer save renames, phantom parents, form code that "
+                       "the runtime or the sandbox breaks, Data Store reads without a row "
+                       "limit, a draft form"},
+        ],
+    }
+    after = []
+    if isinstance(dto, dict) and dto.get("Queries"):
+        after.append({"check": "saved queries kept", "result": "runs after the save",
+                      "covers": "the read-back lists every saved query sent; one the server "
+                                "did not keep comes back under `warnings`"})
+    wanted = dto.get("CustomUrl") if isinstance(dto, dict) else None
+    if isinstance(wanted, dict) and wanted.get("Url"):
+        after.append({"check": "public URL", "slug": wanted["Url"], "result": "runs after the save",
+                      "covers": "creates the custom URL record unless the form has one, and "
+                                "asks the Web API whether its tinyUrl resolves to this form "
+                                "(the forms host answers 200 for any path, so its status "
+                                "proves nothing)"})
+    if after:
+        report["after_save"] = after
+    ctx["_validation"] = report
+    return report
+
+
 def _persist_check(dto, stored) -> list[str]:
-    """Saved queries the save accepted and did not keep. A build without the saved-query
-    feature ignores `Queries` and answers 200, so the form exists while every QUERY event
-    points at a query that is not there."""
-    sent = (dto or {}).get("Queries") if isinstance(dto, dict) else None
-    if not sent:
-        return []
+    """Parts of the save the server accepted and did not keep, read on the read-back:
+    - saved queries: a build without the saved-query feature ignores `Queries` and answers
+      200, so the form exists while every QUERY event points at a query that is not there;
+    - the public link a config's `publicUrl` asked for, when the form came back without one."""
     body = stored.get("result") if isinstance(stored, dict) and isinstance(
         stored.get("result"), dict) else stored
-    if not isinstance(body, dict):
+    if not isinstance(body, dict) or not isinstance(dto, dict):
         return []
+    out = []
+    sent = dto.get("Queries")
     kept = {str(q.get("id") or "").lower() for q in body.get("queries") or [] if isinstance(q, dict)}
-    lost = [q.get("name") for q in sent if str(q.get("id") or "").lower() not in kept]
-    if not lost:
-        return []
-    why = ("this environment returns no `queries` at all, so its build does not have saved "
-           "form queries yet (they need Web-Api v3.3.0, form-runtime v1.34.0 and "
-           "user-playground v1.117.0; `server-build` reads the Web-Api version)"
-           if "queries" not in body else "another save may have replaced them")
-    return [f"the form was saved but the server did not keep its saved queries "
-            f"{', '.join(map(repr, lost))}: {why}. Every QUERY event on the form points at a "
-            f"query that does not exist."]
+    lost = [q.get("name") for q in sent or [] if str(q.get("id") or "").lower() not in kept]
+    if lost:
+        why = ("this environment returns no `queries` at all, so its build does not have saved "
+               "form queries yet (they need Web-Api v3.3.0, form-runtime v1.34.0 and "
+               "user-playground v1.117.0; `server-build` reads the Web-Api version)"
+               if "queries" not in body else "another save may have replaced them")
+        out.append(f"the form was saved but the server did not keep its saved queries "
+                   f"{', '.join(map(repr, lost))}: {why}. Every QUERY event on the form points "
+                   f"at a query that does not exist.")
+    wanted = dto.get("CustomUrl")
+    if isinstance(wanted, dict) and wanted.get("Url") and not (
+            isinstance(body.get("customUrl"), dict) and body["customUrl"].get("tinyUrl")):
+        if publicurl.personal(body.get("workspaceId")):
+            out.append(f"publicUrl: {publicurl.PERSONAL_NOTE} (validation.after_save has it)")
+        else:
+            out.append("publicUrl: the form was saved without a public link: the server did not "
+                       "create the custom URL (its answer is under validation.after_save). A "
+                       "slug is unique in a workspace, so one another form uses is refused "
+                       "(\"Duplicate Entry\"): run a form-edit with publicUrl set to another "
+                       "slug, or create the record with post-customurl-formtemplate.")
+    return out
 
 
 def _lint(resource) -> list[str]:
@@ -1579,6 +1954,8 @@ COMPONENT = Component(
     get_path="/api/FormTemplate/{id}",
     extract_id=_extract_id,
     prepare_ctx=_prepare_ctx,
+    create=_create,
+    validate=_validate,
     edit=_edit,
     edit_ctx=_edit_ctx,
     persist_check=_persist_check,

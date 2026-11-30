@@ -104,7 +104,9 @@ gate goes back to passing the defect it was built to catch.
 Two separate settings decide whether a form learns anything from the process it launched, and a
 form can be missing both while looking completely wired in the designer:
 
-- **`syncRun: false`** - the event fires and the form moves on. Nothing downstream can see a result.
+- **`syncRun: false`** - the launch does not wait, but on form-runtime 1.34 the rest of the chain does:
+  the next event runs after the result arrives and the form stays locked meanwhile (measured
+  2026-11-30, FORM-DEV-GUIDE/06 §1). It is not fire-and-forget.
 - **`outputMap: []`** - even a synchronous run maps nothing back, so the process's output variables
   stay inside the process.
 

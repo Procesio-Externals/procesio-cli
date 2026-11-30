@@ -677,6 +677,92 @@ def _ensure_query_store_properties(template: dict, params: list) -> list:
     return params
 
 
+# -- Map Data (assign values to process variables) ---------------------------------------------
+
+def _map_data_pairs(spec) -> list:
+    """(destination, source) pairs of a `mapData` spec. Two forms:
+      {"<destVarName>": source}                       the common case
+      [{"to": "<destVarName>" | {"var", "path"}, "from": source}]   an attribute destination
+    A source is a literal (bare, or {"value": x}) or {"var": name[, "path": [...]]}."""
+    if isinstance(spec, dict) and spec:
+        return list(spec.items())
+    if isinstance(spec, list) and spec:
+        pairs = []
+        for row in spec:
+            if not isinstance(row, dict) or "to" not in row or "from" not in row:
+                raise UsageError("each mapData row is {\"to\": <variable>, \"from\": <source>}")
+            pairs.append((row["to"], row["from"]))
+        return pairs
+    raise UsageError("mapData needs at least one assignment: {\"<variable>\": <source>} "
+                     "or [{\"to\": <variable>, \"from\": <source>}]")
+
+
+def _map_data_literal(value):
+    """A literal source as the designer stores it: text. The designer's source field is a text
+    input, so every Map Data literal in a designer-built export is a string (a number typed
+    into it, a JSON object, "[]"), and the runtime converts it to the destination's type. A
+    dict or list is written as its JSON text; None stays None."""
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return repr(value) if isinstance(value, float) else str(value)
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _build_map_data(template: dict, spec, ctx: dict, counter: list) -> dict:
+    """The Map Data action's `Map Process Variables` (map-process-data) parameter.
+
+    Runtime row, as the designer writes it (read off designer-built exports):
+      {id, source: {value: <literal> | "<%N%>", variable: [...]},
+       destination: {id: <N>, variableId, attribute}}
+    The destination takes an index from the action's one <%N%> sequence before its source does
+    (designer exports number them 0/1, 2/3, ...). The parameter-level Variable stays EMPTY: the
+    bindings live inline in each row, as in a subprocess map. The destination is resolved BY
+    NAME at build time, like every other binding, so a typo is refused here instead of
+    assigning nothing at run time."""
+    prop = next((s for s in _property_index(template).values()
+                 if s.get("type") == "map-process-data"), None)
+    if prop is None:
+        raise UsageError("mapData belongs on a 'Map Data' action: this action has no "
+                         "map-process-data property")
+    var_ids = ctx.get("var_ids", {})
+    rows = []
+    for i, (to, source) in enumerate(_map_data_pairs(spec)):
+        dest, path = (to, None) if isinstance(to, str) else (
+            (to.get("var"), to.get("path")) if isinstance(to, dict) else (None, None))
+        vid = var_ids.get(str(dest or "").strip().lower())
+        if not vid:
+            raise UsageError(f"mapData assigns to {dest!r}, which is not a variable of this process")
+        attr = _attr_chain(path, _model_of(ctx, dest), ctx)
+        didx = counter[0]
+        counter[0] += 1
+        if isinstance(source, dict) and "var" in source:
+            src = _operand(source, var_ids, counter, ctx)
+        else:
+            lit = source.get("value") if isinstance(source, dict) else source
+            src = {"value": _map_data_literal(lit), "variable": []}
+        rows.append({"id": i, "source": src,
+                     "destination": {"id": didx, "variableId": vid, "attribute": attr}})
+    return {"TabPropertyId": prop["id"], "Variable": [], "Value": rows}
+
+
+def _map_data_config(rows):
+    """map-process-data: runtime rows -> designer rows {id, destination: <varId[.attrId]>,
+    source: <varId[.attrId]> | <literal>}."""
+    out = []
+    for r in rows or []:
+        src = r.get("source") or {}
+        source = _ref_from_variable(src.get("variable"))
+        if source is None:
+            source = src.get("value")
+        out.append({"id": r.get("id"),
+                    "destination": _ref_from_variable([r.get("destination") or {}]),
+                    "source": source})
+    return out
+
+
 def _is_foreach(a: dict) -> bool:
     return (a.get("action") or "").strip().lower() in ("for each", "foreach")
 
@@ -1011,6 +1097,8 @@ def _apply_values_to_config(cfg_tree: list, params: list, ctx: dict, aid=None) -
             s["value"] = _subprocess_map_config(p.get("Value"), False)
         elif stype == "map-parameters":
             s["value"] = _qs_params_config(p.get("Value"))
+        elif stype == "map-process-data":
+            s["value"] = _map_data_config(p.get("Value"))
         else:
             cv = _config_value_from_param(p.get("Value"), p.get("Variable"))
             # DESIGNER number inputs bind a STRING: a raw int/float renders EMPTY, then
@@ -1025,6 +1113,7 @@ def _apply_values_to_config(cfg_tree: list, params: list, ctx: dict, aid=None) -
 # value-shapes the designer reads for the bespoke types (used by the build audit)
 _BESPOKE_REQUIRED = {"document-mapper": ("process", "document"),
                      "map-parameters": ("destination",),
+                     "map-process-data": ("destination", "source"),
                      "data-store-mapper": ("left", "right"),
                      "data-store-decisional": ("condition",),
                      "decisional-case": ("target", "condition"),
@@ -1139,7 +1228,8 @@ def _ensure_call_api_properties(template: dict, params: list) -> list:
     """Seed a `Call API` node's run-time-mandatory properties the config could not express.
 
     `Verb` written as the word (`"GET"`) saves and validates, then dies at run time with
-    `Http verb is invalid.`; a node with no `Request Parameters` at all dies with
+    `Http verb is invalid.` (Process-Execution v3.2.0+: `Property 'Verb': expected a verb id
+    (GUID), received a 3-character string.`); a node with no `Request Parameters` at all dies with
     `CallApi has NULL value on request parameters.` (measured live 2026-09-21 building
     Chat Flow/Fetch WTB media). Resolve a verb NAME to its platform option guid, and add
     the empty payload structure when the caller bound no request parameters.
@@ -1331,6 +1421,47 @@ def _hoist_subprocess_literals(config: dict) -> dict:
     return config
 
 
+# ErrorDataModel's attributes. A platform model (workspace 0000...), fixed, so bundled: an
+# `{"var": "<id>_error", "path": ["message"]}` binding then resolves offline and without a
+# DataTypes round trip. Read live with `datatype-get --id 10c6ac59-...121220` (2026-11-25).
+ERROR_MODEL_ATTRS = {
+    "message": {"id": "737254e9-368c-40cd-b4b5-eb12a379a771", "name": "message",
+                "dataTypeId": "0317bfee-b2f5-4bde-bfe8-121212121214"},
+    "code": {"id": "737254e9-368c-40cd-b4b5-eb12a379a772", "name": "code",
+             "dataTypeId": "0317bfee-b2f5-4bde-bfe8-121212121211"},
+    "actionname": {"id": "737254e9-368c-40cd-b4b5-eb12a379a773", "name": "actionName",
+                   "dataTypeId": "0317bfee-b2f5-4bde-bfe8-121212121214"},
+}
+
+
+def _register_error_variables(ids: dict, var_ids: dict, ctx: dict) -> dict:
+    """Give every `onError` action its `<id>_error` variable id BEFORE any action is built.
+
+    The variable used to be minted inside the build loop, after every binding had already
+    been resolved by name, so no action of the same config could bind it (or its
+    `.message`): only create-then-bind worked. Registering it here, next to the declared
+    variables, makes `{"var": "call_error"}` and `{"var": "call_error", "path": ["message"]}`
+    resolve like any other variable in the same config. Returns {action cid: variable id}.
+    A declared variable of the same name is refused: two variables sharing a name make every
+    later name-based lookup ambiguous."""
+    out: dict = {}
+    for cid, a in ids.items():
+        if not a.get("onError"):
+            continue
+        key = f"{cid}_error".lower()
+        if key in var_ids:
+            raise UsageError(
+                f"action {cid!r} has onError, which creates the error variable "
+                f"{cid + '_error'!r}; the config also declares a variable of that name. Remove "
+                f"the declared one (bind the generated one by that name) or rename it")
+        out[cid] = var_ids[key] = _new_id(ctx)
+    if out:
+        ctx["var_models"] = {**(ctx.get("var_models") or {}),
+                             **{f"{cid}_error".lower(): ERROR_MODEL for cid in out}}
+        ctx["model_attrs"] = {ERROR_MODEL: ERROR_MODEL_ATTRS, **(ctx.get("model_attrs") or {})}
+    return out
+
+
 def build(config: dict, ctx: dict) -> dict:
     ctx = dict(ctx)
     ctx["flow_id"] = ctx.get("flow_id") or _new_id(ctx)
@@ -1351,6 +1482,7 @@ def build(config: dict, ctx: dict) -> dict:
     # only one input port)
     user_actions = config.get("actions", [])
     ids = {a.get("id") or f"a{i}": a for i, a in enumerate(user_actions)}
+    error_var_ids = _register_error_variables(ids, var_ids, ctx)
     node_id = {cid: _new_id(ctx) for cid in ids}
     has_start = any((a.get("action") or "").strip().lower() == "start" for a in user_actions)
     has_stop = any((a.get("action") or "").strip().lower() == "stop" for a in user_actions)
@@ -1379,6 +1511,8 @@ def build(config: dict, ctx: dict) -> dict:
             params = params + [_build_ds_where(tpl, a["dsWhere"], var_ids, ctx, counter)]
         if a.get("queryStore"):         # Query Store (one SQL statement over Data Stores)
             params = params + _build_query_store(tpl, a["queryStore"], var_ids, ctx, counter)
+        if a.get("mapData"):            # Map Data: assign literals / variables to variables
+            params = params + [_build_map_data(tpl, a["mapData"], ctx, counter)]
         if a.get("branches"):           # Decisional routing
             bparams, bports = _build_decisional(tpl, a, node_id, var_ids, ctx)
             params = params + bparams
@@ -1423,7 +1557,7 @@ def build(config: dict, ctx: dict) -> dict:
             handler = a["onError"]
             if handler not in node_id:
                 raise UsageError(f"onError target {handler!r} is not an action id")
-            ev_id = _new_id(ctx)
+            ev_id = error_var_ids[cid]
             error_vars.append({
                 "Id": ev_id, "ContextId": None, "DataType": ERROR_MODEL, "Type": 20,
                 "Name": f"{cid}_error", "DefaultValue": None, "IsList": False,
@@ -1952,10 +2086,15 @@ def _save_gate(client, dto, ctx):
     """
     from tools.procesio.handlers.fevalidate import pre_save_validate
     report = pre_save_validate(client, dto, force=bool(ctx.get("_force")),
-                               include_types=not ctx.get("_no_types"))
+                               include_types=not ctx.get("_no_types"),
+                               preview=bool(ctx.get("_preview")))
     fe_clean = (report.get("fe") or {}).get("clean") is not False
     be_ok = (report.get("be") or {}).get("valid") is not False
     dto["IsValid"] = bool(fe_clean and be_ok)
+    holder = ctx.get("_gate_report")
+    if isinstance(holder, dict):         # an edit's result carries it, as a create's does
+        holder.clear()
+        holder.update(report)
     return report
 
 

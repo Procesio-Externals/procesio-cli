@@ -140,7 +140,9 @@ Use the `sql-server-optimizer` skill for any SQL in a SQL action. Core rules:
 
 ## 10. Optimize for speed
 
-- Every action costs ~10ms. Some are natively slower (Decisional), some faster
+- Every action costs ~10ms of orchestration, and a Node more: ~45 ms of wall-clock per extra trivial
+  Node (measured 2026-11-30: 1 Node 163 ms vs 6 Nodes ~380 ms per synchronous run), while billing
+  counts a Node as a flat ~4 ms whatever it computes. Some are natively slower (Decisional), some faster
   (numeric Add). An action gets slower when it parses/injects large data, or talks
   to an external system (Call API, SQL, FTP).
 - Levers: reduce action count at all costs; use scripting actions effectively
@@ -185,6 +187,18 @@ name a control after the query key, distribute `…?token=<value>`. Then a form 
 behind a document-collection form that gives each apartment its own link (`?cod=`).
 To make a form public + get the link: `isPrivate:false` + publish, then
 `POST /api/CustomUrl/FormTemplate {Type:3,EntityType:1,EntityId:<formTemplateId>,Url:<slug>}`
+
+**It also pre-selects a choice control whose options come from a data store**, not just a
+text input: the query key is still the control's `name`, and the value is the id of the
+option to select (the primary key of the row behind it), not its label. That turns any
+chooser page into a shareable per-option link.
+
+Verifying one of these is the catch. A rendered choice control is usually a custom widget,
+not a native `<select>`, so there is nothing in the DOM whose `value` you can read, and a
+script that looks for one reports an empty list whether the pre-select worked or not. Prove
+it by **difference instead**: load the page with the parameter and without it, and compare a
+piece of text that only the selected option produces, such as the description the page shows
+under the chooser. Two loads settle it; one load proves nothing.
 → `tinyUrl` → `forms.procesio.app/{tinyUrl}`.
 
 ## Recipe: a dynamic, TYPED PROCESIO document (AAT_ Company Brief - live)

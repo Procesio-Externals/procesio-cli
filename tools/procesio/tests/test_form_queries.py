@@ -278,8 +278,9 @@ def test_form_edit_stops_before_writing_when_the_live_form_cannot_be_read():
 
 
 def test_form_edit_with_queries_replaces_them_without_reading_the_live_form():
-    """Listing both `queries` and `events` leaves nothing to carry over from the live form."""
-    cfg = {**_plain_config(), "queries": [], "events": []}
+    """Listing `queries`, `events` and `messages` leaves nothing to carry over from the live
+    form."""
+    cfg = {**_plain_config(), "queries": [], "events": [], "messages": {}}
     s = FakeSession(queue=[FakeResp(200, {}), FakeResp(200, _form(queries=[]))])
     _call("form-edit", ["--id", "F1", "--config", json.dumps(cfg)], s)
     assert [c["method"] for c in s.calls] == ["PUT", "GET"]
@@ -634,5 +635,82 @@ def test_process_rows_mapped_to_a_dynamic_table_go_to_its_row_source():
     source = next(c["id"] for c in row["configs"] if c["key"] == "sourceValue")
     out = _click_config(dto)["config"]["outputMap"][0]
 
-    assert out == {"id": 0, "left": "v-rows", "right":
-                   f"{dto['Data']['dataModel']['id']}.{fb._FIELDS_NS}.{row['id']}.{source}"}
+    assert out == {"id": 0, "left": {"value": "v-rows", "isList": False, "path": {}},
+                   "right": {"value": f"{dto['Data']['dataModel']['id']}.{fb._FIELDS_NS}."
+                                      f"{row['id']}.{source}", "isList": False, "path": None}}
+
+
+# -- script variables are not parameters (todo/done/procesio-form-saved-statement-script-variables.md)
+
+@pytest.mark.parametrize("sql", [
+    "SET @a = 1, @b = 2; SELECT @a + @b, @p",
+    "SELECT c INTO @a FROM t WHERE x = @p; SELECT @a",
+    "SELECT @a := 1, @p",
+    "SET @a = @p; SELECT @a",
+    "SET @a = IF(@p = 1, (SELECT 2 FROM t WHERE y = 1), 3), @b = CONCAT(@p, 'x'); SELECT @a, @b",
+    "SELECT a, b INTO @x, @y FROM t; SELECT @x + @y + @p",
+    "set @A = 1; select @a + @p",
+])
+def test_a_script_variable_is_not_derived_as_a_parameter(sql):
+    assert fq.declared_parameters(sql) == ["@p"]
+
+
+def test_names_in_literals_and_comments_are_neither_kind():
+    sql = "SELECT '@lit', \"SET @q = 1\" /* SET @c = 2 */ -- @d := 3\n, @p"
+    assert fq.declared_parameters(sql) == ["@p"] and fq.script_variables(sql) == []
+
+
+def test_an_update_set_list_assigns_columns_not_variables():
+    sql = "UPDATE t SET Qty = @qty, Note = @note WHERE Id = @id"
+    assert fq.script_variables(sql) == []
+    assert fq.declared_parameters(sql) == ["@qty", "@note", "@id"]
+
+
+def test_a_variable_read_before_it_is_set_is_reported():
+    sql = "SELECT @x; SET @x = 1; SELECT @x, @p"
+    assert fq.declared_parameters(sql) == ["@p"]
+    assert fq.read_before_assigned(sql) == ["@x"]
+    assert fq.read_before_assigned("SET @x = 1; SELECT @x") == []
+
+
+def test_set_saved_statement_derives_without_script_variables():
+    sql = "SET @u = (SELECT Id FROM t WHERE Name = @name); SELECT @u"
+    s = FakeSession(queue=[FakeResp(200, _form()), FakeResp(200, {}),
+                           FakeResp(200, _form())])
+    out = _call("form-set-saved-statement", ["--form-id", "F1", "--name", "Who", "--sql", sql,
+                                             "--dry-run"], s)
+    assert out["query"]["parameters"] == ["@name"]
+    assert out["script_variables"] == ["@u"]
+
+
+def test_explicit_parameters_naming_a_script_variable_are_refused_before_any_put():
+    sql = "SET @a = 1; SELECT @a + @p"
+    s = FakeSession(queue=[FakeResp(200, _form())])
+    with pytest.raises(UsageError, match=r"declares '@a'.*syntax error"):
+        _call("form-set-saved-statement", ["--form-id", "F1", "--name", "X", "--sql", sql,
+                                           "--parameters", '["@a", "@p"]'], s)
+    assert [c["method"] for c in s.calls] == ["GET"]
+
+
+def test_a_config_query_with_an_assigned_parameter_is_refused():
+    with pytest.raises(UsageError, match="assigns it itself"):
+        fq.from_config({"name": "X", "sql": "SET @a = 1; SELECT @a", "parameters": ["a"]})
+    derived = fq.from_config({"name": "X", "sql": "SET @a = 1; SELECT @a, @p"})
+    assert derived["parameters"] == ["@p"]
+
+
+def test_a_stored_query_declaring_its_own_variable_is_warned_about():
+    stored = [_wire(name="Broken", value="SET @u = 1; SELECT @u", parameters=["@u"])]
+    found = fq.script_variable_warnings(stored)
+    assert len(found) == 1 and "every run fails" in found[0]
+
+
+@pytest.mark.parametrize("sql,early", [
+    ("SET @u = 40, @v = @u + 1; SELECT @v", ["@u"]),     # measured: @v came back NULL
+    ("SET @n = @n + 1", ["@n"]),
+    ("SET @u = 1; SELECT @u", []),
+    ("SET @a = 1;SELECT @a", []),
+    ("SELECT @x; SET @x = 1; SELECT @x", ["@x"]),
+])
+def test_a_read_before_the_assignment_takes_effect_is_reported(sql, early):
+    assert fq.read_before_assigned(sql) == early

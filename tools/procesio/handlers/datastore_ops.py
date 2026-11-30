@@ -179,6 +179,96 @@ def _add_filter_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--logic", default="and", help="how --filters combine: and | or (default and)")
 
 
+# -- column types -------------------------------------------------------------
+
+# A column's `dataTypeId` is a type GUID. The primitive GUIDs are stable platform ids, bundled
+# in dto/data/platform_types.json (the same table the process builder uses); a name or an alias
+# is mapped to its GUID here so a caller need not know them. Any other GUID passes through
+# unchanged: a column can be typed by a data model id.
+_TYPE_KEYS = ("datatypeid", "datatype", "type")
+
+
+def _column_types() -> list[tuple[str, str]]:
+    """[(type name lowercased, GUID)] of the primitive column types, in platform order."""
+    from tools.procesio.dto import refdata
+    return [(str(d["name"]).lower(), d["id"]) for d in refdata.platform_types().get("primary", [])
+            if d.get("name") and d.get("id")]
+
+
+def _types_help() -> str:
+    try:
+        pairs = _column_types()
+    except (OSError, ValueError, KeyError):   # help must render even without the bundle
+        return ""
+    return " Column types (dataTypeId): " + ", ".join(f"{n}={g}" for n, g in pairs) + \
+        "; or a name above (also bool, int, long, number=double, text, str, uuid), or a data " \
+        "model id."
+
+
+def _is_guid(value) -> bool:
+    import re
+    return isinstance(value, str) and bool(re.fullmatch(
+        r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+        value.strip()))
+
+
+def _ci(d: dict, name: str):
+    """The key of `d` matching `name` case-insensitively (payloads come camel or Pascal)."""
+    return next((k for k in d if str(k).lower() == name), None)
+
+
+def _normalize_column(col, where: str) -> dict:
+    """A column with its type resolved to a GUID: `dataTypeId` (or `type` / `dataType`) may be a
+    GUID or a readable type name. Keeps the caller's key casing."""
+    if not isinstance(col, dict):
+        raise UsageError(f"{where} must be a column object {{name, dataTypeId, ...}}")
+    out = dict(col)
+    target = _ci(out, "datatypeid")
+    if target is not None:
+        raw = out[target]
+    else:
+        alias = next((k for k in (_ci(out, n) for n in _TYPE_KEYS[1:]) if k is not None), None)
+        if alias is None:
+            return out
+        raw = out.pop(alias)
+        target = "DataTypeId" if str(alias)[:1].isupper() else "dataTypeId"
+    if raw is None or _is_guid(raw):
+        out[target] = raw.strip() if isinstance(raw, str) else raw
+        return out
+    from tools.procesio.dto import refdata
+    try:
+        out[target] = refdata.primitive_type_id(str(raw))
+    except KeyError:
+        known = ", ".join(n for n, _ in _column_types())
+        raise UsageError(
+            f"{where}: unknown column type {raw!r}; use a type GUID, a data model id, or one of: "
+            f"{known} (aliases bool, int, long, number, text, str, uuid)")
+    return out
+
+
+def _prepare_metadata(body, *, require_pk: bool = True):
+    """DataStoreMetadataDto with every column's type resolved to its GUID. When columns are
+    given, at least one must be the primary key: PROCESIO refuses the create (and the PUT)
+    without one with a bare `400 / statusCode 502 / target Columns`, so the tool says it first."""
+    if not isinstance(body, dict):
+        return body
+    ck = _ci(body, "columns")
+    cols = body.get(ck) if ck else None
+    if cols is None:
+        return body
+    if not isinstance(cols, list):
+        raise UsageError("payload columns must be a JSON array of column objects")
+    body = dict(body)
+    body[ck] = [_normalize_column(c, f"columns[{i}]") for i, c in enumerate(cols)]
+    if require_pk and body[ck] and not any(
+            c.get(_ci(c, "isprimarykey")) is True for c in body[ck] if _ci(c, "isprimarykey")):
+        raise UsageError(
+            'a data store with columns needs a primary key: set "isPrimaryKey": true on at least '
+            "one column (several make a composite key). PROCESIO refuses columns without one "
+            "(400, statusCode 502, target Columns). To create an empty store, omit columns.")
+    return body
+
+
 # -- metadata / schema ------------------------------------------------------
 
 def _create_args(p: argparse.ArgumentParser) -> None:
@@ -186,16 +276,20 @@ def _create_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--payload", required=True,
                    help="DataStoreMetadataDto as JSON: "
                         '{"name","description"?,"columns"?:[{"name","dataTypeId",'
-                        '"isList"?,"isPrimaryKey"?,"isRequired"?}]}')
+                        '"isList"?,"isPrimaryKey"?,"isRequired"?}]}. When columns are given, at '
+                        'least one must have "isPrimaryKey": true (PROCESIO refuses otherwise; '
+                        "the tool stops before sending). System columns (CreatedOn, UpdatedOn, "
+                        "CreatedById, UpdatedById) are added by the server; do not name a column "
+                        "like one." + _types_help())
 
 
 def datastore_create(client, args) -> dict:
-    body = parse_json_arg(args.payload, "payload")
+    body = _prepare_metadata(parse_json_arg(args.payload, "payload"))
     return {"result": client.post("/api/DataStore", body, **_PROVISION)}
 
 
 def datastore_update(client, args) -> dict:
-    body = parse_json_arg(args.payload, "payload")
+    body = _prepare_metadata(parse_json_arg(args.payload, "payload"))
     return {"result": client.put("/api/DataStore", body, **_PROVISION)}
 
 
@@ -204,11 +298,19 @@ def _modify_column_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--id", required=True, help="data store id (dataStoreId)")
     p.add_argument("--payload", required=True,
                    help='DataStoreModifyColumnDto as JSON: '
-                        '{"originalColumn":{...},"updatedColumn":{...}}')
+                        '{"originalColumn":{...},"updatedColumn":{...}}. A column\'s dataTypeId '
+                        "may be a type GUID or a type name (string, integer, double, float, "
+                        "boolean, datetime, guid, json, object); see datastore-create --help.")
 
 
 def datastore_modify_column(client, args) -> dict:
     body = parse_json_arg(args.payload, "payload")
+    if isinstance(body, dict):
+        body = dict(body)
+        for name in ("originalcolumn", "updatedcolumn"):
+            k = _ci(body, name)
+            if k is not None and isinstance(body[k], dict):
+                body[k] = _normalize_column(body[k], k)
     return {"result": client.patch(f"/api/DataStore/{args.id}/column", body, **_PROVISION)}
 
 
@@ -424,10 +526,13 @@ def datastore_import_failures(client, args) -> dict:
 ACTIONS = {
     "datastore-create": ActionDef(
         func=datastore_create, add_args=_create_args, needs_client=True,
-        description="Create a data store (POST /api/DataStore) from a JSON --payload."),
+        description="Create a data store (POST /api/DataStore) from a JSON --payload. Column "
+                    "types take a GUID or a name (string, integer, double, float, boolean, "
+                    "datetime, guid, json, object); columns need a primary key (checked first)."),
     "datastore-update": ActionDef(
         func=datastore_update, add_args=_create_args, needs_client=True,
-        description="Update a data store's metadata (PUT /api/DataStore) from --payload (include id)."),
+        description="Update a data store's metadata (PUT /api/DataStore) from --payload (include "
+                    "id). Same column rules as datastore-create (type names, primary key)."),
     "datastore-modify-column": ActionDef(
         func=datastore_modify_column, add_args=_modify_column_args, needs_client=True,
         description="Modify one column (PATCH /api/DataStore/{id}/column) from --payload."),

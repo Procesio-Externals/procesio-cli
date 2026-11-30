@@ -7,6 +7,28 @@ column first; that is how you will meet them.
 
 ## Runtime / JavaScript
 
+### A trigger guarded by a condition group runs every time
+**Cause.** form-runtime v1.34.0 (prod since 2026-11-16) keeps only the plain rows of an event's
+`conditions` (a left operand and an operator) and drops every GROUP (a row whose `value` is a list
+of rows), so a trigger whose only guard is a group always runs (PRC-6000, read in the source). The
+designer preview evaluates groups. v1.35.0-rc.1 fixes it; until a release ships, prod runs the bug.
+**Rule.** Write the guard as plain rows, or check the condition inside the event's JavaScript. The
+`form-replica` engine models the FIXED behaviour, so it disagrees with prod on grouped conditions.
+
+### A screenshot or wait on the forms host sees a blank page for seconds
+**Cause.** Since form-runtime v1.34.0 the shell shows a full-page `#procesio-splash` overlay
+(fixed, above everything) until the form reports ready or an error and its stylesheet has loaded,
+15 s at most; past that it reports `error {code: "form-timeout"}` to an embedding page.
+**Rule.** A browser check waits for `#procesio-splash` to be gone (or hidden) before it reads or
+screenshots the form; never on a timer.
+
+### A large integer read into a form changes its last digits
+**Cause.** The designer preview keeps integers above 2^53 exact, but no such handling was found in
+form-runtime's source, so a big Integer that a Data Store read or a saved query returns may be
+rounded on the public host (source reading, not measured).
+**Rule.** Carry ids and other big numbers to a form as text (a String column, or `CAST(... AS
+CHAR)` in the query).
+
 ### The code works on first load, then stops
 **Cause.** Listeners and observers were declared in the form-level JS scope. That
 scope is a throwaway sandbox iframe, destroyed and rebuilt on every re-trigger.
@@ -162,8 +184,8 @@ Vue-bound and never saw it.
 ### Clearing a radio group immediately re-selects the same option
 **Cause.** A `change` event was re-dispatched after clearing. The Vue handler reads
 the option's value and re-selects it.
-**Rule.** Clear the model (`window.ProcesioForm.data.fields`, guarded) and the DOM
-state, and dispatch nothing.
+**Rule.** Clear the model (`ProcesioForm.data.fields`, a bare name guarded with `typeof`, in
+event JS: 02 §7) and the DOM state, and dispatch nothing.
 
 ### Every field-matching function silently returns null, on every field
 **Cause.** The form's inputs carry an **empty `label` config** - their visible label
@@ -267,8 +289,10 @@ in every test and empty on the live form.
 JSON or URL source (whose shape was never captured, so the builder leaves it out), or a
 list the page has to supply, hand the script the list directly: write it in at build
 time, or return it from a process call the form already makes. Opening the select from
-code so that it draws works, but it leans on markup and timing. Spec and the one
-remaining live check: `todo/procesio-form-create-select-source-in-data-model.md`.
+code so that it draws works, but it leans on markup and timing. A designer Save and Publish
+keep both attributes on a form the builder made (measured 2026-11-30: after
+`form-designer-save --confirm --publish` a script still read the options through the lookup,
+with none drawn on the page). Spec: `todo/done/procesio-form-create-select-source-in-data-model.md`.
 
 ### Field reads that worked stop working after a designer save
 **Cause.** A form built through the API keeps its field names exactly as written, and
@@ -296,9 +320,16 @@ save with no edit at all re-keyed the field names (above), added an encrypted `D
 blob, gave every element a `class` config, replaced the theme layout, swapped `type` for
 `rows` on text fields and removed `disabledIfFormIsInvalid` from buttons. The form-load
 scripts survived it.
+On a form the builder made with format version `"1"`, one save with no edit (measured
+2026-11-30) left `elements`, `events`, `theme` and `variables` as they were, re-read `dataModel`
+from the form's data type, re-encrypted `code`, rewrote `messages` and added `chainConfig`,
+`notification` and `valueMap`.
 **Rule.** Treat a designer save of an API-built form as a migration: export the definition
 before and after and diff them, rerun the form's live checks, and Publish. Better still,
-change API-built forms only through the builder.
+change API-built forms only through the builder. To find out what a person's first save will
+do to a form, make that save headless: `procesio form-designer-save --id <form> --confirm
+--publish` presses the designer's own buttons and reports which `Data` keys changed (on a
+test copy: it really saves).
 
 ### A validator reports filled fields as empty, but only after an earlier step ran
 **Cause.** Two element scripts install the same shared runtime (a field collector, a validator)
@@ -531,14 +562,22 @@ split by small Node actions ([06](06-PROCESS-INTEGRATION.md) §4).
 `form-set-element-event` resolve names - it fails before writing if one is unknown.
 
 ### The designer cannot render a mapping row you wrote via the API
-**Cause.** The sides were written as bare strings.
+**Cause.** The sides were written as bare strings. `form-create` and `form-edit` wrote them so
+for a `do: process` event until 2026-11-25.
 **Rule.** Each side is an object: `{value, isList, path}`, with `path: {}` on the
-process side and `path: null` on the form side.
+process side and `path: null` on the form side; the process side's `isList` is the
+variable's own, the form side of a value path says `false` ([06](06-PROCESS-INTEGRATION.md)
+§2). Both builders now write it; a form built earlier keeps its bare rows until it is rebuilt
+or rewired with `form-set-element-event`.
 
 ### The process runs but the outputMap populates nothing
-**Cause.** `syncRun: false` - the form fired and forgot.
-**Rule.** `syncRun: true`. Verified to hold the line open across a multi-second
-external call.
+**Cause.** Not `syncRun: false` on today's runtime (re-measured 2026-11-30: an async run's
+outputs populate and the chain waits for them). Look at the run and the map instead: a run that
+ended at status 40 (a `Throw`: the form drops its outputs), an output variable the process never
+sets, the map's orientation (process variable id on the left, field value path on the right), or
+the field's value path.
+**Rule.** `syncRun: true` stays the clear choice when a later event reads the result; it was
+verified to hold the line open across a multi-second external call.
 **Observed timing with `syncRun: false` (2026-10-22, FORM_LOAD and click chains):** the
 renderer still launched with `runSynchronous=false`, waited for the completion notice, then
 read `GET /api/formProcess/{form}/{process}/{instance}/variables`, and only then ran the next
@@ -815,6 +854,17 @@ a timer, and drive tests through that. Note that background tabs also throttle
 **Rule.** Surgical actions only: `form-set-code`, `form-set-element-event`. Watch
 the `elements` count in every write result.
 
+### A deploy that stops after `form-edit` leaves the form blank
+**Cause.** `form-edit` builds `Data.code` from the config, and a config with no
+`css`/`javascript` gives an empty one, so the save drops the form's code. It also gives the
+elements new ids. A code-driven form shows nothing until `form-set-code` writes code built
+for those ids. If that second step fails (no form-code-key stored for the environment, a
+wrong key, a network error), the form stays blank. With no code in the config `form-edit`
+never resolves the key, so it cannot warn.
+**Rule.** In a two-step deploy, resolve the environment's form-code-key, and decrypt the
+live form's code with it, BEFORE `form-edit` runs, also on a dry run. If the second step
+fails anyway, run it again with code built for the ids now on the form.
+
 ### `len(None)` / a crash on a form that has never had code
 **Cause.** `{"JAVASCRIPT": null, "CSS": null}` is the designer's **initial** state,
 not a corrupt blob.
@@ -846,6 +896,51 @@ but a wrong key stored under the right name still does this.
 **Rule.** Before the first write on an installation, decrypt the code of a form whose CSS
 was written in the designer there ([07](07-DEPLOY-WORKFLOW.md) §2). If that fails, the
 key is wrong; do not write. `form-set-code --clear` repairs a form already blanked.
+
+### A form was created and nobody can open it: it has no link
+**Symptom.** `form-create` answered `created`, the read-back says `customUrl: null`, and there
+is no address to hand out.
+**Cause.** The form save does not create the public link. The tiny URL belongs to a separate
+custom URL record (`POST /api/CustomUrl/FormTemplate`), and the form's own `CustomUrl` field is
+ignored by the POST and the PUT.
+**Rule.** Pass `publicUrl: true` (a slug from the form name) or `publicUrl: "<slug>"` in the
+`form-create` config. The link comes back under `validation.after_save` (`link`, `tiny`,
+`by_id`, `resolves`) and in the read-back's `customUrl`. Three things the server decides:
+- a **personal workspace** cannot hold a custom URL (`"Not working on workspace."`); its link is
+  `<forms host>/forms/<form id>#00000000-0000-0000-0000-000000000000`;
+- a **slug is unique in a workspace**: one another form uses is refused (`"Duplicate Entry.
+  Please provide unique data."`). A slug made from the name is retried once with the form id's
+  first block; a slug you chose is not changed;
+- the forms host comes from the environment (`forms_base`), so a DEV form gets a DEV link.
+
+### A link "works" because it answers 200
+**Symptom.** A check of a form link passes, and the page shows nothing or "Form not found".
+**Cause.** The forms host is a single-page app: it answers HTTP 200 for ANY path, a mistyped
+one included. Its status says nothing about the form.
+**Rule.** Prove a tiny URL on the Web API: `GET <web api>/<tinyUrl>` answers 200 with the form
+(its `id`) and 404 when the token resolves to nothing; 400 means a draft or disabled form, 401 a
+private one. `form-create` with `publicUrl` runs this check and reports it as `resolves`. A
+link by id has no such resolver: open it in a browser and read the page.
+
+### The thank-you text after a submit is the platform's default
+**Symptom.** After a submit the form shows "Your message has been sent. Thank you for filling
+out our form!" and nothing a client wrote.
+**Cause.** The texts live in `Data.messages` (one entry per type: `SUBMIT_SUCCESS`,
+`SUBMIT_FAILED`, ...), which a build from config filled with the defaults.
+**Rule.** Set them in the config: `"messages": {"SUBMIT_SUCCESS": "Thank you, we will write
+back.", "SUBMIT_FAILED": {"text": "...", "title": "..."}}`. A `form-edit` without `messages`
+keeps the live form's texts; one with `messages` starts from the defaults. `NOT_FOUND` and
+`NOT_ALLOWED` are not editable (the designer does not offer them), and the build refuses them.
+Write messages through the config file, not through a shell argument: a title written through a
+shell that re-encodes text arrives as mojibake (`ðŸŽ‰` for the emoji).
+
+### An auto-named paragraph is called `psendusamessage...`
+**Symptom.** A paragraph or heading without a `name` gets a name that starts or ends with stray
+letters (`p`, `h2`, `amp`).
+**Cause.** The name was derived from a label that is HTML, tags and entities included.
+**Rule.** Fixed in the builder (2026-11-25): tags and entities are stripped before the name is
+derived, and a label that is all markup falls back to the element type. Give any element you
+will reference from a map or a script an explicit `name` anyway.
 
 ### A form answers "Form not found" after someone edited it in the designer
 **Cause.** A designer **Save** without **Publish** turns a published form into a draft,

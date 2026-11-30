@@ -725,7 +725,7 @@
   {
     "name": "procesio_list_instances",
     "title": "List the runs of a process",
-    "description": "List the runs (instances) of one process, newest first.",
+    "description": "List the runs (instances) of one process, newest first: runs still executing AND finished ones. Finished runs leave the live list within minutes, so both are read and merged; each row's `source` says where it came from (live, history, or both while it moves). To look at the last run, take the first row's id and read it with the instance status or output tool. Covers this calendar year and the previous one; `totalItemCountBasis` says how the total was counted.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -735,15 +735,19 @@
         },
         "page": {
           "type": "integer",
-          "description": "1-based page number."
+          "description": "1-based page number (default 1)."
         },
         "page_size": {
           "type": "integer",
-          "description": "Runs per page."
+          "description": "Runs per page (default 10)."
         },
         "status": {
           "type": "string",
-          "description": "The platform's status filter value."
+          "description": "Only runs in this status: a number or name, comma-separated for several (50 finished, 40 finished with errors, 6 stopped, 30 running)."
+        },
+        "history_month": {
+          "type": "string",
+          "description": "Read the finished runs of one calendar month instead (YYYY-MM), for runs older than last year."
         }
       },
       "required": [

@@ -92,9 +92,27 @@ def _json_list(raw, what: str):
     return value
 
 
+def _named_tokens(client, sql, bindings):
+    """Let a statement name its stores and columns the way a Query Store node does.
+
+    `{{ds:Store}}` and `{{col:Store.Column}}` become numbered tags, and the bindings behind
+    them come from the workspace's Data Store list, so nobody copies a column id by hand.
+    A statement that already carries `<%N%>` tags is left alone.
+    """
+    from tools.procesio.dto.process import builder
+    if sql is None or not builder._QS_TOKEN.search(sql):
+        return sql, bindings
+    if bindings is not None:
+        raise UsageError("name the stores in the statement ({{ds:...}} / {{col:...}}) or "
+                         "pass --bindings, not both")
+    ctx = {"datastore_meta": builder.fetch_datastore_meta(client)}
+    return builder.render_query_tokens(sql, ctx, counter=[1])
+
+
 def set_saved_statement(client, args) -> dict:
     sql = _read_sql(args)
     bindings = _json_list(args.bindings, "--bindings")
+    sql, bindings = _named_tokens(client, sql, bindings)
     parameters = _json_list(args.parameters, "--parameters")
     if args.timeout_seconds is not None and args.clear_timeout:
         raise UsageError("pass either --timeout-seconds or --clear-timeout, not both")
@@ -127,17 +145,23 @@ def set_saved_statement(client, args) -> dict:
         if parameters is not None:
             current["parameters"] = parameters
         elif sql is not None:
-            current["parameters"] = form_queries.sql_parameters(sql)
+            current["parameters"] = form_queries.declared_parameters(sql)
         if args.timeout_seconds is not None:
             current["timeoutSeconds"] = args.timeout_seconds
         elif args.clear_timeout:
             current["timeoutSeconds"] = None
 
+    if parameters is not None:
+        form_queries.refuse_assigned_parameters(current)
     form_queries.check(queries)
     run_by = form_queries.references(_elements(form), _form_events(form)).get(current.get("id"), [])
     result = {"id": args.form_id, "name": form.get("name"),
               "created": previous is None, "query": current, "previous": previous,
               "query_count": len(queries), "run_by": run_by}
+    own = form_queries.script_variables(current.get("value") or "")
+    if own:
+        result["parameters"] = current.get("parameters")
+        result["script_variables"] = own
     warnings = form_queries.warnings([current], _elements(form), _form_events(form))
     if warnings:
         result["warnings"] = warnings
@@ -245,14 +269,20 @@ def _set_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--name", help="query name: selects the query when --query-id is not "
                                   "given, otherwise renames it")
     p.add_argument("--sql", help="the statement, with a numbered tag for each bound Data "
-                                 "Store table or column and @name for each parameter")
+                                 "Store table or column and @name for each parameter; or "
+                                 "name them as {{ds:Store}} / {{col:Store.Column}} and "
+                                 "leave out --bindings")
     p.add_argument("--sql-file", dest="sql_file", help="path to a file holding the statement")
     p.add_argument("--bindings",
                    help="JSON array, one binding per numbered tag: {id, type: dataStoreTable, "
                         "dataStoreId} or {id, type: dataStoreColumn, dataStoreId, columnId}")
     p.add_argument("--parameters",
                    help="JSON array of the @names the statement takes; when omitted and "
-                        "--sql is given they are derived from the statement")
+                        "--sql is given they are derived from the statement, leaving out the "
+                        "user variables the script assigns itself (SET @x = ..., "
+                        "SELECT ... INTO @x, @x := ...; reported as script_variables). Naming "
+                        "one of those here is refused: the server would turn SET @x into a "
+                        "syntax error")
     p.add_argument("--timeout-seconds", dest="timeout_seconds", type=int,
                    help="1..600 (the default is 60)")
     p.add_argument("--clear-timeout", dest="clear_timeout", action="store_true",
@@ -295,6 +325,9 @@ ACTIONS = {
                     "the other queries and the form's content are untouched). Selects by "
                     "--query-id, else by --name; no match creates it. Omitted fields keep "
                     "their value; a new --sql without --parameters re-derives the @names. "
+                    "A statement may name its stores and columns as {{ds:Store}} / "
+                    "{{col:Store.Column}}: they become tags and bindings, as in a Query "
+                    "Store node. "
                     "Checks tags against bindings, parameter names, timeout and duplicate "
                     "ids/names before the save, then reads the form back. Returns the "
                     "previous query. Wire the query to an event (operation QUERY) or the "

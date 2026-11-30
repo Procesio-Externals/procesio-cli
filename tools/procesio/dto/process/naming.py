@@ -219,7 +219,31 @@ def derive_action_name(spec, template_name):
         fn = _literal(params, "File Name", "FileName")
         return _cap(f"Generate {fn}") if fn else None
 
+    if tn == "map data":
+        # named by the variables it writes, which are known at build time
+        dests = map_data_destinations(spec.get("mapData"))
+        if dests:
+            shown = ", ".join(dests[:3]) + (" ..." if len(dests) > 3 else "")
+            return _cap(f"Set {shown}")
+        return None
+
     return None
+
+
+def map_data_destinations(spec) -> list:
+    """The destination variable names of a `mapData` spec ({dest: source} or [{to, from}]),
+    in order; an attribute destination reads `var.attr`."""
+    out = []
+    if isinstance(spec, dict):
+        out = [str(k) for k in spec]
+    elif isinstance(spec, list):
+        for row in spec:
+            to = row.get("to") if isinstance(row, dict) else None
+            if isinstance(to, str):
+                out.append(to)
+            elif isinstance(to, dict) and isinstance(to.get("var"), str):
+                out.append(".".join([to["var"], *map(str, to.get("path") or [])]))
+    return out
 
 
 def disambiguate(entries):

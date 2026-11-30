@@ -157,16 +157,20 @@ Worth knowing why this is a separate check: these dependencies are imported lazi
 machine without them still reports the tool ready and still passes the test suite. The
 failure surfaces at the first real call instead.
 
-**The form-code passphrase** encrypts a form's `Data.code` blob:
+**The form-code passphrase** encrypts a form's `Data.code` blob. It is public (the web app
+ships it to every browser), and the tool already carries the value of PROCESIO's own
+installations, so on Main-PROD, Main-QA and Main-DEV there is nothing to set. Only a client's
+own installation may use another one. Then read it from that installation's web app and store
+it for that environment:
 
 ```bash
-python scripts/set-credential.py procesio form-code-key
+python scripts/set-credential.py procesio form-code-key@<environment>
 ```
 
-This one has a sharp edge worth stating before they set it. The passphrase is what decrypts
-existing blobs, so **changing it makes every form already saved under the old one
-undecryptable**, and the editing path fails before any write can happen. If that has already
-happened, `form-set-code --clear` is the way back in.
+One sharp edge worth stating before they set it. The passphrase is what decrypts existing
+blobs, so **a wrong one makes every form already saved under the right one undecryptable**, and
+the editing path fails before any write can happen. If that has already happened, remove the
+stored value; `form-set-code --clear` is the way back in for a form saved with the wrong one.
 
 ## When something still fails
 

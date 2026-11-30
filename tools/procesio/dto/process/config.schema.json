@@ -76,7 +76,7 @@
           "description": "property label/id -> binding (literal, {value}, {var[,path]}, or {template,vars})",
           "additionalProperties": {"$ref": "#/$defs/binding"}
         },
-        "onError": {"type": "string", "description": "action id to route this action's error port to (captures the error in an ErrorDataModel variable)"},
+        "onError": {"type": "string", "description": "action id to route this action's error port to. The error is captured in an ErrorDataModel variable named <this action's id>_error, which other actions of the same config can bind by that name, also as {\"var\": \"<id>_error\", \"path\": [\"message\"]} (attributes message, code, actionName). Not into a Node's Code: the designer refuses an error variable there (CODE_ERROR_SCOPE); copy it into a string variable with a Map Data first."},
         "parent": {"type": "string", "description": "id of the For Each action that contains this action (loop body). A For Each cannot be nested directly inside another For Each."},
         "subprocess": {
           "type": "object",
@@ -91,6 +91,14 @@
         },
         "docMap": {"type": "object", "description": "Generate Document: map each document template variable name -> a process variable (name or {var})", "additionalProperties": {"type": ["string", "object"]}},
         "dsMap": {"type": "object", "description": "Data Store Set Values (InsertRows/UpdateRows): map each COLUMN NAME -> a value binding. A bare string/number is a LITERAL value; use {var} / {var, path} / {value} for the other forms.", "additionalProperties": {"type": ["string", "number", "boolean", "object"]}},
+        "mapData": {"description": "Map Data (action 'Map Data'): assign values to process variables. {\"<destVarName>\": source}, or [{\"to\": \"<destVarName>\" | {\"var\", \"path\"}, \"from\": source}] when the destination is an attribute. A source is a LITERAL (bare string/number/boolean, or {\"value\": x}; stored as text like the designer stores it, a JSON object/list as its JSON text) or {\"var\": name[, \"path\": [...]]} to copy a variable or one of its attributes. Destinations resolve BY NAME at build time; an onError action's <id>_error variable is bindable as a source in the same config.",
+          "oneOf": [
+            {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/operand"}},
+            {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["to", "from"],
+              "properties": {
+                "to": {"anyOf": [{"type": "string"}, {"type": "object", "additionalProperties": false, "required": ["var"], "properties": {"var": {"type": "string"}, "path": {"type": "array", "items": {"type": "string"}}}}]},
+                "from": {"$ref": "#/$defs/operand"}}}}
+          ]},
         "dsWhere": {"description": "Data Store Where (SelectRows/UpdateRows/DeleteRows): conditions as a list [{column, op, value}] combined by AND, or {logic:'and'|'or', conditions:[...]}. op is a QueryOperators name (equals, notEquals, contains, startsWith, greaterThan, lessThan, between, in, isNull, isNotNull, ...) or a numeric value; value is a binding (literal, {var}, {var, path}).", "oneOf": [{"type": "array", "items": {"type": "object"}}, {"type": "object"}]},
         "queryStore": {
           "type": "object",

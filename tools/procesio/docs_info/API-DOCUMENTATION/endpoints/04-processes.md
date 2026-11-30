@@ -22,7 +22,7 @@ There are **two** distinct ways a client starts a process, plus a third "publish
 
 ### Option A — Publish, then Launch (the two-step FE flow)
 
-1. **`POST api/Projects/{id}/instances/publish`** — `{id}` = the **process template (project) id**. Body = an arbitrary JSON payload (the input-variable values). This materializes a new runtime **instance** from the template and returns the created instance (a `FlowResponseDto`; read its `id` — that is the **instance id**).
+1. **`POST api/Projects/{id}/instances/publish`** — `{id}` = the **process template (project) id**. Body = an arbitrary JSON payload (the input-variable values). This materializes a new runtime **instance** from the template and returns the created instance (a `FlowInstanceResponseDto`; read its `id` — that is the **instance id**).
 2. **`POST api/Projects/instances/{id}/launch`** — `{id}` = the **instance id** from step 1. Body = `LaunchFlowPayload` which carries `flowTemplateId` (the template id) and optional `connectionId` (a SignalR/websocket connection id used to push live updates). Query flags:
    - `runSynchronous=true` → the call blocks until the instance reaches a terminal status (or `secondsTimeOut`, default 60s) and returns the **instance status object**.
    - `runSynchronous=false` (default) → returns immediately as `{ "instanceId": "<guid>" }`; poll status separately.
@@ -56,7 +56,7 @@ Controller permission entity: `ProcessDesigner`. Swagger summaries quote the hum
 
 - **Operation:** `StoreTemplate` — create a new process template (project) from a full flow definition.
 - **Auth:** Bearer JWT — **Permission:** `ProcessDesigner:Create` (Swagger: "Permission required: ProcessDesigner.Write")
-- **Request body** (`application/json`): `FlowRequestDto`
+- **Request body** (`application/json`): `FlowTemplateRequestDto`
 - **Responses:**
   - `200 OK` → empty body on success
   - `400 Bad Request` → validation errors payload (`response.Value`) when the flow fails validation
@@ -67,7 +67,7 @@ Controller permission entity: `ProcessDesigner`. Swagger summaries quote the hum
 
 - **Operation:** `UpdateTemplate` — update an existing process template.
 - **Auth:** Bearer JWT — **Permission:** `ProcessDesigner:Update` (Swagger: "Permission required: ProcessDesigner.Update")
-- **Request body** (`application/json`): `FlowRequestDto` (the `id` field identifies the template to update)
+- **Request body** (`application/json`): `FlowTemplateRequestDto` (the `id` field identifies the template to update)
 - **Responses:**
   - `200 OK` → empty body on success
   - `400 Bad Request` → validation errors payload
@@ -78,7 +78,7 @@ Controller permission entity: `ProcessDesigner`. Swagger summaries quote the hum
 
 - **Operation:** `ValidateTemplate` — validate a flow definition without persisting it.
 - **Auth:** Bearer JWT — **Permission:** `ProcessDesigner:Update` (Swagger: "Permission required: ProcessDesigner.Update")
-- **Request body** (`application/json`): `FlowRequestDto`
+- **Request body** (`application/json`): `FlowTemplateRequestDto`
 - **Responses:**
   - `200 OK` → empty body when valid
   - `400 Bad Request` → validation errors payload
@@ -126,7 +126,7 @@ Controller permission entity: `ProcessDesigner`. Swagger summaries quote the hum
 - **Auth:** Bearer JWT — **Permission:** `ProcessDesigner:Read` (Swagger: "Permission required: ProcessDesigner.Read")
 - **Path params:** `{id}` — `string (uuid)`, required — process template id.
 - **Responses:**
-  - `200 OK` → `{ "flow": FlowResponseDto }`
+  - `200 OK` → `{ "flow": FlowTemplateResponseDto }`
   - `400 Bad Request` → authorization/not-found error payload
 
 ---
@@ -325,7 +325,7 @@ Controller permission entity: `ProcessInstance`.
 - **Path params:** `{id}` — `string (uuid)`, required — process **template** id.
 - **Request body** (`application/json`): `object` — free-form input payload (input-variable values). Use `GET api/Projects/{id}/payload` to discover the expected shape.
 - **Responses:**
-  - `200 OK` → the created instance (`FlowResponseDto`); read its `id` to get the **instance id** for the subsequent launch
+  - `200 OK` → the created instance (`FlowInstanceResponseDto`); read its `id` to get the **instance id** for the subsequent launch
   - `400 Bad Request` → composed flow-error response
 
 ---
@@ -603,9 +603,9 @@ Request body for `POST api/Projects/{id}/run`. No JSON attributes → Newtonsoft
 | `Payload` | `object` (free-form JSON) | optional | Input-variable values for the process. Shape mirrors `GET api/Projects/{id}/payload`. |
 | `ConnectionId` | `string` | optional | Live-updates (SignalR) connection id. |
 
-### `FlowRequestDto`
+### `FlowTemplateRequestDto`
 
-Request body for `StoreTemplate`, `UpdateTemplate`, `ValidateTemplate`. Extends `BaseFlowDto` (inherits all its fields + the `OwnershipAuditDto` audit fields). Adds:
+Request body for `StoreTemplate`, `UpdateTemplate`, `ValidateTemplate`. Extends `BaseFlowTemplateDto` (inherits its fields, the `BaseFlowDto` fields and the `OwnershipAuditDto` audit fields). Adds:
 
 | wire field | type | req | description |
 |---|---|---|---|
@@ -616,9 +616,9 @@ Request body for `StoreTemplate`, `UpdateTemplate`, `ValidateTemplate`. Extends 
 | `DataRetention` | `object (DataRetentionPolicyDto)` | optional | Data-retention policy. |
 | `CanvasData` | `object` (raw JSON token) | optional | Designer canvas layout (opaque). |
 
-### `FlowResponseDto`
+### `FlowTemplateResponseDto`
 
-Returned by `GetTemplate` (wrapped as `{ "flow": ... }`) and as the published-instance result of `PublishProcess`. Extends `BaseFlowDto`. Fields:
+A whole process template. Returned by `GetTemplate` (wrapped as `{ "flow": ... }`). Extends `BaseFlowTemplateDto`. Fields:
 
 | wire field | type | description |
 |---|---|---|
@@ -629,25 +629,65 @@ Returned by `GetTemplate` (wrapped as `{ "flow": ... }`) and as the published-in
 | `ParentFlow` | `object (ParentFlowDto)` | Parent flow linkage (defaults to empty object). |
 | `DataRetention` | `object (DataRetentionPolicyDto)` | Data-retention policy. |
 | `CanvasData` | `object` (raw JSON token) | Designer canvas layout. |
-| *(plus all `BaseFlowDto` + `OwnershipAuditDto` fields)* | | |
+| *(plus all `BaseFlowTemplateDto`, `BaseFlowDto` and `OwnershipAuditDto` fields)* | | |
 
-### `BaseFlowDto`
+### `FlowInstanceResponseDto`
 
-Base for `FlowRequestDto` / `FlowResponseDto`. Extends `OwnershipAuditDto`.
+A whole process instance. Returned by `PublishProcess` (the created instance); the instance status answer (`{ "instance": ... }`) has the same fields plus what started the instance and what it consumed. Extends `BaseFlowInstanceDto`. Fields:
+
+| wire field | type | description |
+|---|---|---|
+| `Variables` | `array of VariableDto` | Variables of the instance, with their current values. |
+| `Actions` | `array of ActionDto` | Action nodes of the instance, each with its own status and its position on the canvas. |
+| `Webhooks` | `array of WebhookInstanceDto` | Webhook triggers of the process (filled on the status answer when extras are requested). |
+| `CustomResponse` | `object (CustomResponseDto)` | Custom response definition. |
+| `ParentFlow` | `object (ParentFlowDto)` | Parent flow linkage (defaults to empty object). |
+| `DataRetention` | `object (DataRetentionPolicyDto)` | Data-retention policy. |
+| *(plus all `BaseFlowInstanceDto`, `BaseFlowDto` and `OwnershipAuditDto` fields)* | | |
+
+An instance answer has no `CanvasData`: the designer canvas layout belongs to the process template.
+
+### `BaseFlowTemplateDto`
+
+Fields that only a process template has. Base for `FlowTemplateRequestDto`, `FlowTemplateResponseDto` and the items of the template list. Extends `BaseFlowDto`.
 
 | wire field | type | req | description |
 |---|---|---|---|
-| `Id` | `string (uuid)` | required(value type) | Flow id (template id, or instance id on instance responses). |
-| `ParentId` | `string (uuid)` | optional | Parent flow id; null by default. |
-| `Status` | `FlowStatus` (string|number enum) | required(value type) | Current status. |
-| `Title` | `string` | optional | Process title. |
 | `Description` | `string` | optional | Process description. |
 | `IsValid` | `boolean` | required(value type) | Whether the flow passed validation. |
 | `Active` | `boolean` | required(value type) | Whether the template is active. |
-| `Timeout` | `number` | required(value type) | Execution timeout. |
-| `CurrentActionId` | `string (uuid)` | optional | Currently executing action (instances). |
+| `IsNotification` | `boolean` | optional (default false) | Whether a notification is enabled for the process. Set by the server on answers; ignored on a request body. |
+| `ActiveVersionId` | `string (uuid)` (nullable) | optional | Id of the active version of the process: the version its triggers run. Null while the process has no active version and runs its draft. Set by the server on answers; ignored on a request body. |
+| `ActiveVersionNumber` | `number` (nullable) | optional | Number of the active version. Null when `ActiveVersionId` is null. |
+| `ActiveVersionName` | `string` | optional | Name of the active version. Null when `ActiveVersionId` is null. |
+
+The server fills the three active version fields on `GetTemplate` and on every item of `GetTemplates`. The terms draft, version and active version are in the [glossary](../../BE/GLOSSARY.md#active-version); which design a run gets is in [PROCESS-LIFECYCLE.md](../../BE/PROCESS-LIFECYCLE.md) §4.4.
+
+### `BaseFlowInstanceDto`
+
+Fields that only a process instance has. Base for `FlowInstanceResponseDto` and the items of the instance lists. Extends `BaseFlowDto`.
+
+| wire field | type | req | description |
+|---|---|---|---|
+| `ParentId` | `string (uuid)` | optional | Id of the process template the instance was created from. |
+| `Status` | `FlowStatus` (string|number enum) | required(value type) | Current status. |
+| `CurrentActionId` | `string (uuid)` | optional | Currently executing action. |
 | `DebugMode` | `boolean` | required(value type) | Whether launched in debug mode. |
-| `IsNotification` | `boolean` | optional (default false) | Notification flag. |
+
+### `BaseFlowDto`
+
+Fields that a process template and a process instance both have. Extends `OwnershipAuditDto`.
+
+| wire field | type | req | description |
+|---|---|---|---|
+| `Id` | `string (uuid)` | required(value type) | Template id on a template answer, instance id on an instance answer. |
+| `Title` | `string` | optional | Process title. |
+| `Timeout` | `number` | required(value type) | Execution timeout. On an instance, the timeout it runs with. |
+| `VersionId` | `string (uuid)` (nullable) | optional | On a template answer, id of the version whose design the answer holds; null when the answer holds the draft. On an instance answer, id of the version the instance ran; null for a run of the draft. Set by the server on answers; ignored on a request body. |
+| `VersionNumber` | `number` (nullable) | optional | Number of that version. Null when `VersionId` is null. On an instance answer, the number at publish. |
+| `VersionName` | `string` | optional | Name of that version. Null when `VersionId` is null. On an instance answer, the name at publish: a later rename of the version does not change it. |
+
+The template answers of this file leave the three version fields null: `GetTemplate` and `GetTemplates` answer the draft, also for a process that has an active version; that version is named by the `ActiveVersion*` fields of `BaseFlowTemplateDto`. The instance answers carry the version the instance ran, recorded when it was published; the id stays on the instance after that version is deleted. Web-Api fills the fields on the flow template it hands to the runtime (`GET internal/Projects/{id}`) when that template holds the design of a version.
 
 ### `OwnershipAuditDto`
 

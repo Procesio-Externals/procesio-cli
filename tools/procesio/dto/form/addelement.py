@@ -62,7 +62,7 @@ def _sub_model(element: dict, fields_ns: str, ctx: dict) -> dict:
 
 
 # container type -> the config holding the ordered NAMES of the children it renders.
-_LIST_CONFIG = {"tabs": "tabs", "table": "rows", "stepper": "steps"}
+_LIST_CONFIG = {"tabs": "tabs", "table": "rows", "stepper": "steps", "carousel": "slides"}
 
 
 def unreachable_in_row(elements: list, parent_id: str | None) -> str | None:
@@ -106,12 +106,19 @@ def _resolve_parent(elements: list, parent: str | None) -> str | None:
     raise UsageError(f"parent element not found: {parent!r}. Known element names: {known}")
 
 
-def add_elements(form: dict, specs: list, *, parent: str | None = None) -> dict:
+def add_elements(form: dict, specs: list, *, parent: str | None = None,
+                 warnings: list | None = None) -> dict:
     """Return a NEW `Data` with `specs` (authoring-config elements) appended.
 
     `parent` places them inside an existing container, by element name or id; omitted, they land at
     the top level. A duplicate control NAME is refused: the designer resolves a field path back to a
     name, so two controls sharing one make every reference to it ambiguous.
+
+    An event may run one of the form's saved queries (`do: datastore, operation: query`). The
+    queries are read from the live template, where a GET keeps them at the TOP level
+    (`form["queries"]`, not inside `Data`); they are only read here, never written, and the PUT
+    echoes them unchanged. Non-blocking build findings (a query filling a table or dropdown with
+    no LIMIT) are appended to `warnings` when the caller passes a list.
     """
     if not specs:
         raise UsageError("nothing to add: pass at least one element spec")
@@ -130,13 +137,18 @@ def add_elements(form: dict, specs: list, *, parent: str | None = None) -> dict:
     if not root_id:
         raise UsageError("form has no dataModel root id; refusing to guess one")
 
+    # `queries` lets an event resolve a saved query by name or id (builder._query_trigger), and
+    # `_build_warnings` is one list every per-element copy of ctx appends to (builder._warn).
     ctx = {"form_id": form.get("id") or form.get("Id"), "dm_root_id": root_id,
            "field_paths": {}, "value_attr_ids": {}, "new_id": _new_id,
-           "parent_id": parent_id}
+           "parent_id": parent_id,
+           "queries": list(form.get("queries") or form.get("Queries") or []),
+           "_build_warnings": warnings if isinstance(warnings, list) else []}
 
     added: list = []
     for spec in specs:
-        name = spec.get("name") or builder._field_slug(spec.get("label") or spec.get("type") or "")
+        name = spec.get("name") or builder._field_slug(spec.get("label") or spec.get("type") or "",
+                                                    spec.get("type") or "field")
         if name in existing_names:
             raise UsageError(
                 f"the form already has a control named {name!r}; two controls with one name make "

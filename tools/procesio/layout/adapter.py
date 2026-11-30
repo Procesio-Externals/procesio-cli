@@ -737,7 +737,53 @@ def verify_render(obj: dict, flow_id: str | None = None) -> dict:
                 issues.append({"type": "overlap",
                                "a": nodes[leaves[i]]["name"], "b": nodes[leaves[j]]["name"]})
     return {"ok": not issues, "issue_count": len(issues), "issues": issues[:40],
-            "areas": sum(1 for n in nodes.values() if n["is_area"]), "nodes": len(nodes)}
+            "nodes": len(nodes),
+            # For Each frames: ACTIONS of type `area` whose children are parented to them.
+            "containers": sum(1 for n in nodes.values() if n["is_area"]),
+            **canvas_areas(flow)}
+
+
+def canvas_areas(flow: dict) -> dict:
+    """The canvas AREAS of a flow, counted apart from For Each frames: the rectangles in
+    `canvasData.shapes` that hold actions, a group's "(cont.)" rectangles folded into it.
+    Membership is geometric (layout/areas.py). Returns {areas, area_titles, area_shapes, notes}:
+    `area_shapes` is every rectangle that belongs to an area, `notes` every shape holding none.
+
+    Counting only the `area`-type ACTIONS (the For Each frames) answers 0 for a flow whose
+    canvas has documented areas, which reads as "this flow has no areas"."""
+    import json as _json
+    from tools.procesio.layout import areas as area_shapes
+    canvas = _get(flow, "CanvasData")
+    if isinstance(canvas, str):
+        try:
+            canvas = _json.loads(canvas)
+        except ValueError:
+            canvas = None
+    shapes = [s for s in ((canvas.get("shapes") if isinstance(canvas, dict) else None) or [])
+              if isinstance(s, dict)]
+    if not shapes:
+        return {"areas": 0, "area_titles": [], "area_shapes": 0, "notes": 0}
+    acts = []
+    for a in _get(flow, "Actions", default=[]) or []:
+        if not isinstance(a, dict):
+            continue
+        cd = _get(a, "CustomData", default={}) or {}
+        if isinstance(cd, str):
+            try:
+                cd = _json.loads(cd)
+            except ValueError:
+                cd = {}
+        cd = cd if isinstance(cd, dict) else {}
+        acts.append({"id": _get(a, "Id"), "parentId": _get(a, "ParentId"),
+                     "ports": _get(a, "Ports", default=[]) or [],
+                     "customData": {"type": _get(cd, "type"), "name": _get(cd, "name"),
+                                    "position": _get(cd, "position") or {},
+                                    "areaSize": _get(cd, "areaSize") or {}}})
+    groups = area_shapes.groups_from_shapes(acts, shapes)
+    notes = area_shapes.free_shapes(acts, shapes)
+    return {"areas": len(groups),
+            "area_titles": [{"title": g["title"], "actions": len(g["members"])} for g in groups],
+            "area_shapes": len(shapes) - len(notes), "notes": len(notes)}
 
 
 def layout_resource_map(obj: dict, root_flow_id: str | None = None,

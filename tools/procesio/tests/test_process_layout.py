@@ -85,7 +85,9 @@ def test_relayout_process_dry_run_does_not_save():
     assert out["saved"] is False and out["dry_run"] is True
     assert out["nodes_moved"] >= 1
     assert out["engine"] in ("legacy", "elk")
-    assert c.puts == [] and c.posts == []           # nothing persisted
+    assert out["would_save"] is True                # the dry run reports the gate's verdict
+    assert c.puts == []                             # nothing persisted
+    assert [p[0] for p in c.posts] == ["/api/Projects/validate"]   # validate does not persist
 
 
 def test_relayout_process_validates_then_saves():

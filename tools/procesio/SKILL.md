@@ -11,7 +11,7 @@ PROCESIO low-code automation platform (procesio.app/.com). Full 1:1 coverage of 
 
 ```bash
 python scripts/run-tool.py procesio <action> [--args]
-# e.g. procesio list-processes   (run: procesio run-process --id <id> --payload '{...}')
+# e.g. procesio list-processes   (run and get the outputs: procesio run-process --id <id> --payload '{...}' --synchronous --timeout 120; without --synchronous it only starts the run and returns an instanceId)
 ```
 
 One JSON object on stdout for success; `{"error": {"code", "message", "details"}}` and a non-zero exit on failure. Progress and logs go to stderr only.
@@ -23,9 +23,20 @@ One JSON object on stdout for success; `{"error": {"code", "message", "details"}
 Stored in the OS credential store, never in files. Missing ones are reported by `python scripts/list-tools.py`.
 
 - `agents-and-tools:procesio:credentials` — JSON index of stored credential profiles. Profiles live under agents-and-tools:procesio:cred-<name> (API keys and username/password accounts). Manage with…
-- `agents-and-tools:procesio:form-code-key` — AES passphrase used to encrypt a form's Data.code blob (the designer's 'Switch to code' CSS + JavaScript). Required only to build forms WITH form-level CSS/JS;…
+- `agents-and-tools:procesio:form-code-key` — OPTIONAL OVERRIDE of the passphrase a form's Data.code blob (the designer's 'Switch to code' CSS + JavaScript) is AES-encrypted with. The passphrase is PUBLIC,…
 
 ## Actions
+
+### aat
+
+| action | required args | what it does |
+|---|---|---|
+| `aat-ask` | — | Send one chat turn to PROCESIO AI (the dashboard assistant, AAT) and wait for it: POST /api/aat/messages then poll. Returns status, the answer, artifacts,… |
+| `aat-cancel` | — | Stop a running PROCESIO AI chat turn (--message-id) or autonomous run (--run-id). |
+| `aat-goal` | — | Start a PROCESIO AI autonomous run (POST /api/aat/runs) with a goal and wait for it; returns status, steps/notes, transitions and timing. --max-steps caps the… |
+| `aat-sessions` | — | List PROCESIO AI conversations, or one conversation's chat lines with --session-id. |
+| `aat-settings` | — | Which AI credential and AI-assistant API key PROCESIO AI uses in this workspace (names and ids only, never a secret). |
+| `aat-status` | — | Status and result of one PROCESIO AI chat turn (--message-id) or autonomous run (--run-id). |
 
 ### add
 
@@ -51,9 +62,9 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | action | required args | what it does |
 |---|---|---|
 | `credential-copy` | `--id`, `--from-workspace-id` | Copy a credential from another workspace into --workspace-id. The copy must pass its connection test before it is saved, and a name already taken in the target… |
-| `credential-create` | — | Create a PROCESIO credential from a validated config (build->validate->POST->re-GET). --config carries the WHOLE definition in ONE call - not a skeleton to… |
+| `credential-create` | — | Create a PROCESIO credential from --config (format: tools/procesio/dto/credential/description.md; schema: config.schema.json beside it).… |
 | `credential-delete` | `--id` | Delete a resource by id (DELETE /api/Credentials/{id}). |
-| `credential-edit` | `--id` | Edit a PROCESIO credential (--id required). DESIRED STATE: the --config you send REPLACES the whole definition - send the COMPLETE config every time, not only… |
+| `credential-edit` | `--id` | Edit a PROCESIO credential (--id; format: tools/procesio/dto/credential/description.md). DESIRED STATE: the --config you send REPLACES the whole definition -… |
 | `credential-get` | `--id` | Get one resource by id (GET /api/Credentials/{id}). |
 | `credential-test` | — | Live-test a credential config without saving it (POST /api/Credentials/test). |
 
@@ -71,7 +82,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | action | required args | what it does |
 |---|---|---|
 | `datastore-add-rows` | `--id`, `--rows` | Insert rows (POST /api/DataStore/{id}/rows) from a JSON --rows array. |
-| `datastore-create` | `--payload` | Create a data store (POST /api/DataStore) from a JSON --payload. |
+| `datastore-create` | `--payload` | Create a data store (POST /api/DataStore) from a JSON --payload. Column types take a GUID or a name (string, integer, double, float, boolean, datetime, guid,… |
 | `datastore-delete` | `--id` | Delete a data store (DELETE /api/DataStore/{id}). |
 | `datastore-delete-rows` | `--id` | Delete rows (DELETE /api/DataStore/{id}/rows) a --filter/--filters selects (filter mandatory). |
 | `datastore-export-download` | `--id`, `--job-id`, `--out` | Download a finished CSV export (GET /api/DataStore/{id}/export-download/{jobId}) to --out. |
@@ -86,7 +97,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `datastore-list` | — | List data stores (GET /api/DataStore). |
 | `datastore-list-restricted` | — | List data stores the caller is restricted to (GET /api/DataStore/restricted). |
 | `datastore-modify-column` | `--id`, `--payload` | Modify one column (PATCH /api/DataStore/{id}/column) from --payload. |
-| `datastore-update` | `--payload` | Update a data store's metadata (PUT /api/DataStore) from --payload (include id). |
+| `datastore-update` | `--payload` | Update a data store's metadata (PUT /api/DataStore) from --payload (include id). Same column rules as datastore-create (type names, primary key). |
 | `datastore-update-row` | `--id` | Update rows (PUT /api/DataStore/{id}/rows) — set --values on rows a --filter/--filters selects (filter mandatory). |
 
 ### datatype
@@ -96,10 +107,10 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `datatype-add-attribute` | `--id`, `--name`, `--data-type` | Add one attribute to a model — compiles it; a model-typed attr inlines the child + keeps it reusable. |
 | `datatype-change-to-public` | `--root-id`, `--id` | Promote a private inner model (from fromJson) to public so it's reusable (POST /api/DataTypes/changeToPublic). |
 | `datatype-clone` | `--root-id`, `--id` | Clone an inner data model (POST /api/DataTypes/clone). |
-| `datatype-create` | — | Create a PROCESIO datatype from a validated config (build->validate->POST->re-GET). --config carries the WHOLE definition in ONE call - not a skeleton to fill… |
+| `datatype-create` | — | Create a PROCESIO datatype from --config (format: tools/procesio/dto/datatype/description.md; schema: config.schema.json beside it).… |
 | `datatype-delete` | `--id` | Delete a data model (DELETE /api/DataTypes/{id}). |
 | `datatype-delete-attribute` | `--id`, `--attribute` | Delete one attribute (DELETE /api/dataTypes/attribute/{id}/{attrId}). |
-| `datatype-edit` | `--id` | Edit a PROCESIO datatype (--id required). DESIRED STATE: the --config you send REPLACES the whole definition. There is NO add / insert / append action - to ADD… |
+| `datatype-edit` | `--id` | Edit a PROCESIO datatype (--id; format: tools/procesio/dto/datatype/description.md). DESIRED STATE: the --config you send REPLACES the whole definition. There… |
 | `datatype-edit-attribute` | `--id`, `--attribute` | Edit one attribute (PUT /api/dataTypes/attribute/{id}). |
 | `datatype-get` | `--id` | Get a data model with its attributes (GET /api/DataTypes/{id}). |
 
@@ -147,9 +158,9 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 
 | action | required args | what it does |
 |---|---|---|
-| `document-create` | — | Create a PROCESIO document from a validated config (build->validate->POST->re-GET). --config carries the WHOLE definition in ONE call - not a skeleton to fill… |
+| `document-create` | — | Create a PROCESIO document from --config (format: tools/procesio/dto/document/description.md; schema: config.schema.json beside it).… |
 | `document-delete` | `--id` | Delete a resource by id (DELETE /api/DocumentTemplate/{id}). |
-| `document-edit` | `--id` | Edit a PROCESIO document (--id required). DESIRED STATE: the --config you send REPLACES the whole definition. There is NO add / insert / append action - to ADD… |
+| `document-edit` | `--id` | Edit a PROCESIO document (--id; format: tools/procesio/dto/document/description.md). DESIRED STATE: the --config you send REPLACES the whole definition. There… |
 | `document-get` | `--id` | Get one resource by id (GET /api/DocumentTemplate/{id}). |
 | `document-list` | — | List documents (GET /api/DocumentTemplate). |
 
@@ -189,13 +200,14 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | action | required args | what it does |
 |---|---|---|
 | `form-add-element` | `--id` | Add one or more controls to a LIVE form (authoring-config elements), splicing them into Data.elements AND the data model without regenerating what is already… |
-| `form-create` | — | Create a PROCESIO form from a validated config (build->validate->POST->re-GET). --config carries the WHOLE definition in ONE call - not a skeleton to fill in… |
-| `form-delete` | `--id` | Delete a resource by id (DELETE /api/FormTemplate/{id}). |
+| `form-create` | — | Create a PROCESIO form from --config (format: tools/procesio/dto/form/description.md; schema: config.schema.json beside it). build->validate->POST->re-GET.… |
+| `form-delete` | `--id` | Delete a form template (DELETE /api/FormTemplate/{id}) and its public link. The form delete leaves the form's custom URL record behind (its slug stays taken… |
 | `form-delete-element` | `--id`, `--element` | Remove one control from a LIVE form: out of Data.elements, out of the form's data model, and out of its container's own list - leaving every other element's id… |
 | `form-delete-saved-statement` | `--form-id`, `--query-id` | Remove one saved Data Store query from a form (by id or name). Refused while an element event still runs it, unless --allow-referenced. Returns the removed… |
+| `form-designer-save` | `--id` | Press Save (and, with --publish, Publish) on a live form in the Form Designer, the way a person does: opens the designer headless with the profile's own… |
 | `form-digest` | `--in` | Readable Markdown digest of forms: structure tree, every element / form-level event, RUN_PROCESS input/output maps with form paths and process variables… |
 | `form-duplicate` | `--id` | POST /api/FormTemplate/{id}/duplicate. |
-| `form-edit` | `--id` | Edit a PROCESIO form (--id required). DESIRED STATE: the --config you send REPLACES the whole definition. To ADD one item WITHOUT restating the rest, use… |
+| `form-edit` | `--id` | Edit a PROCESIO form (--id; format: tools/procesio/dto/form/description.md). DESIRED STATE: the --config you send REPLACES the whole definition. To ADD one… |
 | `form-embed` | `--id` | Embed a form in another web page with the PROCESIO form SDK: checks the form can be embedded (public, published, enabled) and what the environment's form… |
 | `form-get` | `--id` | Get one resource by id (GET /api/FormTemplate/{id}). |
 | `form-get-code` | `--id` | Read a form's global CSS + JavaScript (decrypts Data.code). The answer carries a `note` on where that JavaScript runs (a sandbox iframe, not the page), and… |
@@ -203,12 +215,19 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `form-get-element-events` | `--id`, `--element` | List one element's event handlers, by trigger. When one of them is a RUN_JAVASCRIPT script, the answer carries a `note` on where the script runs (a sandbox… |
 | `form-get-queries` | `--form-id` | Read a form's saved Data Store queries (SQL, tag bindings, declared parameters, timeout) and which elements run each one. A query no event runs comes back… |
 | `form-list` | — | List forms (GET /api/FormTemplate/all/basic). |
+| `form-replica` | `--in` | Serve a local replica of a form that draws it from its own DTO and runs its REAL chains (FORM_LOAD, input/click/step triggers; RUN_JAVASCRIPT in a sandbox… |
 | `form-run-saved-statement` | `--form-id`, `--query-id` | RUN one of a form's saved Data Store queries the way the form does (POST api/Form/dataStore/query/{id}). NOT read-only: the statement can be an INSERT, UPDATE… |
 | `form-set-code` | `--id` | Set a form's global CSS + JavaScript in place (surgical: only Data.code changes; omitted side is preserved; returns the previous code). Reads the form back… |
 | `form-set-element-chains` | `--id` | Rewrite the ORDERED event chains of one or more elements on a live form in ONE save (surgical: only the listed element triggers change). Each chain lists its… |
 | `form-set-element-config` | `--id`, `--element` | Set one element's plain configs in place (surgical: only that element's config values change, ids preserved; returns the previous values). Event configs go… |
 | `form-set-element-event` | `--id`, `--element`, `--on`, `--action` | Wire one element's trigger to RUN_PROCESS / RUN_JAVASCRIPT / RUN_DATA_STORE_OPERATION in place (surgical: only that element's event config changes). In a… |
 | `form-set-saved-statement` | `--form-id` | Add or change ONE saved Data Store query of a form in place (surgical: the other queries and the form's content are untouched). Selects by --query-id, else by… |
+| `form-signing-public-create` | `--form-id`, `--pdf`, `--first-name`, `--last-name` | Create a PUBLIC signing envelope for an outside signer (no PROCESIO account) on a public form's document-signing element: anonymous multipart POST… |
+| `form-signing-public-send` | `--envelope-id`, `--submission-id` | Send a public envelope (POST .../public/envelope/{id}/send with the stored token): SENT, expires 14 days later, and only the token holder can sign. PROCESIO… |
+| `form-signing-public-start` | `--form-id`, `--pdf`, `--first-name`, `--last-name` | Create, submit and send a public envelope in one call. Stops at the first failure with signing_incomplete, naming what it created and how to undo it, so a… |
+| `form-signing-public-status` | `--envelope-id` | Read a public envelope with the owner's session (GET api/form/signing/envelope/{id}): status, sent/expires/completed dates, both SHA-256 hashes, signedFileId,… |
+| `form-signing-public-submit` | `--envelope-id` | Attach a public envelope to a new submission of its form (anonymous POST api/Form naming the envelope in valueMap[<element uuid>]), which the send needs.… |
+| `form-signing-public-void` | `--submission-id` | Void a public envelope by deleting its submission (DELETE api/Form/{id}, the owner's session): the only way to void a SENT envelope; a later sign answers 409,… |
 | `form-signing-upload-document` | `--form-id`, `--file` | Store the PDF a document-signing form element asks people to sign (POST /api/form/signing/template-document, multipart) -> {fileId, name, pageCount}. With… |
 | `form-update` | `--id` | Safely save an arbitrary change to a LIVE form: GET it, deep-merge a --data patch into its Data (and/or override --name/--status/--state/--is-private), then… |
 
@@ -301,7 +320,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `get-formtemplate-processtemplate-by-id` | `--id` | GET /api/FormTemplate/processTemplate/{id} [FormTemplate] - Permission required: FormTemplate.Read |
 | `get-formtemplate-processtemplate-list` | — | GET /api/FormTemplate/processTemplate/list [FormTemplate] - Permission required: FormTemplate.Read |
 | `get-instance-output` | `--id`, `--flow-template-id` | Get an instance's output (GET /api/Projects/instances/{id}/output). |
-| `get-instance-status` | `--id`, `--flow-template-id` | Get an instance's status/variables (GET /api/Projects/instances/{id}/status). |
+| `get-instance-status` | `--id`, `--flow-template-id` | Get an instance's status/variables (GET /api/Projects/instances/{id}/status). Drops isValid/description, which the platform does not fill on a run. |
 | `get-notifications` | — | GET /api/Notifications [Notifications] - Permission required: None |
 | `get-process` | `--id` | Get one process by id (GET /api/Projects/{id}). |
 | `get-process-payload` | `--id` | Get a process's input-variable payload shape for run-process. |
@@ -350,6 +369,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `get-workspace-by-parentid-otp` | `--parentId` | GET /api/Workspace/{parentId}/otp [Workspace] - Permission required: MasterWorkspace.Read |
 | `get-workspace-by-parentid-subworkspaces` | `--parentId` | GET /api/Workspace/{parentId}/subworkspaces [Workspace] - Permission required: MasterWorkspace.Read |
 | `get-workspace-by-parentid-subworkspaces-by-id` | `--parentId`, `--id` | GET /api/Workspace/{parentId}/subworkspaces/{id} [Workspace] - Permission required: MasterWorkspace.Read |
+| `get-workspace-by-parentid-subworkspaces-limit` | `--parentId` | GET /api/Workspace/{parentId}/subworkspaces/limit [Workspace] - Permission required: MasterWorkspace.Read |
 | `get-workspace-settings-default` | — | GET /api/Workspace/settings/default [Workspace] - Permission required: MasterWorkspace.Read |
 | `get-workspace-users` | — | GET /api/Workspace/users [Workspace] - Permission required: Workspace.Write |
 | `get-workspaces` | — | GET /api/Workspaces [Workspace] - Permission required: None |
@@ -370,7 +390,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 
 | action | required args | what it does |
 |---|---|---|
-| `layout-flow` | `--in` | Recompute tidy canvas positions for a flow (deterministic, offline). Writes positions back into a re-importable bundle (--out) or prints it. |
+| `layout-flow` | `--in` | Recompute tidy canvas positions for a flow (deterministic). Writes positions back into a re-importable bundle (--out) or prints it. --in a file, raw JSON, or a… |
 | `layout-report` | — | Engine-agnostic layout verification: readability report for a laid-out flow (hard issues + crossings, edge lengths, vertical rows, For-Each padding/size).… |
 | `layout-resource-map` | `--in` | Position the cross-process (process→process) call graph from a bundle (offline). |
 
@@ -378,7 +398,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 
 | action | required args | what it does |
 |---|---|---|
-| `list-actions-catalog` | — | List the action/connector catalog (GET /api/Actions). |
+| `list-actions-catalog` | — | List the action/connector catalog (GET /api/Actions): compact by family. --template <name or actionId> for one action's input/output property labels (the names… |
 | `list-api-keys` | — | List API keys in the workspace (GET /api/ApiKey). |
 | `list-connection-types` | — | List supported connection types (GET /api/Credentials/types). |
 | `list-connections` | — | List stored connection credentials (GET /api/Credentials). |
@@ -386,7 +406,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `list-datatypes` | — | List data types (GET /api/DataTypes). |
 | `list-endpoints` | — | Browse the bundled Swagger index of all PROCESIO endpoints. |
 | `list-environments` | — | List known PROCESIO environments (URLs, default, bound credentials). |
-| `list-instances` | `--id` | List a process's run instances (GET /api/Projects/{id}/instances). |
+| `list-instances` | `--id` | List a process's runs, live AND finished, newest first (GET /api/Projects/{id}/instances + /history, rows tagged source); --live-only reads live alone. |
 | `list-processes` | — | List processes (GET /api/Projects). |
 | `list-project-schedules` | `--id` | List a project's schedules (GET /api/Projects/{id}/restricted/schedules). |
 | `list-schedules` | — | List schedules (GET /api/Schedules). |
@@ -485,6 +505,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `post-form` | — | POST /api/Form [Form] - Permission required: None |
 | `post-form-datastore-by-datastoreid-rows` | `--dataStoreId` | POST /api/Form/dataStore/{dataStoreId}/rows [FormDataStore] - Add one or more rows to a data store for form instance operations. |
 | `post-form-datastore-by-datastoreid-rows-filter` | `--dataStoreId` | POST /api/Form/dataStore/{dataStoreId}/rows/filter [FormDataStore] - Get paginated rows from a data store for form instance operations. The optional body… |
+| `post-form-datastore-query-by-queryid` | `--queryId` | POST /api/Form/dataStore/query/{queryId} [FormDataStore] - Run a Data Store query saved with the form template, for form instance operations. |
 | `post-form-signing-envelope` | — | POST /api/form/signing/envelope [FormSigning] - Create a signing envelope from a PDF dropped into a form's signing element. |
 | `post-form-signing-envelope-by-id-my-session-decline` | `--id` | POST /api/form/signing/envelope/{id}/my-session/decline [FormSigning] - Decline signing; the envelope stops circulating and the sender is notified. |
 | `post-form-signing-envelope-by-id-my-session-sign` | `--id` | POST /api/form/signing/envelope/{id}/my-session/sign [FormSigning] - Sign: applies the adopted signature to every spot assigned to the caller. A caller the… |
@@ -537,10 +558,11 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 
 | action | required args | what it does |
 |---|---|---|
-| `process-create` | — | Create a PROCESIO process from a validated config (build->validate->POST->re-GET). --config carries the WHOLE definition in ONE call - not a skeleton to fill… |
+| `process-callers` | `--id` | Who starts this process: forms (element, trigger, sync) and processes (Call / Trigger Subprocess), other places that mention its id or call one of its… |
+| `process-create` | — | Create a PROCESIO process from --config (format: tools/procesio/dto/process/description.md; schema: config.schema.json beside it).… |
 | `process-delete` | `--id` | Delete a resource by id (DELETE /api/Projects/{id}). |
 | `process-docs` | `--id` | Read a process's DOCUMENTED INTENT: its purpose (description), each action's purpose in it (customData.description; a template's stock caption counts as… |
-| `process-edit` | `--id` | Edit a PROCESIO process (--id required). DESIRED STATE: the --config you send REPLACES the whole definition. There is NO add / insert / append action (no… |
+| `process-edit` | `--id` | Edit a PROCESIO process (--id; format: tools/procesio/dto/process/description.md). DESIRED STATE: the --config you send REPLACES the whole definition. There is… |
 | `process-fe-validate` | `--id` | Front-end (designer-layer) 'Process Errors' validation on a live process — the client-side check that BLOCKS designer Save but which POST… |
 | `process-rename` | `--id`, `--title` | Rename a live process (its title) -> validate + flow-lint -> PUT. The title is cosmetic (wiring is by id), so this is the safe way to give a '... (Copy)' from… |
 | `process-screenshot` | `--id`, `--out` | Screenshot a live process in the Process Designer, as a person sees it: opens the designer headless with the profile's own sign-in (a userpass profile; no… |
@@ -625,7 +647,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | action | required args | what it does |
 |---|---|---|
 | `run-form-with-files` | `--form-id`, `--process-id` | Submit a form the way a browser does: publish -> upload files -> launch -> read variables, through the public FormProcess endpoints. Proves the form's own… |
-| `run-process` | `--id` | Run a process (POST /api/Projects/{id}/run). Supports --dry-run. |
+| `run-process` | `--id` | Run a process (POST /api/Projects/{id}/run). Async by default: returns only an instanceId; add --synchronous to wait and get the outputs. Supports --dry-run. |
 | `run-process-with-file` | `--id` | Run a process that takes File input variable(s): publish -> upload bytes -> launch -> poll -> output. --file VARNAME=PATH (repeatable). |
 
 ### server
@@ -641,7 +663,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `set-default` | `--name` | Set the default profile used when --profile is omitted. |
 | `set-environment` | `--name` | Switch the default environment (e.g. to Main-QA); persists the choice. |
 | `set-schedule-notifications` | `--payload` | Set a schedule's notifications (POST /api/Schedules/notifications) from a JSON --payload. |
-| `set-schedule-status` | `--id`, `--active` | Enable/disable a schedule (PATCH /api/Schedules/{id}/status --active true|false). |
+| `set-schedule-status` | `--id`, `--active` | Enable/disable a schedule (PATCH /api/Schedules/{id}/status --active true|false), then read it back: returns active, applied and nextDate. |
 
 ### show
 
@@ -655,7 +677,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | action | required args | what it does |
 |---|---|---|
 | `sql-convert` | `--id`, `--node`, `--to` | Move one SQL node between the Execute Command and Execute Query families (--to) and optionally rebind its Output (--output-variable); validate + flow-lint then… |
-| `sql-parameterize` | `--id` | Convert inline N'<%N%>' SQL nodes to safe named-@param binding (--node or --all); validate then PUT (--dry-run to preview). |
+| `sql-parameterize` | `--id` | Convert inline N'<%N%>' SQL nodes to safe named-@param binding (--node or --all); validate then PUT (--dry-run to preview). A save that ADDS a blocking finding… |
 | `sql-scan` | `--id` | List a process's SQL Server actions (Execute Query/Command) with inline-vs-parameterized status. |
 
 ### stop
@@ -702,15 +724,15 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 
 | action | required args | what it does |
 |---|---|---|
-| `verify-layout` | `--in` | Simulate the designer's rendering of a flow's positions and report problems (container children outside their frame, node overlaps). |
+| `verify-layout` | — | Simulate the designer's rendering of a flow's positions and report problems (container children outside their frame, node overlaps). Counts `containers` (For… |
 
 ### webhook
 
 | action | required args | what it does |
 |---|---|---|
-| `webhook-create` | — | Create a PROCESIO webhook from a validated config (build->validate->POST->re-GET). --config carries the WHOLE definition in ONE call - not a skeleton to fill… |
+| `webhook-create` | — | Create a PROCESIO webhook from --config (format: tools/procesio/dto/webhook/description.md; schema: config.schema.json beside it).… |
 | `webhook-delete` | `--id` | Delete a resource by id (DELETE /api/Webhooks/{id}). |
-| `webhook-edit` | `--id` | Edit a PROCESIO webhook (--id required). DESIRED STATE: the --config you send REPLACES the whole definition - send the COMPLETE config every time, not only the… |
+| `webhook-edit` | `--id` | Edit a PROCESIO webhook (--id; format: tools/procesio/dto/webhook/description.md). DESIRED STATE: the --config you send REPLACES the whole definition - send… |
 | `webhook-get` | `--id` | Get one resource by id (GET /api/Webhooks/{id}). |
 | `webhook-launch` | `--id` | Fire a webhook-triggered process with a payload (POST /api/Webhooks/launch/{id}). |
 
@@ -719,6 +741,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | action | required args | what it does |
 |---|---|---|
 | `workspace-docs` | — | Documented intent across a WORKSPACE: every process with its purpose, areas, documentation coverage and gaps (--details adds every action's purpose;… |
+| `workspace-dump` | `--out` | Write every process and form of the workspace as raw JSON files (plus each schedule's target process, without its stored inputs) under --out, for an offline… |
 
 ---
 

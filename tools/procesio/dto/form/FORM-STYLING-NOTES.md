@@ -53,10 +53,14 @@ Stored encrypted in `Data.code`. **Scheme (verified by decrypting real exports):
 `code = AES_encrypt( JSON.stringify({"JAVASCRIPT":js,"CSS":css}) )` using CryptoJS
 `AES.encrypt(text, passphrase)` = OpenSSL AES-256-CBC, key+IV via EVP_BytesToKey(MD5,1),
 output `base64("Salted__"+salt+ct)`. Passphrase = a static key.
-- **Key is in Credential Manager**, one per installation, stored per environment as
-  `agents-and-tools:procesio:form-code-key@<environment>` (the bare `form-code-key` is
-  the default environment's; `tools/procesio/form_code_keys.py`) - NEVER in any file
-  (Hard rule 1). Declared in `tool.yaml` secrets.
+- **The key is public and versioned**, one per installation. The web app does the AES
+  step in the browser, so the passphrase is a string literal in the JavaScript it serves
+  before sign-in. PROCESIO's own installations' value ships in
+  `tools/procesio/form_code_keys.py` (`PUBLIC`); a client installation's goes in its
+  `environments.json` entry as `form_code_key`. A stored
+  `agents-and-tools:procesio:form-code-key@<environment>` overrides either, and the bare
+  `form-code-key` overrides for the default environment (the web platform's route for an
+  on-premise installation). Declared in `tool.yaml` secrets as optional.
 - Build via `css:"..."` / `javascript:"..."` (or `code:{css,javascript}`) on the form
   config. Empty → `code:""` (forms render fine without it). Impl: `code_cipher.py`
   (`encrypt_code`/`decrypt_code`) + `builder._build_code`.

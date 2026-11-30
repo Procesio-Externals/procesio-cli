@@ -280,3 +280,8 @@ variable) -> Send Email `Map attachment` = the list. The mail arrives with the P
   close anything, so a script must not press it to dismiss a field.
 - **After a successful save of a valid flow** the designer shows "Successfully saved" with its own
   **Run** and **Close** buttons; Run there opens the Run dialog directly.
+
+## SendGrid through Call API: reply-to and attachments (measured 2026-11-29)
+
+- SendGrid v3 `POST /v3/mail/send` sent through a Call API accepts `reply_to` and base64 `attachments` (`{"content": <base64>, "filename": ..., "type": "application/pdf"}`). Both were checked in the received message: the Reply-To header was set and the application/pdf part had the exact size. Build the whole body in a Node and pass it as the RAW JSON body `<%0%>`. The REST credential for this route, and why it is needed for plus addresses, are in PROCESIO-API-NOTES.md (search "/v3/mail/send").
+- Fill link placeholders before the HTML goes through any allowed-tags or allowed-schemes cleaning. A cleaner that keeps only http(s) links strips `href="{link}"`, since the placeholder is not a URL yet.

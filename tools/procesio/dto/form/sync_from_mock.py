@@ -55,7 +55,7 @@ _CFG_ORDER = ["id", "key", "label", "placeholder", "tooltip", "category",
 # Optional ElementConfig fields (ui-builder model/config/index.ts) copied when the mock sets
 # them. A saved element carries them, and the runtime reads some: a URL_OR_FILE config with
 # no `uploadEvent` keeps its file inline in the form instead of storing it.
-_CFG_EXTRA = ["options", "accept", "maxFileSizeMB", "uploadEvent", "downloadEvent"]
+_CFG_EXTRA = ["options", "accept", "maxFileSizeMB", "uploadEvent", "downloadEvent", "min", "max"]
 _TOP_ORDER = ["id", "category", "type", "configs", "parentId", "section"]
 _HEADER = {"heading"}
 _FOOTER = {"button"}

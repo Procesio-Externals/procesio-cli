@@ -14,7 +14,7 @@ and handle formatting/styling in PROCESIO using the registered tools.
 | `guidance` | Serve the playbook / best-practices / boundary docs from one place. `--topic`. |
 | `checklist` | Emit the rigorous self-test checklist as structured steps. `--phase`, `--automatable-only`. |
 | `verify` | The enforcement gate against a live process: validate, designer-vs-runtime parity audit, and (with `--run`) run + read the real instance status. Lists the manual checks it cannot run. `--process-id`, `--profile`, `--workspace-id`. |
-| `audit` | Static best-practice + correctness audit of a process (action count, slow actions, error handling, inline secrets, parity). `--process-id`, `--profile`, `--workspace-id`. |
+| `audit` | Static best-practice + correctness audit of a process (action count, slow actions, error ports per node family counted from the ports, inline SQL, disabled nodes, Decisionals without a Default, inline secrets, parity). `--process-id`, `--profile`, `--workspace-id`. With `--all` (or `--dump <folder>` of a `procesio workspace-dump`) a census of the whole workspace: totals, finding counts, duplicate titles, calls nothing resolves, processes nothing calls. |
 
 `verify` and `audit` are the executable side of the playbook: they turn the
 prose discipline into a gate. `verify` exits with a `verdict` of pass/warn/fail

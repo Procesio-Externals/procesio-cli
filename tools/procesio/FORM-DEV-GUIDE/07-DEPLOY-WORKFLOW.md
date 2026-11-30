@@ -130,34 +130,50 @@ report it; real data means another editor saved the form between your read and y
 
 ## 3. Credentials
 
-Two different secrets that look alike - both short opaque tokens:
+Two values that look alike - both short opaque tokens - and only one of them is a secret:
 
-| Secret | What it does |
+| Value | What it does |
 |---|---|
-| the workspace **API key** (name + value) | gets you **at** the form (auth) |
-| `agents-and-tools:procesio:form-code-key@<environment>` | gets you **into** `Data.code` (AES passphrase), one per installation |
+| the workspace **API key** (name + value) | gets you **at** the form (auth). A secret. |
+| the **form-code passphrase**, one per installation | gets you **into** `Data.code` (AES). Public. |
+
+**The passphrase is public, so the tool ships it.** The web app performs the AES step in
+the browser, so the passphrase is a string literal in the JavaScript it serves to anyone,
+before sign-in (`<app host>/app.<hash>.js`, the string passed to CryptoJS `encrypt` next
+to `PASSWORD_KEY`). It grants nothing: who may open or edit a form is decided by workspace
+permissions. PROCESIO's own installations (Main-PROD, Main-QA, Main-DEV) share one value,
+read from all three web apps and versioned in `tools/procesio/form_code_keys.py`, so a
+fresh machine needs no setup and form deploys work for everyone.
+
+**One key per installation.** The platform team confirmed it is the same on every
+workspace of an installation and not guaranteed to match on another. The lookup, first
+hit wins:
+
+1. a stored `agents-and-tools:procesio:form-code-key@<environment>`, an explicit override;
+2. the bare `form-code-key`, for the default environment only. The web platform hands an
+   on-premise installation's key this way, because a turn runs under the default
+   environment's name with that installation's URLs;
+3. the installation's published value: the versioned one for Main-*, or `form_code_key`
+   on a client installation's entry in `environments.json`;
+4. an error saying where to read it. Never another installation's value.
+
+For a client installation, read the value from its web app as above and add it to its
+environment entry, or store it as an override:
 
 ```bash
-python scripts/set-credential.py procesio form-code-key@Main-QA
+python scripts/set-credential.py procesio form-code-key@Acme-PROD
 ```
 
-The form-code passphrase is **installation-wide**: it decrypts the code blob of every
-form on that installation, and it cannot be cheaply rotated. Treat it accordingly - 
-never in a file, never in a chat, never in a log.
+If PROCESIO changes the passphrase in a release, the versioned value goes stale. Forms
+that already carry code are protected, because `form-set-code` decrypts the existing blob
+before it writes and stops on failure. A form with no code would be written with the old
+value and render blank, so update `form_code_keys.py` from the new bundle. In
+Agents-and-Tools every release alignment runs `procesio-release form-code-key`, which reads
+the three Main-* web apps, compares, and with `--write` updates the file.
 
-**One key per installation, stored per environment.** The platform team confirmed it:
-the key is the same on every workspace of an installation and is not guaranteed to
-match on another. An environment is how this tool names an installation, so the key is
-stored as `form-code-key@<environment>`. The bare `form-code-key` still works as the
-default environment's key, the same rule as a credential with no environment binding,
-and the tool never uses it for any other environment. A missing key is an error that
-names the secret to store.
-
-**It is not a secret from the people who open a form.** The renderer decrypts
-`Data.code` in the visitor's browser, so the passphrase reaches every browser that loads
-a form, and anyone who can open a form can read its CSS and JavaScript. Keep the key out
-of files, chats and logs as the rules require. Treat the form code itself as public: no
-credentials, no internal names, nothing you would not print on the page.
+**The form code itself is public too.** The renderer decrypts `Data.code` in the
+visitor's browser, so anyone who can open a form can read its CSS and JavaScript. Put no
+credentials and no internal names in it, nothing you would not print on the page.
 
 ### Diagnosing a decrypt failure
 
@@ -180,7 +196,7 @@ instead of guessing:
 **Replicate the whole flow, not one screen.** A single-step mock cannot exercise the
 two things most likely to break - the step gate and whatever bridges the DOM to the
 platform's field model - so those are exactly what nothing tests. A replica worth
-building carries: a fake `window.ProcesioForm.data.fields` with the DTO's own names,
+building carries: a fake `ProcesioForm.data.fields` (a bare name in the script, 02 §7) with the DTO's own names,
 `required` flags and regexes; the form's own element-event visibility logic; the REAL
 `data-element-id` values; and a step change that **destroys and rebuilds** the controls
 (`box.innerHTML = …`), because that is what makes "state stored on a node" fail here
@@ -217,6 +233,20 @@ What it must reproduce or it lies (each one cost a debugging round):
 - config ids repeat across elements: resolve paths by (element id, config id).
 Test data only on the local server. It verifies wiring and UI, not the live API: still finish
 with one real run by a person who can log in.
+
+**`procesio form-replica` is that replica.** `--in` a form-get file or a live form id, `--mocks`
+the answers per process (`{"<process id or title>": {"<variable>": value}, "scenario":
+{"<process>": "fail" | "delay:<ms>"}}`), `--code-css` / `--code-js` to test a build before it is
+deployed, `--plan` for config values to apply first, `--dry-run` for the chain inventory. It
+prints one JSON line with the URL and serves on 127.0.0.1 until stopped; drive it with the `web`
+tool or Playwright and read `window.__replica` (`log`, `errors`, `value(name)`, `model()`,
+`settle()`) and `GET /__requests`; `"instance"` in the mocks is the signed-in viewer a login gate
+reads (`ProcesioForm.data.instance.currentUser`). The engine follows the platform's own source
+(ui-builder and form-runtime) for conditions, trigger debounces, the stepper, the chain runner,
+the script sandbox and the process answers, and a page CSP keeps every request on 127.0.0.1.
+Checked against live forms (2026-11-30): an async run made the next MAP and script wait for its
+result while a second button stayed disabled, as measured live, and a script's `goToNextStep()`
+moved a real stepper. It does not draw the design system's CSS or run data store events.
 - **Load the platform's own stylesheet and the form's theme.** The renderer's CSS is a public
   asset of the forms host (`/assets/index-*.css`, listed by the page's `<link rel=stylesheet>`).
   Link it before the form's CSS, write every `Data.theme` property as a CSS variable on
@@ -328,3 +358,17 @@ otherwise chase, not just the rule.
   has two suspects.
 - After any change to a manifest or a contract, update the manifest in the same
   commit (Hard rule 4) and re-run the tool's tests before publishing.
+
+## App forms with a build step: parallel builders and browser checks (measured 2026-11-29)
+
+Measured while several sessions built and deployed one code-driven app form in parallel.
+
+- **Hold the deploy lock during browser checks.** Between `form-edit` and `form-set-code` the form shows only its host controls (bridge fields and run buttons, no app). A check that lands inside another builder's deploy window reads that as an app failure. Run browser tests under the same lock the deploy script takes.
+- **A queued deploy can be redundant (measured 2026-11-30).** With several builders queued on one deploy lock, a waiter can starve. Each deploy builds and publishes every builder's files as they are when it takes the lock, so an edit saved seconds later waits for the next deploy, and your queued deploy adds nothing once a later one has built after your last edit. Look in the live bundle for something only your edit carries (a new label, a class), or measure it on the page, then leave the queue. Do not wrap a deploy that waits for a lock in `timeout`: the cap kills it while it is still queued, before it ever holds the lock. Run it in the background with no cap.
+- **A failed check during someone else's deploy is the timing, not the address.** The bare form shows on any route, a deep link with its own query (`?path=/<route>?x=y`) included. Check the lock and the build time of the live bundle, then rerun the step.
+- **Keep deploy artifacts out of the bundler's output folder.** With vite's `emptyOutDir`, a parallel build deleted the deploy's generated form config between its writing and `form-edit`. Write deploy files to a folder of their own and read the bundle into memory right after building.
+- **Test identities without a PROCESIO login.** When the app keeps its own session token in `sessionStorage` and reuses it while it is valid, a Playwright `add_init_script` that writes a test identity's token opens the app as that identity, whoever the browser is signed in as. The token is the secret, so this works by design.
+- **Signed-out noise.** A public form's runtime logs one `GET /api/users/me` 401 for every anonymous visitor, and the procesio.app sign-in page logs two more. Count them as the signed-out signal, not as faults; page errors are the real gate.
+- **Fonts.** In a headless run the app's web font may or may not load (aborted font requests), and a fallback font hides overflow that the real font shows. `document.fonts.check('16px X')` returns true when no face of family X exists at all, so it proves nothing. Before measuring layout, wait for `document.fonts.status == 'loaded'` and count the family's entries with `status === 'loaded'` in `[...document.fonts]`.
+- **Playwright details.** An `<option>` is never "visible": wait for the `<select>` and use `select_option`. On a drawing canvas (a signature pad), scroll it into view before synthetic strokes, because they land at viewport coordinates. `setPointerCapture` can throw for some pointer sources, so the pad must draw without it.
+- **A file the page builds for download.** Wrap `URL.createObjectURL` in the page and read the Blob with `arrayBuffer()`. `Blob.text()` decodes UTF-8 and drops a BOM, so it cannot prove that a CSV meant for Excel starts with one.

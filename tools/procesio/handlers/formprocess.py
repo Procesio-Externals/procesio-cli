@@ -77,13 +77,50 @@ def _instance_id(resp):
     return None
 
 
+ZERO_WORKSPACE = "00000000-0000-0000-0000-000000000000"
+
+
+def _form_workspace(client, args) -> tuple[str, str]:
+    """(the workspace the FormProcess calls are scoped to, where it came from).
+
+    Every FormProcess call carries it in the `formTemplateWorkspaceId` header, and it has to
+    be the FORM's own workspace. `--workspace-id` wins when given. Otherwise the form is read
+    and its `workspaceId` used; a form in a personal workspace reports all zeros (or nothing),
+    and all zeros is what the header then takes. Only when the form cannot be read does the
+    profile's workspace stand in, and with neither the call is refused before anything runs."""
+    if args.workspace_id:
+        return args.workspace_id, "--workspace-id"
+    try:
+        form = client.get(f"/api/FormTemplate/{args.form_id}")
+    except ProcesioAPIError as e:
+        fallback = (client.profile or {}).get("workspace_id")
+        if fallback:
+            log(f"could not read form {args.form_id} ({e}); using the profile's workspace")
+            return fallback, "profile (the form could not be read)"
+        raise UsageError(
+            f"could not read form {args.form_id} to learn its workspace ({e}). FormProcess is "
+            f"scoped by the formTemplateWorkspaceId header: pass --workspace-id (all zeros, "
+            f"{ZERO_WORKSPACE}, for a form in a personal workspace)") from e
+    if isinstance(form, dict) and isinstance(form.get("result"), dict):
+        form = form["result"]
+    if not isinstance(form, dict) or "workspaceId" not in form:
+        # a read that does not say: the old rule (the profile's workspace), else refuse
+        fallback = (client.profile or {}).get("workspace_id")
+        if fallback:
+            return fallback, "profile (the form read carries no workspaceId)"
+        raise UsageError(f"the read of form {args.form_id} carries no workspaceId; pass "
+                         f"--workspace-id (all zeros, {ZERO_WORKSPACE}, for a personal "
+                         f"workspace)")
+    ws = form.get("workspaceId")
+    if not ws or ws == ZERO_WORKSPACE:
+        return ZERO_WORKSPACE, "form (personal workspace)"
+    return ws, "form"
+
+
 def run_form_with_files(client, args) -> dict:
     form_id = args.form_id
     process_id = args.process_id
-    ws = args.workspace_id or (client.profile or {}).get("workspace_id")
-    if not ws:
-        raise UsageError("--workspace-id is required: FormProcess is scoped by the "
-                         "formTemplateWorkspaceId header")
+    ws, ws_source = _form_workspace(client, args)
     hdr = {"formTemplateWorkspaceId": ws}
 
     payload = parse_json_arg(args.payload, "payload") if args.payload else {}
@@ -181,6 +218,7 @@ def run_form_with_files(client, args) -> dict:
                 flat[item["name"]] = item.get("defaultValue")
 
     return {"form_id": form_id, "process_id": process_id, "instance_id": inst,
+            "workspace_id": ws, "workspace_source": ws_source,
             "launch_path_segment": "instance" if used == inst else "template",
             "files": [{"variable": f["var"], "name": f["name"], "size": f["size"]}
                       for f in staged],
@@ -209,6 +247,9 @@ ACTIONS = {
         func=run_form_with_files, add_args=_args, needs_client=True,
         description="Submit a form the way a browser does: publish -> upload files -> "
                     "launch -> read variables, through the public FormProcess endpoints. "
-                    "Proves the form's own input/output maps carry values.",
+                    "Proves the form's own input/output maps carry values. The calls are "
+                    "scoped to the FORM's workspace (the formTemplateWorkspaceId header): "
+                    "--workspace-id when given, else read from the form, all zeros for a "
+                    "personal workspace; the answer says which under `workspace_source`.",
     ),
 }

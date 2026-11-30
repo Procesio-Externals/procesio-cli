@@ -11,7 +11,11 @@ The designer renders `CustomData.name`; list/inspect surfaces read `ActionName`.
 
 Labels are cosmetic — nothing references an action by name. Wiring is by id
 (`Ports.SourceId`/`DestinationId`, a Decisional case's `actionid`), so renaming can
-never break a flow. The validate gate still runs before the save.
+never break a flow. The surgical save gate (fevalidate.gate_save) still runs before the
+save: a save that ADDS a blocking finding is refused (exit 2, nothing written) unless
+--force. Findings are compared WITHOUT the node label (label_free_key), because the label
+is the one thing a rename changes, so a fault a node already had is not new under its new
+name. The one --force also keeps its older meaning: skip the optimistic-concurrency check.
 
 Endpoints (Web-API v1.19, ProcessTemplateController):
   get       GET  /api/Projects/{id}      -> {flow: FlowResponseDto}
@@ -31,8 +35,9 @@ from tools.procesio import config
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.client import parse_json_arg
 from tools.procesio.errors import ProcesioAPIError, UsageError
-from tools.procesio.handlers.common import add_force_arg, add_profile_arg, guard_unchanged
-from tools.procesio.handlers.fevalidate import run_fe_validation, save_flow
+from tools.procesio.handlers.common import add_profile_arg, guard_unchanged
+from tools.procesio.handlers.fevalidate import (FORCE_HELP, GATE_RULE, gate_save,
+                                                label_free_key, record_save, save_flow)
 
 
 def _key(d: dict, *names: str):
@@ -138,10 +143,14 @@ def _rename_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--map-file", dest="map_file",
                    help="path to a JSON file holding the same id → name map")
     p.add_argument("--no-validate", dest="no_validate", action="store_true",
-                   help="skip the POST /api/Projects/validate safety gate before saving")
+                   help="skip the runtime validator (POST /api/Projects/validate); the designer "
+                        "checks still run and still refuse a save that adds an error")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
-                   help="report the renames WITHOUT saving (no PUT)")
-    add_force_arg(p)
+                   help="report the renames and the gate's verdict (blocked / blocked_reasons / "
+                        "would_save) WITHOUT saving (no PUT)")
+    p.add_argument("--force", action="store_true",
+                   help="overwrite even if the process changed since it was read (skip the "
+                        "optimistic-concurrency check), and " + FORCE_HELP)
 
 
 def rename_actions(client, args) -> dict:
@@ -166,39 +175,26 @@ def rename_actions(client, args) -> dict:
         "renamed": changes,
         "designer_url": _designer_url(client, args.id, ws),
     }
+    # The surgical save gate, the dry run included: a rename that would be refused says so
+    # before anything is written. The stored flow is `flow` itself (apply_names copies), so
+    # the baseline needs no second read. Every save stamps the validity mark, this one
+    # included: the platform never computes `isValid`, it stores what the body carries.
+    stamp = gate_save(client, new_flow, summary, force=bool(args.force), dry_run=args.dry_run,
+                      stored=lambda: flow, runtime=not args.no_validate, key=label_free_key)
+    validated = None if args.no_validate else "errors" not in summary
     if args.dry_run:
-        return {"result": {**summary, "saved": False, "dry_run": True}}
+        return {"result": {**summary, "validated": validated, "saved": False}}
 
     def _refetch():
         r = client.get(f"/api/Projects/{args.id}")
         return r.get("flow") if isinstance(r, dict) and "flow" in r else r
     guard = guard_unchanged(_refetch, flow, force=args.force)   # abort if it moved since read
-
-    validated = None
-    if not args.no_validate:
-        try:
-            client.post("/api/Projects/validate", new_flow)
-            validated = True
-        except ProcesioAPIError as e:
-            raise UsageError(f"renamed flow failed validation (not saved): {e.details}")
-
-    # Every save stamps the validity mark, this one included. The platform never
-    # computes `isValid` - it stores what the body carries - so a save that passed the
-    # fetched value through would leave a repaired process marked broken, and a rename
-    # or a re-layout is a save like any other. The verdict needs BOTH validators: the
-    # runtime one above answers "valid" for flows the designer refuses.
-    fe = run_fe_validation(client, new_flow)
-    be_ok = validated is not False
     try:
-        saved = save_flow(client, new_flow, flow_id=args.id, valid=bool(fe["clean"] and be_ok))
+        saved = save_flow(client, new_flow, flow_id=args.id, valid=stamp)
     except ProcesioAPIError as e:
         raise UsageError(f"save (PUT) failed for {args.id}: {e.details}")
-    out = {"result": {**summary, "validated": validated, "saved": True, "concurrency": guard}}
-    out["result"]["isValid"] = saved["isValid"]
-    out["result"]["stamped"] = saved["stamped"]
-    if not fe["clean"]:
-        out["result"]["fe"] = fe
-    return out
+    record_save(summary, saved)
+    return {"result": {**summary, "validated": validated, "saved": True, "concurrency": guard}}
 
 
 ACTIONS = {
@@ -208,6 +204,9 @@ ACTIONS = {
                      "(--map JSON or --map-file), setting BOTH ActionName and "
                      "CustomData.name; validates, then saves (PUT /api/Projects). Names are "
                      "cosmetic — wiring is by id — so this cannot break a flow. --dry-run to "
-                     "preview. Workspace-scoped: pass --workspace-id."),
+                     "preview. Workspace-scoped: pass --workspace-id." + GATE_RULE
+                     + " Findings are compared without the node label, so a fault a node "
+                       "already had is not new under its new name. --force also skips the "
+                       "optimistic-concurrency check."),
     ),
 }

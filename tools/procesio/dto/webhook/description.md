@@ -90,3 +90,8 @@ RUN_PROCESS trigger with `syncRun:true`. It's also stored on the instance
   and further nested instances. Count the complete causal tree in execution budgets.
 - After an ambiguous launch response, reconcile by webhook ID, stable business key,
   and launch window; never resend blindly.
+
+## Data models from a sample, and creating one headless (measured 2026-11-29)
+
+- A data model generated from a sample payload types guid-looking fields as Guid. A later event that carries a non-guid value in such a field delivers it as null. Change the generated type to String for any field the sender does not guarantee to be a guid.
+- Query capture (`hasQuery`) can be set only in the designer's listen mode (the steps are in PROCESIO-API-NOTES.md, search "hasQuery"). The designer refuses `-` in a webhook name, as it refuses `/`. The whole listen-mode create can be driven headless with a saved browser profile's cookies; switch to the target workspace first with the sidebar's workspace search.

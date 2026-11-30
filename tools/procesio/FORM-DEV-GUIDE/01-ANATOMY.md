@@ -31,7 +31,13 @@ are echoed through `_OPTIONAL_PUT_KEYS` only when the GET returns them, so a
 surgical save keeps them and an older build receives nothing new.
 
 `Status = 1` (PUBLISHED) + `State = true` publishes. A `CustomUrl` gives the form
-its public short link (`forms.<host>/{tinyUrl}`).
+its public short link (`forms.<host>/{tinyUrl}`). It is a separate record
+(`POST /api/CustomUrl/FormTemplate`, or `publicUrl` in a `form-create` config): the form's own
+`CustomUrl` field is ignored by the POST and the PUT ([09](09-NAVIGATION-AND-HOSTING.md) §1).
+
+`Data.messages` holds the texts the form shows after a submit, an approval or a failure, one
+`{type, title, text, customizable}` per type (`SUBMIT_SUCCESS` is the thank-you). A config sets
+them with `messages: {"SUBMIT_SUCCESS": "..."}`; only the `customizable` types are editable.
 
 ## 2. `Data` - the five parts that matter
 

@@ -2,7 +2,7 @@
 
 This is an exhaustive reference of the **public HTTP API** exposed by the PROCESIO low-code automation platform, plus its realtime (SignalR) channel. It is written so that **another AI can generate applications that use PROCESIO as their backend**, without reading the microservice source.
 
-- **Scope:** every public, externally-reachable endpoint of the **Web-Api gateway** (325 REST endpoints across 14 domains) + the System-Notifications SignalR hub. Internal/inter-service endpoints are listed separately and are explicitly out of scope.
+- **Scope:** every public, externally-reachable endpoint of the **Web-Api gateway** (326 REST endpoints across 14 domains) + the System-Notifications SignalR hub. Internal/inter-service endpoints are listed separately and are explicitly out of scope.
 - **Source:** extracted from the PROCESIO Back-End microservice repositories (see [`provenance`](#provenance)). No source was modified.
 - **Language/format:** English, Markdown.
 
@@ -26,7 +26,7 @@ This is an exhaustive reference of the **public HTTP API** exposed by the PROCES
 | 04 | [Processes & Schedules](endpoints/04-processes.md) | 39 | Process templates (designer), **launching & running instances**, instance status/output, debugger, schedules |
 | 05 | [Actions](endpoints/05-actions.md) | 21 | Action prototypes/templates/nodes, connector actions, custom-action upload, platform actions, test runs |
 | 06 | [Files](endpoints/06-files.md) | 8 | Upload/download of files for flows, connector actions, schedules, test actions (multipart + binary stream) |
-| 07 | [Forms](endpoints/07-forms.md) | 64 | Form templates/instances/applications/chains, **anonymous public form submission & flow launch**, form-backed data store rows, document signing (in-app, public form, designer documents) |
+| 07 | [Forms](endpoints/07-forms.md) | 65 | Form templates/instances/applications/chains, **anonymous public form submission & flow launch**, form-backed data store rows and saved queries, document signing (in-app, public form, designer documents) |
 | 08 | [Document templates](endpoints/08-documents.md) | 7 | Document templates with placeholder variables, restricted per-instance and per-template reads |
 | 09 | [Credentials](endpoints/09-credentials.md) | 21 | Credential vault CRUD, templates, OAuth2 authorization flow, certificate upload |
 | 10 | [Data Store](endpoints/10-datastore.md) | 22 | Dynamic tables (schema + **rows query/CRUD**), CSV import/export jobs |
@@ -38,7 +38,7 @@ This is an exhaustive reference of the **public HTTP API** exposed by the PROCES
 | 16 | [Realtime (SignalR hub)](endpoints/16-realtime-signalr.md) | hub | WebSocket connection, `connectionId` model, server→client events for async results |
 | 99 | [Internal & other services (appendix)](endpoints/99-internal-and-other-services.md) | — | What is **not** public, and why |
 
-**Total public REST endpoints documented: 325** (+ the SignalR hub).
+**Total public REST endpoints documented: 326** (+ the SignalR hub).
 
 Each domain file lists, per endpoint: HTTP method + full route, auth mode + required permission, path/query params, special headers, request body DTO (every field with wire name, type, required/optional), responses, and notes. Nested/shared DTOs are defined once per file in a "Shared DTOs" section.
 

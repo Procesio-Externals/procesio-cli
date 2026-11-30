@@ -116,6 +116,24 @@ class NotPersisted(Exception):
         self.details = details or {}
 
 
+class SigningTokenMissing(Exception):
+    """A public signing envelope's access token is not in the credential store. It is returned
+    once, at the create, so nothing can recover it. Maps to 'token_missing', exit code 1."""
+
+    def __init__(self, message: str, details: dict | None = None):
+        super().__init__(message)
+        self.details = details or {}
+
+
+class SigningIncomplete(Exception):
+    """A multi-step signing run (create, submit, send) stopped part way. `details` names what was
+    created and how to undo it, so a retry leaves no orphans. Maps to 'signing_incomplete'."""
+
+    def __init__(self, message: str, details: dict | None = None):
+        super().__init__(message)
+        self.details = details or {}
+
+
 class ProcessBusy(Exception):
     """Another edit of the same process holds the writer lock and did not finish in the time
     this call was willing to wait (handlers/editlock.py). Nothing was read or written, so the
@@ -221,6 +239,20 @@ _SIGN_IN_HINTS = {
 }
 
 
+# PROCESIO codes whose meaning is worth a hint beyond the server's own text (Web-Api v3.3,
+# CustomErrorCodes.cs).
+_CODE_HINTS = {
+    131: "a credential label has at most 50 characters: shorten the label",
+    270: ("CredentialDefaults sits on a property that is not a credential component: put it on "
+          "the [FEDecorator] of the credential property"),
+    271: "CredentialDefaults must be a JSON object of field be_id -> value, under the size limit",
+    272: ("CredentialDefaults names a key that is not a field be_id of the credential template "
+          "the property resolves to: use the template's field ids"),
+    273: ("CredentialDefaults names a secret field (Password, Value, ClientSecret, "
+          "CertificatePassword): secrets are never defaulted"),
+}
+
+
 def _sign_in_refusal(exc: "ProcesioAPIError") -> tuple[str, str, dict, int]:
     """406 / 423 / 428 are not malformed requests: name what blocks the account and what to
     do. A 423 body is {error: account_locked, error_description, retryAfterSeconds}, where
@@ -247,6 +279,10 @@ def classify(exc: Exception) -> tuple[str, str, dict, int]:
         return "not_persisted", str(exc), exc.details, 1
     if isinstance(exc, ProcessBusy):
         return "process_busy", str(exc), exc.details, 1
+    if isinstance(exc, SigningTokenMissing):
+        return "token_missing", str(exc), exc.details, 1
+    if isinstance(exc, SigningIncomplete):
+        return "signing_incomplete", str(exc), exc.details, 1
     if isinstance(exc, RemovalBlocked):
         return "removal_blocked", str(exc), exc.removed, 2
     if isinstance(exc, DocumentationMissing):
@@ -272,6 +308,10 @@ def classify(exc: Exception) -> tuple[str, str, dict, int]:
         items = procesio_error_items(exc.details)
         if items:
             out["procesio_codes"] = [i.get("statusCode") for i in items]
+            hints = [_CODE_HINTS[i.get("statusCode")] for i in items
+                     if i.get("statusCode") in _CODE_HINTS]
+            if hints:
+                out["hints"] = hints
         disabled = [i.get("target") for i in items if i.get("statusCode") == _FEATURE_DISABLED]
         if disabled:
             # Not a malformed request: this installation has the module switched off, so

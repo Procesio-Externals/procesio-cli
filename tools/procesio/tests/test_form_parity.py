@@ -120,12 +120,37 @@ def test_reality_run_process_left_is_never_a_form_path():
 def test_builder_run_process_map_matches_reality():
     cfg, in_var, out_var = _build_run_process_form()
     for m in cfg["inputMap"] + cfg["outputMap"]:
-        assert _is_guid(m["left"]), f"builder RUN_PROCESS map 'left' not a GUID: {m['left']!r}"
+        assert _is_guid(m["left"]["value"]), f"builder RUN_PROCESS map 'left' not a GUID: {m['left']!r}"
     # process variable on the LEFT (resolved to its id); form field path on the RIGHT
-    assert cfg["inputMap"][0]["left"] == in_var
-    assert cfg["outputMap"][0]["left"] == out_var          # <-- would fail with the old swap
-    assert cfg["inputMap"][0]["right"].count(".") == 3     # form value-path = 4 segments
-    assert cfg["outputMap"][0]["right"].count(".") == 3
+    assert cfg["inputMap"][0]["left"]["value"] == in_var
+    assert cfg["outputMap"][0]["left"]["value"] == out_var    # <-- would fail with the old swap
+    assert cfg["inputMap"][0]["right"]["value"].count(".") == 3   # form value-path = 4 segments
+    assert cfg["outputMap"][0]["right"]["value"].count(".") == 3
+
+
+@requires_corpus
+def test_builder_map_sides_have_the_designer_shape_seen_in_real_exports():
+    """Each side is the designer's {value, isList, path} object; in every designer-written
+    row of the corpus the process side carries path {} (or an attribute chain) and the form
+    side of a value path carries path null and isList false."""
+    cfg, _in, _out = _build_run_process_form()
+    for m in cfg["inputMap"] + cfg["outputMap"]:
+        assert m["left"] == {"value": m["left"]["value"], "isList": False, "path": {}}
+        assert m["right"] == {"value": m["right"]["value"], "isList": False, "path": None}
+    seen = 0
+    for _fn, data in _form_datas():
+        for _el, _k, _grp, ev in _iter_events(data):
+            if ev.get("action") != "RUN_PROCESS":
+                continue
+            for m in (ev["config"].get("inputMap") or []) + (ev["config"].get("outputMap") or []):
+                left, right = m.get("left"), m.get("right")
+                if not (isinstance(left, dict) and isinstance(right, dict)):
+                    continue        # an older save wrote bare strings
+                if _seg_count(right.get("value")) >= 4:
+                    seen += 1
+                    assert isinstance(left.get("path"), dict)
+                    assert right.get("path") is None and right.get("isList") is False
+    assert seen > 0
 
 
 # ---------- invariant 2: stored event object shape ----------

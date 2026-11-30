@@ -595,6 +595,7 @@ def test_form_field_paths_root_matches_form_handle_variable():
                 cfgv = c["value"]["events"][0]["config"]
                 for row in cfgv["inputMap"] + cfgv["outputMap"]:
                     for v in (row["left"], row["right"]):
+                        v = v.get("value") if isinstance(v, dict) else v   # {value, isList, path}
                         if isinstance(v, str) and v.count(".") == 3:
                             paths.append(v)
     assert paths, "expected at least one field-path reference in the maps"

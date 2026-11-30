@@ -71,7 +71,9 @@ A radio cannot be un-clicked. Clear the model where it is reachable, then the DO
 
 ```js
 function clearChoice() {
-  var PF = window.ProcesioForm;
+  // the model is reachable only in event JS, as a bare name (02 §7); in a parent-page runtime
+  // this branch is skipped and only the DOM part below runs
+  var PF = typeof ProcesioForm !== 'undefined' ? ProcesioForm : null;
   if (PF && PF.data && PF.data.fields) {
     var f = PF.data.fields;
     for (var k in f) {
@@ -716,10 +718,45 @@ fine on the public forms host from form-level code. The rules that made it work:
   few milliseconds; scaling is free on the compositor. Pause the loop when `document.hidden` or when
   the root is detached (`isConnected`), and create the `AudioContext` on the first click (browsers
   refuse it before a user gesture).
-- **Size:** about 54 KB of form JavaScript was accepted and served without trouble. Generate
+- **Size:** a whole React app of 2.1 MB (script plus stylesheet with inlined fonts, carried as
+  string literals and injected into the page once) was accepted, served and read back identical
+  (2026-11-22); the app drew about 1.15 s after navigation start. Write such a payload
+  ASCII-only (JSON escapes): a character outside the Basic Multilingual Plane came back from the
+  form-code cipher as a lone surrogate. About 54 KB of form JavaScript was the earlier proof. Generate
   textures and sprites in code (offscreen canvas, then `getImageData`) instead of embedding images,
   so the whole app stays one file inside `Data.code`.
+- **An app that scrolls the document must release `html` and `body` from the host (verified
+  2026-11-22).** The forms host pins both to the viewport with
+  `html:not([data-procesio-embed]), html:not([data-procesio-embed]) body { position: fixed;
+  width: 100vw; height: 100vh; overflow: hidden; background-color: ... }`, a selector that
+  outranks the app's plain `body` rule. A page taller than the window then cannot scroll at all,
+  and the app's body colour stops at the first screen. Full-page screenshots hide this (they grow
+  the window to the content): check `scrollY` after `scrollTo(0, 1e6)` in a normal 900 px window.
+  Once the app is mounted, put a class on `<html>` and override with `!important`:
+  `position: static; overflow: visible; width: auto; height: 100%` on both, and `background-color:
+  transparent` on `html` (so the body background covers the whole canvas again). Give `body` the
+  app's own background and text colour WITHOUT `!important`, with a selector just above the host's
+  (0,1,2), e.g. `html.<mounted> body:not(div)` (0,1,3): an app theme that paints `body` itself with
+  a stronger selector (`:root[data-theme=x] body`, (0,2,1)) must still win. Forcing it with
+  `!important` repainted one design's whole page. Do not opt out with `data-procesio-embed`
+  instead: that is the host's iframe-embed mode, which brings rules of its own.
+- **The host's reboot styles bare elements**, and its stylesheet stays in the page: `li
+  { list-style-type: none }` (lists lose their bullets), `ol, ul { padding-left: 2rem }`, `p, h1-h5,
+  ul { margin: 0; padding: 0 }`, `ol, ul, dl { margin-top: 0 }`, `blockquote { margin: 0 0 1rem }`,
+  plus Bootstrap's reboot for `a`, `button`, `label`, `table`, form fields. Class-based component
+  styles win anyway; plain elements (rendered markdown, for one) lose the browser defaults they have
+  when the app runs alone, and the page drifts by a few pixels per block. Give them back at a
+  specificity just above the host's bare-element rules and below any class:
+  `:where(html.<mounted>) li { list-style-type: inherit }` and
+  `:where(html.<mounted>) body :is(p, h1, ..., ul, ol, blockquote) { margin: revert; padding: revert }`
+  (`revert` = the browser's default).
 - **Test it in a replica first:** a page with a fake `.form-builder--paragraph`, the installer run
   from a hidden `srcdoc` iframe (the way the renderer runs it), the iframe cloned twice to prove that
   a re-trigger installs nothing twice, and the paragraph's `innerHTML` replaced to prove the
   re-attach. Then open the minted URL headless and check that `.x-mount .<root>` exists.
+
+## Drag-and-drop reordering with SortableJS in a React page (measured 2026-11-29)
+
+- Let Sortable move the DOM node, then put the node back in `onEnd` (remove it, then `from.insertBefore(item, from.children[oldIndex])`) and replay the move as a state change. If the node stays where Sortable left it, React and the DOM disagree on the next render.
+- Parent rows with children: one Sortable on the `<table>` with `draggable: 'tbody.group'` (each group is a `<tbody>`), and one per `<tbody>` with `draggable: 'tr.child'`. A parent then moves with its children, and a child moves only among its siblings.
+- Set `forceFallback: true`. Sortable then works with pointer events instead of HTML5 drag, and a test driver reproduces a drag with stepped mouse moves (`page.mouse.move(x, y, steps=20)` between `down` and `up`). Playwright's `drag_and_drop` did not move a native HTML5 Sortable item.

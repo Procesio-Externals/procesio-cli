@@ -14,7 +14,7 @@
 > - `BE/Web-Api/WebApi/Application/Controllers/Forms/FormSigningPublicController.cs`
 > - `BE/Web-Api/WebApi/Application/Controllers/Forms/FormSigningTemplateController.cs`
 
-This domain covers PROCESIO **forms**. A *form template* (`FormTemplate`) defines a form's layout, assignees and status; a *form instance* (`FormInstance`, exposed as "form") is a filled-in copy of a template that lives inside a process/flow run. *Form applications* group form templates into dashboards/menus. *Form chains* link a sequence of form instances that originate from the same template. *Form processes* let a public (anonymous) form front-end fetch/launch the backing flow and read its variables. *File-form* endpoints handle file upload/download tied to form instances and flow instances. *Form data-store* endpoints let a form read/write rows in a backing DataStore. *Form signing* endpoints let the person filling a form send the PDF in its signing element for signature, let the signers sign or decline, and store the designer's PDF for a signing element — see [Form signing — shared rules](#form-signing--shared-rules).
+This domain covers PROCESIO **forms**. A *form template* (`FormTemplate`) defines a form's layout, assignees and status; a *form instance* (`FormInstance`, exposed as "form") is a filled-in copy of a template that lives inside a process/flow run. *Form applications* group form templates into dashboards/menus. *Form chains* link a sequence of form instances that originate from the same template. *Form processes* let a public (anonymous) form front-end fetch/launch the backing flow and read its variables. *File-form* endpoints handle file upload/download tied to form instances and flow instances. *Form data-store* endpoints let a form read/write rows in a backing DataStore and run a query the form designer saved with the template. *Form signing* endpoints let the person filling a form send the PDF in its signing element for signature, let the signers sign or decline, and store the designer's PDF for a signing element — see [Form signing — shared rules](#form-signing--shared-rules).
 
 **Important — anonymous/public surface:** Several endpoints are `[AllowAnonymous]` so that publicly shared forms can be fetched, submitted, and can launch their backing flow without a JWT. These are flagged per-endpoint below and summarized in [Notes on anonymous access](#notes-on-anonymous-access). Anonymous endpoints rely on the `formTemplateWorkspaceId` route/header value to scope the request, and several add a randomized response delay (`TimeDelay.RandomWait`) as a timing-attack mitigation.
 
@@ -123,16 +123,16 @@ Controller route `api/[controller]` → **`api/FormTemplate`**. Controller auth 
 - **Request body** (`application/json`): `FormTemplateDto`
 - **Responses:**
   - `200 OK` → created template id / value
-  - `400 Bad Request` → array of `ApiErrorResponse`
+  - `400 Bad Request` → array of `ApiErrorResponse` — one item of `statusCode` `502` (`INVALID_REQUEST`) per problem found in the template's `Queries` (see [`FormDataStoreQueryDto`](#formdatastorequerydto-a-data-store-query-saved-with-the-template)); nothing is written when any query is refused.
 
 #### `PUT api/FormTemplate`
 
 - **Operation:** `UpdateForm` — Update a form template.
 - **Auth:** Bearer JWT — **Permission:** `FormTemplate:Update`
-- **Request body** (`application/json`): `FormTemplateDto`
+- **Request body** (`application/json`): `FormTemplateDto` — whole, as for `Assignees`: a payload that omits `Queries` or sends `null` stores no queries.
 - **Responses:**
   - `200 OK` → empty
-  - `400 Bad Request` → array of `ApiErrorResponse`
+  - `400 Bad Request` → array of `ApiErrorResponse` — `502` items for refused queries, as on create.
 
 #### `PATCH api/FormTemplate/{id}`
 
@@ -159,7 +159,7 @@ Controller route `api/[controller]` → **`api/FormTemplate`**. Controller auth 
 - **Auth:** Bearer JWT — **Permission:** `FormTemplate:Read`
 - **Path params:** `{id}` — `string (uuid)`, required — form template id.
 - **Responses:**
-  - `200 OK` → `FormTemplateDto`
+  - `200 OK` → `FormTemplateDto`, with every saved query in full (`Value` and `Variable` included); this is the designer's read.
   - `400 Bad Request` → array of `ApiErrorResponse`
 
 #### `GET api/FormTemplate`
@@ -171,7 +171,7 @@ Controller route `api/[controller]` → **`api/FormTemplate`**. Controller auth 
   - `pageItemCount` — `number`, required — page size.
   - `searchName` — `string`, optional, default `null` — name filter; ignored if trimmed length < 3.
 - **Responses:**
-  - `200 OK` → paginated list of `FormTemplateDto`
+  - `200 OK` → paginated list of `FormTemplateDto` — `Data` is empty and `Queries` is an empty array for every item; read `GET api/FormTemplate/{id}` for the full definition.
   - `400 Bad Request` → array of `ApiErrorResponse`
 
 #### `GET api/FormTemplate/all/basic`
@@ -202,7 +202,7 @@ Controller route `api/[controller]` → **`api/FormTemplate`**. Controller auth 
   - `200 OK` → `FormTemplateDto`
   - `400 Bad Request` (empty or array of `ApiErrorResponse`)
   - `401 Unauthorized` → when the form requires authentication (`AuthenticationRequiredException`).
-- **Notes:** `[AllowAnonymous]`. Adds a randomized response delay. If the template is private/requires auth it returns `401` rather than the body. Route order matters: `{workspaceId}/{id}` only matches two-segment paths.
+- **Notes:** `[AllowAnonymous]`. Adds a randomized response delay. If the template is private/requires auth it returns `401` rather than the body. Route order matters: `{workspaceId}/{id}` only matches two-segment paths. Each entry of `Queries` carries `Id`, `Name`, `Parameters` and `TimeoutSeconds` only — `Value` and `Variable` are omitted, so the form runtime learns which queries exist and which parameters they take, never the SQL or the Data Stores behind it.
 
 #### `GET api/FormTemplate/processTemplate/list`
 
@@ -530,6 +530,29 @@ Controller route is explicitly **`api/Form/dataStore/{dataStoreId}/rows`**. Cont
 - **Responses:**
   - `200 OK` → result value
   - error → standardized error response
+
+---
+
+### FormDataStoreController (saved queries) — `api/Form/dataStore/query/{queryId}`
+
+Controller route is explicitly **`api/Form/dataStore/query`**. Controller auth entity: `FormInstance`. **Anonymous** — runs a Data Store query the form designer saved with the form template (`FormTemplateDto.Queries`), the way the Query Store action runs a designer's script inside a process. The request carries **no SQL and names no Data Store**: the statement, the Data Stores it reads and the parameter names it accepts all come from the template; the caller sends parameter values only. Scoped by the same `formTemplateWorkspaceId` / `formTemplateId` headers as the row endpoints (and the optional `formInstanceId`). Gated by both the `DataStore` and the `Forms` feature flags (`400` `1013` `FEATURE_DISABLED`, the target naming the flag that is off).
+
+#### `POST api/Form/dataStore/query/{queryId}`
+
+- **Operation:** `RunQuery` — Run the query the template stores under `queryId`, with the supplied values bound as MySQL parameters, and return the rows of the one statement that returns rows.
+- **Auth:** Anonymous — **Permission:** None (access is granted by the form template/instance headers: the same admission rules as the row endpoints — an enabled template, a private template only for a caller in its scope, and the instance check when `formInstanceId` is sent)
+- **Path params:** `{queryId}` — `string (uuid)`, required — the `Id` of a query in the template's `Queries`.
+- **Special headers:**
+  - `formTemplateWorkspaceId` `[FromHeader]` — `string (uuid)`, required.
+  - `formTemplateId` `[FromHeader]` — `string (uuid)`, required.
+  - `formInstanceId` `[FromHeader]` — `string (uuid)`, optional.
+- **Request body** (`application/json`): `FormDataStoreQueryRunRequestDto` — **optional** (`EmptyBodyBehavior.Allow`); no body means no parameters. See [`FormDataStoreQueryRunRequestDto`](#formdatastorequeryrunrequestdto-request--run-a-saved-query) for how values are bound.
+- **Identity.** The query runs as the template owner on a public form and as the signed-in caller on a private one, the identity the row endpoints use. The statement itself receives nothing from the server: the only parameters bound are the ones the request supplies, as for the Query Store action, so a raw `INSERT` fills the system columns with whatever the designer writes.
+- **Timeout.** The query's own `TimeoutSeconds`, or the deployment's default (60 s) when unset, never above the deployment's maximum (600 s). There is no row cap on this endpoint: write `LIMIT` in the query when the form needs one.
+- **Responses:**
+  - `200 OK` → `DataStoreViewerResponseDto` — the row-read shape of [10 → `DataStoreViewerResponseDto`](10-datastore.md#datastoreviewerresponsedto-response): `Columns` holds one entry per key of the returned rows (a key that is a column of a referenced Data Store carries that column's definition; any other key — an expression, an `AS` alias — carries its name only, with an empty `DataTypeId`), and `Rows.pageItems` the rows keyed by column **display name** where the rename is unambiguous. `Rows.pageNumber` is always `1` and `Rows.pageItemCount` the row count: a saved query is not paged. `Rows.totalItemCount` is the row count, **or the number of rows the script affected when no statement returned rows**. When nothing returned rows, `Columns` is empty.
+  - `400` / `403` / `404` / `409` / `500` / `502` / `503` → array of `ApiErrorResponse`; the `statusCode` values specific to this endpoint are in [Form query error codes](#form-query-error-codes).
+- **Notes:** `[AllowAnonymous]`. Several statements may run in one script, each saved as soon as it runs; at most one may return rows (`400` `502` otherwise, after the script ran). Writes are allowed, from a public form too: the Data Store service's statement policy and the workspace's database grants are the only limits. A statement the Data Store service refuses (policy, syntax, its own timeout) answers `400` `502` with that service's message. Which Data Stores a query may touch is fixed when the template is saved: they are resolved again on every run in the template's workspace (and for the template's owner on a personal workspace), so a store deleted or re-created since the save answers `400` `502` naming the store until the designer re-saves the query.
 
 ---
 
@@ -864,6 +887,7 @@ The following endpoints are `[AllowAnonymous]` (no JWT required). They form the 
 - `POST api/FormProcess/{formTemplateId}/{flowInstanceId}/upload` (`Upload`).
 - `GET api/FormProcess/download` (`Download`).
 - `POST api/Form/dataStore/{dataStoreId}/rows/filter` and `POST|PUT|DELETE api/Form/dataStore/{dataStoreId}/rows` (all four `FormDataStore` endpoints).
+- `POST api/Form/dataStore/query/{queryId}` (`RunQuery`) — run a query saved with the template; parameter values only, never SQL.
 - Every `api/form/signing/public/*` endpoint (`FormSigningPublicController`, ten in all) — the envelope calls authenticate by the `x-signing-token` access token the create returns; the template-document download needs none.
 
 All other endpoints in this domain require a Bearer JWT.
@@ -921,10 +945,77 @@ Inherits `OwnershipAuditDto` (audit fields below).
 | `Status` | `FormStatus` (enum) | required, default `DRAFT (0)` | publication status |
 | `State` | `boolean` | required | enabled/disabled state |
 | `Assignees` | array of `FormAssigneeDto` | optional | assignees/approvers |
+| `Queries` | array of `FormDataStoreQueryDto` | optional, default `[]` | the Data Store queries the designer saved with the template, run through `POST api/Form/dataStore/query/{queryId}`. The payload is whole: an omitted or `null` array stores no queries. |
 | `Data` | `object` | optional | FE-defined layout/config (stored as JSON) |
 | `CustomUrl` | `CustomUrlDto` | optional, default `null` | custom/shared URL config |
 | `WorkspaceName` | `string` | optional | owning workspace name |
 | *(+ `OwnershipAuditDto` fields)* | | | see below |
+
+### `FormDataStoreQueryDto` (a Data Store query saved with the template)
+
+The stored shape is the wire shape. Written as the process designer's Query Store editor writes a statement: the SQL carries `<%N%>` tags where a Data Store or a column is referenced, and `Variable` says what each tag stands for; the server swaps the tags for the real storage names on every run, so the payload never carries a physical table or column name.
+
+| wire field | type | req/opt | description |
+|---|---|---|---|
+| `Id` | `string (uuid)` | required | generated by the client **once** and kept stable across saves — it is the id the runtime calls, and the event configuration inside `Data` names it. Unique within the template. |
+| `Name` | `string` | required | display name, 1–128 characters, unique within the template regardless of case |
+| `Value` | `string` | required on save | the SQL script with its `<%N%>` tags; one or more statements separated by `;`. Omitted from `GET api/FormTemplate/{workspaceId}/{id}`. |
+| `Variable` | array of `ParameterVariableDto` | required when the text carries tags | one binding per tag. Omitted from `GET api/FormTemplate/{workspaceId}/{id}`. Stored as sent. Every entry is checked for its shape (a known kind, the ids it must carry); only the bindings whose tag occurs in `Value` are resolved against the Data Stores, at save and at run, as the Query Store action resolves them. |
+| `Parameters` | array of `string` | optional, default `[]` | the names the statement uses as `@name` and the only names the runtime accepts. `[A-Za-z_][A-Za-z0-9_]*`, at most 64 characters, with or without one leading `@`, stored and sent to the Data Store service as written, which reads the `@` off as it does for the Query Store action's parameter names. A name declared twice in the same spelling is refused at save; two spellings of one name (`x` beside `@x` or `X`) are refused by the Data Store service when the query runs, as for the action. |
+| `TimeoutSeconds` | `number` | optional | `1..600` (the deployment's maximum). Omitted means the deployment's default (60) at run time. |
+
+`ParameterVariableDto` (a binding; the wire names are camelCase by attribute):
+
+| wire field | type | req/opt | description |
+|---|---|---|---|
+| `id` | `number` | required | the `N` of the `<%N%>` tag; unique within the query |
+| `type` | `string` | required | `dataStoreTable` or `dataStoreColumn`. A binding without `type` is a process-variable binding and is refused: a form has no process variables. |
+| `dataStoreId` | `string (uuid)` | required | the Data Store; must exist in the template's workspace (and belong to the template's owner on a personal workspace) |
+| `columnId` | `string (uuid)` | required for `dataStoreColumn` | the column, by its id in the Data Store's schema |
+
+```json
+{
+  "Id": "9b7e4a10-0000-4000-8000-000000000001",
+  "Name": "Open tickets of the customer",
+  "Value": "SELECT <%2%>, <%3%> FROM <%1%> WHERE <%4%> = @customerId AND <%5%> = 0",
+  "Variable": [
+    { "id": 1, "type": "dataStoreTable",  "dataStoreId": "2c0e…" },
+    { "id": 2, "type": "dataStoreColumn", "dataStoreId": "2c0e…", "columnId": "a1f3…" },
+    { "id": 3, "type": "dataStoreColumn", "dataStoreId": "2c0e…", "columnId": "b2e4…" },
+    { "id": 4, "type": "dataStoreColumn", "dataStoreId": "2c0e…", "columnId": "c3d5…" },
+    { "id": 5, "type": "dataStoreColumn", "dataStoreId": "2c0e…", "columnId": "d4c6…" }
+  ],
+  "Parameters": [ "customerId" ],
+  "TimeoutSeconds": 60
+}
+```
+
+A save checks every query and reports every problem, as `400` items of `statusCode` `502` whose `target` reads `queries[i] '<name>': <problem>`: a missing or duplicated id or name, an empty text, a tag with no binding or bound twice, a binding of the wrong kind or without its ids, a Data Store not available in the template's workspace or a column not in it, Data Stores on different databases, an invalid or duplicated parameter name, a timeout out of range. The statement itself is **not** checked at save — the Data Store service judges it when the query runs — so test a saved query through the run endpoint before publishing the form.
+
+### `FormDataStoreQueryRunRequestDto` (request — run a saved query)
+
+| wire field | type | req/opt | description |
+|---|---|---|---|
+| `Parameters` | `object` (map: `string` → value) | optional | values for the parameters the query declares, keyed by the names exactly as the template declares them (the same strings `GET api/FormTemplate/{workspaceId}/{id}` returns in `queries[].parameters`). A declared parameter left out binds `NULL`; a name the query does not declare, in any other spelling included, is refused with `400` `502`. A JSON string, number, boolean or `null` binds as that value; a JSON object or array binds as its JSON text. An empty string is a value, not `NULL` — write `NULLIF(@name, '')` in the query for a blank field. |
+
+```json
+{ "Parameters": { "customerId": "ACME", "since": "2026-01-01T00:00:00Z" } }
+```
+
+### Form query error codes
+
+`ApiErrorResponse` items of `POST api/Form/dataStore/query/{queryId}`, by `statusCode`; the `target` is `query` unless stated. The full condition table is in the Web-Api [forms technical reference](../../BE/Web-Api/.features/forms/data-store-forms.md#65-the-error-contract).
+
+| HTTP | `statusCode` | `value` |
+|---|---|---|
+| `404` | `1004` `ENTITY_NOT_FOUND` | *Query not found for this form template.* — `queryId` is not a query of this template |
+| `400` | `502` `INVALID_REQUEST` | one of: the query can no longer be resolved (a Data Store or column deleted or re-created since the save, a store on another database; stores named by display name only); *Parameter 'x' is not declared for this query.*; *Parameter 'x' is supplied more than once.*; *Expected maximum one table but received N tables!* (the script has already run and its writes are kept); the Data Store service refused the statement (its own message); *The query did not finish within N seconds.* |
+| `409` | `1006` `DUPLICATE_ENTRY` | *The query violates a unique key constraint.* |
+| `503` | `100` `DEFAULT_ERROR` | the Data Store service is unavailable (`target` `data_store` when it is unreachable) |
+| `502` / `500` | `100` `DEFAULT_ERROR` | *The query could not be executed.* |
+| `400` | `1013` `FEATURE_DISABLED` | `DataStore` or `Forms` is off; `target` names the flag |
+
+The admission refusals (`400` `1005` for a missing `formTemplateId`, `400` `502` / `403` `501` for a template not found, disabled, private for this caller, or an instance not of this template) are the row endpoints'.
 
 ### `BasicFormTemplateDto` (response — lightweight template)
 

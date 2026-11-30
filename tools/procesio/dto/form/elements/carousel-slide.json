@@ -1,0 +1,63 @@
+{
+ "id": "825204be-a121-5634-95a0-8ca2b19cf2d5",
+ "category": "structure",
+ "type": "carousel-slide",
+ "configs": [
+  {
+   "id": "718739ef-469d-5ff3-b49d-b8d76361a5a1",
+   "key": "visible",
+   "label": "Visible",
+   "category": "content",
+   "subCategory": "general",
+   "type": "toggle",
+   "value": true,
+   "exposed": true
+  },
+  {
+   "id": "129419e8-7e79-5718-b2ed-433c11d78596",
+   "key": "name",
+   "label": "Name",
+   "placeholder": "Element name",
+   "category": "content",
+   "subCategory": "general",
+   "type": "copyable-input",
+   "value": "Slide",
+   "hasTopDivider": true,
+   "exposed": true,
+   "events": [
+    "EMIT_ELEMENTS_UPDATE"
+   ]
+  },
+  {
+   "id": "a1a079c8-291e-5da7-92a6-6e0048129e08",
+   "key": "id",
+   "label": "ID",
+   "placeholder": "Add ID here",
+   "category": "content",
+   "subCategory": "general",
+   "type": "copyable-input",
+   "value": "slide",
+   "exposed": true
+  },
+  {
+   "id": "3e47fa4e-6b09-5677-aa6f-f7c3c07947e7",
+   "key": "style",
+   "label": "Style",
+   "category": "styling",
+   "subCategory": "general",
+   "type": "hidden",
+   "value": []
+  },
+  {
+   "id": "e810d900-ccf5-543a-afc2-195c55ad1d5c",
+   "key": "class",
+   "label": "CSS Classes",
+   "category": "styling",
+   "subCategory": "general",
+   "type": "hidden",
+   "value": []
+  }
+ ],
+ "parentId": null,
+ "section": "body"
+}

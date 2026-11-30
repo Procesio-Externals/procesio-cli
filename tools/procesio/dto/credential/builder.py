@@ -104,6 +104,13 @@ def build(config: dict, ctx: dict) -> dict:
         "description": config.get("description", ""),
         "properties": props,
     }
+    # `label` (Web-Api v3.3): the server trims it and stores an empty or absent one as null,
+    # so a desired-state PUT without it would take the credential out of a labelled
+    # connector's dropdown. An edit that does not name it sends the current one back.
+    if "label" in config:
+        dto["label"] = config["label"]
+    elif "current_label" in ctx:
+        dto["label"] = ctx["current_label"]
     return dto
 
 
@@ -160,6 +167,10 @@ def _validate(client, dto, ctx):
 
 
 def _edit(client, resource_id, config, ctx):
+    if "label" not in config:
+        # keep the label the credential has: only that field of the read is used
+        live = client.get(f"/api/Credentials/{resource_id}")
+        ctx = {**ctx, "current_label": (live or {}).get("label") if isinstance(live, dict) else None}
     dto = build({**config, "id": resource_id}, ctx)
     client.put("/api/Credentials", dto)
     return client.get(f"/api/Credentials/{resource_id}")
