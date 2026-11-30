@@ -16,7 +16,7 @@ This page carries the rule and a pointer. The reasoning, the measurement and
 the worked example stay in the note it points at, one copy, so a correction
 lands in exactly one place and this page follows on the next build.
 
-**164 rules across 12 notes.**
+**168 rules across 12 notes.**
 
 ## The API, and what its answers actually mean
 
@@ -58,6 +58,7 @@ Source: [`PROCESIO-API-NOTES.md`](PROCESIO-API-NOTES.md)
 - [An imported process carrying a Data Store mapper CANNOT RUN](PROCESIO-API-NOTES.md#an-imported-process-carrying-a-data-store-mapper-cannot-run)
 - [Live-confirmed on a clock build (2026-09-01) - six facts a store-binding card meets](PROCESIO-API-NOTES.md#live-confirmed-on-a-clock-build-2026-09-01---six-facts-a-store-binding-card-meets)
 - [Node action injection RAW-INSERTS the value - never inject free-form text](PROCESIO-API-NOTES.md#node-action-injection-raw-inserts-the-value---never-inject-free-form-text)
+- [Call API - absolute URLs, response outputs, LinkedIn recipe](PROCESIO-API-NOTES.md#call-api---absolute-urls-response-outputs-linkedin-recipe)
 - [Forms: form-create takes an AUTHORING CONFIG, never a stored DTO](PROCESIO-API-NOTES.md#forms-form-create-takes-an-authoring-config-never-a-stored-dto)
 - [DataStore (/api/DataStore) - new module (2026-08)](PROCESIO-API-NOTES.md#datastore-apidatastore---new-module-2026-08)
 - [Schema mutation after creation - add a column with PUT, NEVER via the backing model](PROCESIO-API-NOTES.md#schema-mutation-after-creation---add-a-column-with-put-never-via-the-backing-model)
@@ -162,6 +163,9 @@ Source: [`PROCESIO-API-NOTES.md`](PROCESIO-API-NOTES.md)
 
 Source: [`PROCESIO-INSTANCE-HISTORY-NOTES.md`](PROCESIO-INSTANCE-HISTORY-NOTES.md)
 
+- [/instances alone misses finished runs: list-instances reads live first, then history, and merges them](PROCESIO-INSTANCE-HISTORY-NOTES.md#instances-alone-misses-finished-runs-list-instances-reads-live-first-then-history-and-merges-them)
+- [History buckets are calendar periods, and the two tiers write time differently](PROCESIO-INSTANCE-HISTORY-NOTES.md#history-buckets-are-calendar-periods-and-the-two-tiers-write-time-differently)
+- [Process-named fields on a run (isValid, description) are not the process's](PROCESIO-INSTANCE-HISTORY-NOTES.md#process-named-fields-on-a-run-isvalid-description-are-not-the-processs)
 - [Traps (each cost a real diagnosis)](PROCESIO-INSTANCE-HISTORY-NOTES.md#traps-each-cost-a-real-diagnosis)
 - [Reading history from INSIDE a flow - binding matters](PROCESIO-INSTANCE-HISTORY-NOTES.md#reading-history-from-inside-a-flow---binding-matters)
 - [Get Recent Instances at RUNTIME - measured, and it corrects the action doc](PROCESIO-INSTANCE-HISTORY-NOTES.md#get-recent-instances-at-runtime---measured-and-it-corrects-the-action-doc)
@@ -250,6 +254,7 @@ one of them adds it here on the next build; read them directly meanwhile.
 
 - [`DTO-SUBTOOLS-NOTE.md`](DTO-SUBTOOLS-NOTE.md)
 - [`PHASE4-E2E-NOTES.md`](PHASE4-E2E-NOTES.md)
+- [`PROCESIO-AAT-NOTES.md`](PROCESIO-AAT-NOTES.md)
 - [`PROCESIO-AI-EXTRACTION-NOTES.md`](PROCESIO-AI-EXTRACTION-NOTES.md)
 - [`PROCESIO-AUTH-NOTES.md`](PROCESIO-AUTH-NOTES.md)
 - [`PROCESIO-CONNECTORS-NOTES.md`](PROCESIO-CONNECTORS-NOTES.md)

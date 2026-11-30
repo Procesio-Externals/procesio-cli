@@ -25,13 +25,18 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
 - **When**: before the first change in a workspace you did not build.
 - **Pitfalls**:
   - "No caller" does not mean dead: a webhook or a schedule may call it.
+  - A folder of export bundles often holds the same process twice; the census keeps one copy per id
+    and lists the rest under `duplicate_ids`, or every total and caller sum is inflated.
   - A digest can hide what the raw form has. Two conditioned events on one trigger looked like a double
     run until the raw form showed their conditions exclude each other.
   - A finding goes stale. One said nothing wrote a date, and a later dump of the process did write it.
   - Findings about a schema apply to the database you read, which may not be the workspace's (O2).
 - **Evidence**: measured on one audit (91 processes, 9 forms, 51 tables): 146 of 176 SQL nodes pasted
-  values into the text, and 0 error ports across 22 Call API, 30 SFTP and 111 SQL nodes. The `audit`
-  action cannot produce these counts yet: see [todo/procesio-audit-census.md](../../../todo/procesio-audit-census.md).
+  values into the text, and 0 error ports across 22 Call API, 30 SFTP and 111 SQL nodes. These counts
+  come from `procesio workspace-dump --out <dir>` (every process, form and schedule target as raw JSON)
+  and then the `procesio` agent's `audit --dump <dir>`: error ports per node family counted from the
+  ports, inline SQL, disabled nodes, Decisionals without a Default, duplicate titles, calls nothing
+  resolves and processes nothing calls, each checkable against the raw files.
 
 ### O2. Confirm which database a process really touches
 - **Problem**: a local read profile and the workspace's credential can point at different databases
@@ -60,15 +65,19 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
   with all buttons locked, because only the terminal status read the stored copy.
 
 ### O4. Sync or async: choose on what must happen next
-- **Problem**: async returns control at once but leaves later events in the chain racing its outputs.
-  Sync is ordered but locks the form.
-- **Mechanics**: if a later event in the same chain needs the outputs, run sync. If the user should keep
-  working, run async and have the runtime follow the run.
+- **Problem**: the choice looks like "ordered but locked" against "free but racing". On today's runtime it
+  is neither (measured 2026-11-30, form-runtime 1.34).
+- **Mechanics**: an async `RUN_PROCESS` launches without waiting, but the rest of its chain still waits for
+  the result, sees its outputs, and the form stays locked meanwhile; a hidden poll button cannot run during
+  it. So async does not keep the visitor working. To let the visitor go on, end the chain at the launch
+  point (put nothing after it) and have a different trigger read the result, knowing that trigger may run
+  before the result lands.
 - **When**: every `RUN_PROCESS`.
-- **Pitfalls**: our notes disagree on what an async run does to the rest of its chain. Until the probe in
-  [todo/procesio-async-chain-probe.md](../../../todo/procesio-async-chain-probe.md) settles it, never let
-  a later event depend on an async output. Whether a hidden poll can run during an async run also stays open.
-- **Evidence**: measured cost of sync (~33 s locked); the races themselves were read from definitions.
+- **Pitfalls**: a handler in another trigger's chain is not ordered after the run and can still read too
+  early. A run that ends at status 40 (`Throw`) gives the form nothing back either way.
+- **Evidence**: the probe in [todo/done/procesio-async-chain-probe.md](../../../todo/done/procesio-async-chain-probe.md)
+  (twice: MAP and script at ~6.6 s after a 6 s async run, a second button disabled at 1.5 s); measured
+  cost of sync (~33 s locked).
 
 ---
 
@@ -187,8 +196,10 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
 - **Mechanics**: list the callers first and back up the flow. For a large change, create side-by-side `(v2)`
   processes, point a form copy at them, and cut over by re-pointing events. Rollback is re-pointing back.
 - **When**: every edit to a process more than one form or schedule calls.
-- **Pitfalls**: no action lists a process's callers yet; `form-digest --out` does it offline
-  ([todo/procesio-audit-census.md](../../../todo/procesio-audit-census.md)).
+- **Pitfalls**: list the callers with `procesio process-callers --id <process>`. It gives the forms
+  (element, trigger, sync), the Call / Trigger Subprocess actions, other places that mention the id,
+  the schedules that target it and its own webhooks. It cannot see outside API callers or a form's
+  global JavaScript.
 - **Evidence**: measured. Two fixes made for a copy reached the live form because the process was shared.
   Four v2 processes were created with nothing existing changed; that cutover has not happened.
 
@@ -203,5 +214,6 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
 - **Problem**: rebuilding a process from an inline config brings pasted values back.
 - **Mechanics**: after every create or edit from a config: `sql-parameterize --all`, read `isValid`, run
   `flow-lint`, then run with an apostrophe in a value. Finish with `sql-scan`.
-- **Pitfalls**: `verify` and `audit` do not check this today.
+- **Pitfalls**: `audit` reports every inline SQL node (`inline-sql`, the `sql-scan` detection) and
+  `audit --dump` counts them over a workspace; `verify` does not gate on it.
 - **Evidence**: measured on new processes: lint clean, and an injection string was stored as data.

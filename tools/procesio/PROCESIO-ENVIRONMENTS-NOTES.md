@@ -72,23 +72,34 @@ removed. Names are matched case-insensitively.
 A form's "Switch to code" CSS and JavaScript (`Data.code`) is AES-encrypted with a key
 the installation's web app holds. The platform team confirmed it is one key per
 INSTALLATION: the same on every workspace of it, not guaranteed to match on another. So
-the tool stores it per environment, `form-code-key@<environment>`, and resolves it from
-the call's environment like everything else here (`form_code_keys.py`):
+the tool resolves it from the call's environment like everything else here
+(`form_code_keys.py`).
 
-- `form-code-key@<env>` when stored;
-- else, for the DEFAULT environment only, the bare legacy `form-code-key` (the same
-  backward-compatible rule as an unbound credential);
-- else an error naming the secret to store. Never another environment's key: a blob
+The key is public, not a credential. The web app does the AES step in the browser, so the
+value is a string literal in the JavaScript it serves before sign-in (`app.<hash>.js`, the
+string passed to CryptoJS `encrypt` next to `PASSWORD_KEY`). PROCESIO's own installations
+share one value, read from the Main-PROD, Main-QA and Main-DEV web apps on 2026-11-25 and
+versioned in `form_code_keys.PUBLIC`, so nobody has to store it. Lookup, first hit wins:
+
+- `form-code-key@<env>` when stored, an explicit override;
+- for the DEFAULT environment only, the bare legacy `form-code-key`. It stays ahead of the
+  published value because the web platform hands an on-premise installation's key this way
+  (below);
+- the installation's published value: `PUBLIC` for Main-*, or a `form_code_key` field on a
+  client installation's entry in `environments.json`;
+- else an error saying where to read the value. Never another environment's key: a blob
   encrypted with the wrong installation's key is one its renderer cannot open, and the
   form goes blank.
 
 ```
-python scripts/set-credential.py procesio form-code-key@Main-QA
+python scripts/set-credential.py procesio form-code-key@Acme-PROD
 ```
 
 In a turn of the platform's assistant nobody can store a credential. There the key comes
 from the deployment, as the bare `form-code-key`: see "A secret that belongs to the
-installation" in `webplatform/aat_mcp/AAT-MCP-NOTES.md`.
+installation" in `webplatform/aat_mcp/AAT-MCP-NOTES.md`. A deployment on PROCESIO's own
+installations can leave it unset now; an on-premise one sets it to that installation's
+value.
 
 ## Tests / isolation
 

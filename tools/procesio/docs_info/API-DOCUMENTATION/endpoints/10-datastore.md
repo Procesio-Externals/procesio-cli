@@ -166,6 +166,8 @@ Controller route: `[Route("api/DataStore")]`. Controller-level permission entity
 
 > **Row model (read this first).** Every row is a JSON object (dictionary). Keys are **column display names**, not internal aliases — the Web-Api layer maps display names to aliases before calling the Data Store service. Values are arbitrary JSON (`object` / nullable). Primary-key columns identify rows for update/delete.
 
+> **Designer-authored SQL from a form.** Besides these row operations, a form can run a query its designer saved with the form template — joins and several statements included — through `POST api/Form/dataStore/query/{queryId}`; it answers the same `DataStoreViewerResponseDto`. See [07 → FormDataStoreController (saved queries)](07-forms.md#formdatastorecontroller-saved-queries--apiformdatastorequeryqueryid). No signed-in Data Store endpoint takes SQL.
+
 ---
 
 #### `POST api/DataStore/{dataStoreId}/rows/filter`

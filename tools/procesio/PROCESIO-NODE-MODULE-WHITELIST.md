@@ -23,6 +23,19 @@ Builtins are almost all blocked. Two are present:
 |---|---|---|---|---|---|---|---|---|
 | Available | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
 
+> **NETWORK GONE (measured on prod 2026-11-22).** `require('https')` still resolves, but the
+> Node engine has no DNS: `https.request` to three hosts (the client's Redmine, `api.github.com`,
+> `www.google.com`) all failed with `getaddrinfo EAI_AGAIN` within milliseconds. The Python V2
+> engine refuses the socket module outright (`ImportError: import of 'socket' is not allowed in this
+> sandbox`). So **no scripting step can reach the network**; every outbound call goes through
+> `Call API`. A per-request secret (one person's API key) travels in a `Call API` request header
+> bound to a variable (`Request Parameters` -> `headers[].value: "<%N%>"`), on a credential with no
+> authentication that carries only the base URL. Probe set recorded here so the result is not
+> over-read: one GET per host, from a Node action and from a Python V2 action, no proxy settings.
+> The cause, in node-engine's source: v1.11.0's Landlock policy blocks `/etc/resolv.conf`.
+> node-engine v1.12.0-rc.1 (PRC-6084, a pre-release on 2026-11-30) lets it through; when a stable
+> v1.12 reaches prod, re-run the probe before relying on either rule.
+
 `process` is also restricted - reading `process.version` throws
 `Cannot read properties of null (reading 'version')`. **Rule: assume a Node action has the
 JS language plus `crypto` and `https`, and nothing else until probed.** No filesystem, no
@@ -126,3 +139,22 @@ columns.
   a Node action, so password hashing in a form-facing process fits well inside a normal run.
 - Compare secrets in constant time on the hex strings (XOR over every character) when you cannot get two
   Buffers of equal length into `timingSafeEqual`.
+
+## How much data a Node step takes (measured 2026-11-22)
+
+A Node step ran with a 3,000,000-character string injected into its code, and a process run whose
+payload was 5.9 MB was accepted and finished. Python V2, by contrast, refuses a request over 64 KB
+(code and data together; see PROCESIO-API-NOTES). Work that needs a large input at once (comparing
+every record with every other, scoring a query over a whole index) belongs in a Node step.
+
+**Rows of a Query Store keep a store column's spelling when they reach a Node step.** An alias that
+equals a column name ignoring case (`id` for a column `Id`, `subject` for `Subject`) comes back
+spelled as the column; an alias that matches no column comes back as written. Read such rows through
+a lower-case key map (`Object.keys(r).forEach(k => o[k.toLowerCase()] = r[k])`) instead of `r.id`.
+
+**A variable is pasted into the code, so arbitrary text cannot travel in one.** A string- or
+json-typed variable holding plain text (Markdown with backticks and quotes) makes the step fail with
+"Invalid or unexpected token". Bind the text as a Query Store parameter (`SELECT @text AS t`) and give
+the Node step the result rows: rows arrive JSON-escaped. Related: Call API returns a text response
+(e.g. a Markdown download) in Response Body; Response File is filled only for binary content.
+

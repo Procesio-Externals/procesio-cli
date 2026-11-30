@@ -180,6 +180,10 @@ type needs no tool change. The list, for reference (it moves; read it live befor
   Outlook Calendar, Outlook Contacts, Outlook Mail, People, Sharepoint, YouTube Analytics, YouTube
   Data, YouTube Reporting.
 
+**Creating one over the API fails** (measured 2026-11-22 on "OAuth2 (REST API) / Google Drive"):
+POST /api/Credentials answers HTTP 400 for the predefined OAuth2 templates, so the credential's
+owner creates it in the PROCESIO UI and signs in with the provider there.
+
 An OAuth2 credential saved over the API is not usable until it is authorized: the provider's
 consent runs in a signed-in browser (previous section), which the tool cannot do for you.
 

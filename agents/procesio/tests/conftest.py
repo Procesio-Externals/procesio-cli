@@ -35,7 +35,7 @@ class FakeInvoke:
         self._map[action] = value
         return self
 
-    def __call__(self, tool: str, action: str, *args):
+    def __call__(self, tool: str, action: str, *args, **kwargs):
         self.calls.append((tool, action, list(args)))
         v = self._map.get(action, {})
         if isinstance(v, Exception):

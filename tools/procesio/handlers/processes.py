@@ -5,7 +5,8 @@ Paths are the exact Web-API v1.19 routes (tag ProcessTemplate/ProcessInstance):
   get       GET    /api/Projects/{id}
   payload   GET    /api/Projects/{id}/payload
   run       POST   /api/Projects/{id}/run
-  instances GET    /api/Projects/{id}/instances
+  instances GET    /api/Projects/{id}/instances   (live runs)
+  history   GET    /api/Projects/{id}/history     (finished runs, by time window)
   status    GET    /api/Projects/instances/{id}/status
   output    GET    /api/Projects/instances/{id}/output
   stop      POST   /api/Projects/instances/{id}/stop
@@ -13,6 +14,7 @@ Paths are the exact Web-API v1.19 routes (tag ProcessTemplate/ProcessInstance):
 from __future__ import annotations
 
 import argparse
+import re
 
 from tools._lib.io import log
 from tools.procesio import reliability
@@ -95,10 +97,34 @@ def _run_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--connection-id", dest="connection_id",
                    help="connectionid value (default null)")
     p.add_argument("--synchronous", action="store_true",
-                   help="wait for completion (runSynchronous=true)")
+                   help="wait for the run to end and return its status and output variables "
+                        "(runSynchronous=true). Without it the call only STARTS the run and "
+                        "returns its instanceId")
     p.add_argument("--timeout", type=int, help="secondsTimeOut for synchronous runs")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
                    help="show the request that WOULD be sent; do not run")
+
+
+def _run_next_hint(process_id: str, result, synchronous: bool) -> "str | None":
+    """The step after run-process, whenever its answer is not yet the run's outcome.
+
+    An asynchronous run answers `{instanceId}` and nothing else, which reads as "done, no
+    output" to a caller who did not know the call only started the run. A synchronous run
+    whose wait ran out answers a non-terminal status. Both need the same next step.
+    """
+    res = result if isinstance(result, dict) else {}
+    iid = res.get("instanceId") or res.get("instanceID") or res.get("id") or "<instanceId>"
+    poll = f"get-instance-status --id {iid} --flow-template-id {process_id}"
+    if not synchronous:
+        return ("The run was started, not finished: this answer carries only its instance id. "
+                f"Read the outcome with {poll} until status is 50 (finished), 40 (finished "
+                "with errors) or 6 (stopped), or run with --synchronous --timeout <seconds> to "
+                "wait and get the output variables in one call.")
+    status = res.get("status")
+    if status is not None and status not in _TERMINAL_STATUSES:
+        return (f"The wait ended before the run did (status {status}). Read the outcome "
+                f"later with {poll}.")
+    return None
 
 
 def run_process(client, args) -> dict:
@@ -119,8 +145,14 @@ def run_process(client, args) -> dict:
     read_timeout = reliability.READ_TIMEOUT
     if args.synchronous:
         read_timeout = (args.timeout + 30) if args.timeout else None
-    return {"result": client.post(f"/api/Projects/{args.id}/run", body, query,
-                                  deadline=None, read_timeout=read_timeout)}
+    result = client.post(f"/api/Projects/{args.id}/run", body, query,
+                         deadline=None, read_timeout=read_timeout)
+    out = {"result": result}
+    # `next` sits BESIDE `result`, never in it: callers read result.instanceId as is.
+    hint = _run_next_hint(args.id, result, args.synchronous)
+    if hint:
+        out["next"] = hint
+    return out
 
 
 # -- run with FILE inputs ---------------------------------------------------
@@ -272,18 +304,349 @@ def run_process_with_files(client, args) -> dict:
 
 
 # -- instances --------------------------------------------------------------
+#
+# A process's runs live in two tiers, and a run moves from the first to the second on
+# its own, within minutes of finishing:
+#
+#   live     GET /api/Projects/{id}/instances   runs still in the runtime store. No date
+#                                               filter; `filterStatus` filters server-side.
+#   history  GET /api/Projects/{id}/history     finished runs, inside one time window
+#                                               (`filter`, a ProcessTimeSpanFilterType
+#                                               calendar bucket). No status filter.
+#
+# Reading only `/instances` answers `totalItemCount: 0` for a process that ran many times,
+# and the reader concludes it never ran. So list-instances reads BOTH tiers by default and
+# merges them newest first; --live-only keeps the single-tier read.
+#
+# Order matters: the live tier is read FIRST. A move writes the history row before it
+# deletes the live one, so a run that moves while this reads is seen twice (and merged
+# into one row), never zero times. Reading history first could miss it.
+# See PROCESIO-INSTANCE-HISTORY-NOTES.md.
+
+_HISTORY_WINDOWS = {
+    "last-hour": 1, "last-24-hours": 2, "last-3-days": 3, "last-7-days": 4,
+    "last-30-days": 5, "this-month": 6, "this-quarter": 7, "this-year": 8,
+    "last-month": 9, "last-quarter": 10, "last-3-months": 11, "last-6-months": 12,
+    "last-year": 13,
+}
+_HISTORY_WINDOW_BY_NUMBER = {v: k for k, v in _HISTORY_WINDOWS.items()}
+_CERTAIN_MONTH = 14
+# `auto` reads this calendar year, then the previous one. The two buckets are disjoint and
+# ordered (every row of the first is newer than every row of the second), so reading them
+# in turn yields one list, newest first, reaching 12 to 24 months back. Not the endpoint's
+# own default `last-30-days` (it misses anything older), and not `last-3-months` /
+# `last-6-months`: measured, they leave out the CURRENT month and answer zero for a run
+# made yesterday.
+_AUTO_WINDOWS = ("this-year", "last-year")
+_INSTANCE_PAGE_SIZE = 10
+_MAX_TIER_PAGES = 50          # a deep --page costs one call per page per tier; cap it
+_STATUS_SCAN_PAGE_SIZE = 100  # history has no status filter: scan it in larger pages
+
+_FLOW_STATUS_NAMES = {
+    "status_none": 1, "inactive": 5, "status_stop_by_user": 6, "status_initializing": 15,
+    "status_dispatched_actions": 20, "status_running": 30, "status_running_with_errors": 40,
+    "break_point": 45, "status_finish": 50, "status_temporary_waiting": 60,
+    **{label: code for code, label in _STATUS_LABELS.items()},
+    "stopped": 6,
+}
+
+# Fields a run (an instance, or a row of a run list) carries under the PROCESS's names but
+# the platform does not fill for a run: `isValid` reads false and `description` null even
+# on a process that validates and is documented (measured 2026-11). Left in, they read as
+# facts about the process. Each is dropped only while it holds that unfilled value, so a
+# platform release that starts filling one shows it again.
+_UNFILLED_RUN_FIELDS = {
+    "isValid": ((False, None),
+                "not the process's validity: the platform does not fill it on a run (it reads "
+                "false even for a process that validates). Check the process with "
+                "process-validate, or isValid on get-process."),
+    "description": ((None, ""),
+                    "not the process's description: the platform does not copy it onto a run "
+                    "(it reads null even for a documented process). Read it with get-process "
+                    "or process-docs."),
+}
+
+
+def _drop_unfilled(row, omitted: dict, prefix: str) -> None:
+    """Remove the unfilled process-named fields from one run object, noting each in `omitted`."""
+    if not isinstance(row, dict):
+        return
+    for key, (unfilled, why) in _UNFILLED_RUN_FIELDS.items():
+        if key in row and row[key] in unfilled:
+            del row[key]
+            omitted[f"{prefix}{key}"] = why
+
+
+def _parse_statuses(raw) -> "list[int] | None":
+    """`--status` -> FlowStatus numbers. Accepts numbers, FlowStatus names and the labels
+    run-process-with-file prints, comma-separated for several."""
+    if raw is None or not str(raw).strip():
+        return None
+    out: "list[int]" = []
+    for part in str(raw).split(","):
+        token = part.strip()
+        if not token:
+            continue
+        if token.isdigit():
+            out.append(int(token))
+            continue
+        code = _FLOW_STATUS_NAMES.get(token.lower().replace("-", "_").replace(" ", "_"))
+        if code is None:
+            raise UsageError(
+                f"--status: unknown status {token!r}. Use a FlowStatus number or name: 50 "
+                "finished, 40 finished with errors, 6 stopped, 30 running, 1 starting")
+        out.append(code)
+    return out or None
+
+
+def _history_windows(args) -> "list[dict]":
+    """The history buckets to read, in order, each as {window, filter, query}."""
+    month = getattr(args, "history_month", None)
+    window = getattr(args, "history_window", None)
+    if month:
+        if window:
+            raise UsageError("--history-month and --history-window are alternatives; give one")
+        m = re.fullmatch(r"(\d{4})-(\d{2})", month.strip())
+        if not m or not 1 <= int(m.group(2)) <= 12:
+            raise UsageError(f"--history-month expects YYYY-MM, got {month!r}")
+        return [{"window": f"month {m.group(1)}-{m.group(2)}", "filter": _CERTAIN_MONTH,
+                 "query": {"filter": _CERTAIN_MONTH,
+                           "monthFilter": f"{m.group(1)}-{m.group(2)}-01T00:00:00Z"}}]
+    raw = (window or "auto").strip().lower().replace("_", "-")
+    if raw == "auto":
+        names = _AUTO_WINDOWS
+    elif raw.isdigit() and int(raw) in _HISTORY_WINDOW_BY_NUMBER:
+        names = (_HISTORY_WINDOW_BY_NUMBER[int(raw)],)
+    elif raw in _HISTORY_WINDOWS:
+        names = (raw,)
+    else:
+        raise UsageError(
+            f"--history-window: unknown window {window!r}. Use auto or one of "
+            + ", ".join(f"{n} ({c})" for n, c in _HISTORY_WINDOWS.items()))
+    return [{"window": n, "filter": _HISTORY_WINDOWS[n], "query": {"filter": _HISTORY_WINDOWS[n]}}
+            for n in names]
+
+
+def _envelope(body) -> dict:
+    """The paged list envelope {totalItemCount, pageNumber, pageItemCount, pageItems}."""
+    if isinstance(body, dict) and "pageItems" not in body and isinstance(body.get("result"), dict):
+        return body["result"]
+    return body if isinstance(body, dict) else {}
+
+
+def _read_tier(client, path: str, query: dict, need: int, size: int, keep=None) -> dict:
+    """The first `need` rows (that pass `keep`) of one paged run list, newest first.
+
+    Stops at the last page the total implies, because a page number past the end is not
+    answered with an empty page: the server serves the LAST page again.
+    """
+    rows: list = []
+    total = scanned = 0
+    page = 1
+    exhausted = False
+    while True:
+        env = _envelope(client.get(path, {**query, "pageNumber": page, "pageItemCount": size}))
+        total = int(env.get("totalItemCount") or 0)
+        items = [i for i in (env.get("pageItems") or []) if isinstance(i, dict)]
+        if page == 1 and 0 < len(items) < size and total > len(items):
+            size = len(items)   # the server capped the page size: page on with ITS size
+        scanned += len(items)
+        rows.extend(i for i in items if keep is None or keep(i))
+        exhausted = not items or page >= -(-total // size)
+        if exhausted or len(rows) >= need or page >= _MAX_TIER_PAGES:
+            break
+        page += 1
+    return {"rows": rows[:need], "matched": len(rows), "total": total, "scanned": scanned,
+            "exhausted": exhausted, "capped": not exhausted and len(rows) < need}
+
+
+_TIMESTAMP = re.compile(
+    r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$")
+
+
+def _created_key(row) -> float:
+    """Sort key: when the run started, as UTC seconds.
+
+    The tiers write the time differently: live `2026-01-02T03:04:05.1234567Z` (7-digit
+    fraction, Z), history `2026-01-02T03:04:05` (rounded to the second, no zone, also UTC).
+    Compared as text they order wrongly inside a second, and fromisoformat refuses a 7-digit
+    fraction before Python 3.11, so both are parsed here.
+    """
+    from datetime import datetime, timezone
+    for key in ("createdOn", "updatedOn"):
+        m = _TIMESTAMP.match(str(row.get(key) or "").strip())
+        if not m:
+            continue
+        y, mo, d, h, mi, s, frac, zone = m.groups()
+        secs = datetime(int(y), int(mo), int(d), int(h), int(mi), int(s),
+                        tzinfo=timezone.utc).timestamp() + (float("0." + frac) if frac else 0.0)
+        if zone and zone != "Z":
+            sign = 1 if zone[0] == "+" else -1
+            hh, mm = int(zone[1:3]), int(zone[-2:])
+            secs -= sign * (hh * 3600 + mm * 60)
+        return secs
+    return float("-inf")
+
 
 def _instances_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="process (project) id")
-    add_paging_args(p)
-    p.add_argument("--status", dest="filter_status", help="filterStatus value")
+    p.add_argument("--page", type=int, help="page number (1-based, default 1)")
+    p.add_argument("--page-size", dest="page_size", type=int,
+                   help=f"runs per page (default {_INSTANCE_PAGE_SIZE})")
+    p.add_argument("--status", dest="filter_status",
+                   help="only runs in this status: a FlowStatus number or name, comma-separated "
+                        "for several (50 finished, 40 finished with errors, 6 stopped, "
+                        "30 running). The live tier filters server-side; history rows are "
+                        "filtered here, so the history count is exact only once scanned to "
+                        "the end")
+    p.add_argument("--live-only", dest="live_only", action="store_true",
+                   help="read only the live tier (GET /instances), the single-tier read this "
+                        "action did before it merged history. Finished runs leave that tier "
+                        "within minutes, so an empty answer does NOT mean the process never ran")
+    p.add_argument("--history-window", dest="history_window",
+                   help="which finished runs to merge in: auto (default: this calendar year, "
+                        "then the previous one) or one ProcessTimeSpanFilterType bucket by name "
+                        "or number: last-hour (1), last-24-hours (2), last-3-days (3), "
+                        "last-7-days (4), last-30-days (5), this-month (6), this-quarter (7), "
+                        "this-year (8), last-month (9), last-quarter (10), last-3-months (11), "
+                        "last-6-months (12), last-year (13). Buckets are calendar periods: "
+                        "last-year is the previous calendar year, and last-3-months / "
+                        "last-6-months leave out the current month")
+    p.add_argument("--history-month", dest="history_month",
+                   help="merge in the finished runs of one calendar month instead (YYYY-MM; "
+                        "CertainMonth=14), e.g. for runs older than the previous year")
+
+
+def _list_live_only(client, args, statuses) -> dict:
+    if getattr(args, "history_window", None) or getattr(args, "history_month", None):
+        raise UsageError("--live-only reads no history: drop --history-window / --history-month")
+    q = {"pageNumber": args.page, "pageItemCount": args.page_size, "filterStatus": statuses}
+    body = client.get(f"/api/Projects/{args.id}/instances", q)
+    env = _envelope(body)
+    omitted: dict = {}
+    for row in env.get("pageItems") or []:
+        if isinstance(row, dict):
+            row["source"] = "live"
+            _drop_unfilled(row, omitted, "pageItems[].")
+    out = {"result": body}
+    if omitted:
+        out["omitted_fields"] = omitted
+    if env and not env.get("totalItemCount"):
+        out["next"] = ("Live tier only, and it is empty. Finished runs leave it within minutes: "
+                       "run list-instances without --live-only to include them.")
+    return out
 
 
 def list_instances(client, args) -> dict:
-    q = {"pageNumber": args.page, "pageItemCount": args.page_size,
-         "filterStatus": args.filter_status}
-    return {"result": client.get(f"/api/Projects/{args.id}/instances", q)}
+    """A process's runs, live and finished, newest first, one paged envelope."""
+    statuses = _parse_statuses(args.filter_status)
+    if args.live_only:
+        return _list_live_only(client, args, statuses)
+
+    windows = _history_windows(args)
+    page = 1 if args.page is None else args.page
+    size = _INSTANCE_PAGE_SIZE if args.page_size is None else args.page_size
+    if page < 1 or size < 1:
+        raise UsageError("--page and --page-size must be 1 or more")
+    if page > _MAX_TIER_PAGES:
+        raise UsageError(f"--page {page} is deeper than the {_MAX_TIER_PAGES} pages read per "
+                         "tier: raise --page-size, or narrow with --history-window / "
+                         "--history-month")
+    need = page * size          # the merged top `need` needs at most `need` rows of each tier
+    keep = (lambda row: row.get("status") in statuses) if statuses else None
+
+    # 1. live tier FIRST (see the section comment): server-side status filter, exact total.
+    live = _read_tier(client, f"/api/Projects/{args.id}/instances",
+                      {"filterStatus": statuses}, need, size)
+
+    # 2. history, bucket by bucket, newest bucket first.
+    hist_path = f"/api/Projects/{args.id}/history"
+    hist_rows: list = []
+    windows_out: list = []
+    exact = True
+    capped = live["capped"]
+    for w in windows:
+        remaining = need - len(hist_rows)
+        if remaining <= 0:
+            # Its rows are not needed, its size is (for the total): one 1-row read.
+            size_only = _read_tier(client, hist_path, w["query"], 1, 1)["total"]
+            if keep is not None and size_only:
+                size_only, exact = None, False   # matching count needs a full scan
+            windows_out.append({"window": w["window"], "filter": w["filter"],
+                                "totalItemCount": size_only, "rowsRead": 0})
+            continue
+        scan = size if keep is None else max(size, _STATUS_SCAN_PAGE_SIZE)
+        tier = _read_tier(client, hist_path, w["query"], remaining, scan, keep)
+        hist_rows.extend(tier["rows"])
+        capped = capped or tier["capped"]
+        if keep is None:
+            count = tier["total"]
+        elif tier["exhausted"]:
+            count = tier["matched"]
+        else:
+            count, exact = None, False
+        entry = {"window": w["window"], "filter": w["filter"],
+                 "totalItemCount": count, "rowsRead": len(tier["rows"])}
+        if count is None:
+            entry["matchedAtLeast"] = tier["matched"]
+        windows_out.append(entry)
+
+    # 3. merge: one row per run id, newest first; a run seen in both tiers is mid-move.
+    merged: dict = {}
+    in_both = 0
+    for row in live["rows"]:
+        merged[row.get("id") or id(row)] = {**row, "source": "live"}
+    for row in hist_rows:
+        key = row.get("id") or id(row)
+        if key in merged:
+            in_both += 1
+            merged[key] = {**row, "source": "both"}
+        else:
+            merged[key] = {**row, "source": "history"}
+    ordered = sorted(merged.values(), key=_created_key, reverse=True)
+
+    known = sum(w["totalItemCount"] if w["totalItemCount"] is not None
+                else w.get("matchedAtLeast", 0) for w in windows_out)
+    total = live["total"] + known - in_both
+    page_rows = ordered[(page - 1) * size:page * size]
+    omitted: dict = {}
+    for row in page_rows:
+        _drop_unfilled(row, omitted, "pageItems[].")
+
+    window_names = ", ".join(w["window"] for w in windows_out)
+    basis = (f"live runs ({live['total']}) + finished runs in the history window(s) read "
+             f"({window_names}: {known}) - runs found in both tiers on the pages read "
+             f"({in_both}). A run moving from live to history while this ran is listed once; "
+             "outside the pages read it can be counted in both tiers for a few minutes.")
+    if not exact:
+        basis += (" History has no status filter, so its matching runs were counted only as "
+                  "far as they were scanned: the total is a LOWER bound.")
+    result = {
+        "totalItemCount": total,
+        "pageNumber": page,
+        "pageItemCount": len(page_rows),
+        "pageItems": page_rows,
+        "pageSize": size,
+        "pageCount": -(-total // size),
+        "totalItemCountExact": exact,
+        "totalItemCountBasis": basis,
+        "sources": {"live": {"totalItemCount": live["total"], "rowsRead": len(live["rows"])},
+                    "history": {"windows": windows_out}},
+    }
+    out = {"result": result}
+    if omitted:
+        out["omitted_fields"] = omitted
+    if total == 0:
+        out["next"] = (f"No run in the live tier or in history ({window_names}). For older "
+                       "runs read one month at a time with --history-month YYYY-MM.")
+    elif not page_rows:
+        out["next"] = f"Page {page} is past the last page ({result['pageCount']})."
+    if capped:
+        out["warning"] = (f"A tier was read only to its {_MAX_TIER_PAGES}-page cap, so this "
+                          "page can be missing runs. Narrow it with --history-window / "
+                          "--history-month or a larger --page-size.")
+    return out
 
 
 def _add_flow_template_arg(p: argparse.ArgumentParser) -> None:
@@ -307,7 +670,16 @@ def get_instance_status(client, args) -> dict:
     q = {"flowTemplateId": args.flow_template_id,
          "getVariables": "true" if args.variables else None,
          "getActions": "true" if args.actions else None}
-    return {"result": client.get(f"/api/Projects/instances/{args.id}/status", q)}
+    body = client.get(f"/api/Projects/instances/{args.id}/status", q)
+    omitted: dict = {}
+    if isinstance(body, dict):
+        inst = body.get("instance") if isinstance(body.get("instance"), dict) else None
+        if inst is not None:
+            _drop_unfilled(inst, omitted, "instance.")
+    out = {"result": body}
+    if omitted:
+        out["omitted_fields"] = omitted
+    return out
 
 
 def _instance_id_args(p: argparse.ArgumentParser) -> None:
@@ -416,7 +788,9 @@ ACTIONS = {
     ),
     "run-process": ActionDef(
         func=run_process, add_args=_run_args, needs_client=True,
-        description="Run a process (POST /api/Projects/{id}/run). Supports --dry-run.",
+        description="Run a process (POST /api/Projects/{id}/run). Async by default: returns "
+                    "only an instanceId; add --synchronous to wait and get the outputs. "
+                    "Supports --dry-run.",
     ),
     "run-process-with-file": ActionDef(
         func=run_process_with_files, add_args=_run_with_files_args, needs_client=True,
@@ -425,11 +799,14 @@ ACTIONS = {
     ),
     "list-instances": ActionDef(
         func=list_instances, add_args=_instances_args, needs_client=True,
-        description="List a process's run instances (GET /api/Projects/{id}/instances).",
+        description="List a process's runs, live AND finished, newest first (GET "
+                    "/api/Projects/{id}/instances + /history, rows tagged source); "
+                    "--live-only reads live alone.",
     ),
     "get-instance-status": ActionDef(
         func=get_instance_status, add_args=_instance_status_args, needs_client=True,
-        description="Get an instance's status/variables (GET /api/Projects/instances/{id}/status).",
+        description="Get an instance's status/variables (GET /api/Projects/instances/{id}/status). "
+                    "Drops isValid/description, which the platform does not fill on a run.",
     ),
     "get-instance-output": ActionDef(
         func=get_instance_output, add_args=_instance_id_args, needs_client=True,

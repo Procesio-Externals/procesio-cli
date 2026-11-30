@@ -168,3 +168,11 @@ def test_out_writes_a_page_that_loads_the_sdk_and_logs_events(tmp_path):
 def test_the_action_is_registered():
     from tools.procesio import main
     assert "form-embed" in main.ACTIONS
+
+
+def test_the_answer_carries_the_link_to_open_on_the_environment_host():
+    client = _Client(_form())
+    client.profile = {"forms_base": "https://forms-dev.procesio.app"}
+    out = fe.form_embed(client, _args(), http_get=_http(BUNDLE_FULL))
+    assert out["links"]["link"] == "https://forms-dev.procesio.app/abc123"
+    assert out["links"]["by_id"].startswith("https://forms-dev.procesio.app/forms/F1#")

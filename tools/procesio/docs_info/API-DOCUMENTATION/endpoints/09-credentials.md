@@ -19,7 +19,7 @@ This domain covers:
 - ProcesioAdmin-only template authoring and predefined secure-data seeding (`ProcesioAdmin/CredentialsTemplateController`) — hidden from Swagger.
 - Restricted/base read variants used internally by the Designer and running process instances (`ProcessTemplateCredentialsController`, `ProcessInstanceCredentialsController`).
 
-**Routing note:** all six controllers share `[Route("api/Credentials")]`. They are separate C# classes purely to attach different `[AuthorizationEntity(...)]` values (and therefore different permission checks) to different subroutes. The `OAuthCallback` action overrides the base route with an absolute path (`/api/CredentialsAuth/...`).
+**Routing note:** all of these controllers share `[Route("api/Credentials")]`. They are separate C# classes purely to attach different `[AuthorizationEntity(...)]` values (and therefore different permission checks) to different subroutes. The `OAuthCallback` action overrides the base route with an absolute path (`/api/CredentialsAuth/...`).
 
 **Secret handling:** secret values are submitted as ordinary fields inside the `properties` array of a `CredentialsDto` (`POST`/`PUT api/Credentials`) — each property is `{ id, value }` where `value` is free-form (`object`). The server encrypts/stores them; reads of an instance return property metadata but the vault does not echo plaintext secrets back in the restricted/base read variants. OAuth2 tokens are never sent by the client: the client only forwards the `code`/`state` from the provider redirect, and the server exchanges them for tokens and persists them. Certificates/private keys are uploaded as `multipart/form-data` files.
 
@@ -83,7 +83,7 @@ Permission strings below are `Credentials:{Action}`. (The Swagger summaries say 
 - **Query params:**
   - `pageNumber` — `number`, optional — 1-based page index.
   - `pageItemCount` — `number`, optional — page size.
-  - `label` — `string`, optional — when set, only instances whose `label` equals it are returned and counted (trimmed; a blank value means no filter). ⚠ Not on prod yet: Web-Api v3.2.0 ignores this filter with no error and returns every row (measured 2026-11-04).
+  - `label` — `string`, optional — when set, only instances whose `label` equals it are returned and counted (trimmed; a blank value means no filter).
 - **Responses:**
   - `200 OK` → array of `BaseCredentialsDto` (base view of matching instances)
   - `400 Bad Request` → error payload when null.
@@ -96,7 +96,7 @@ Permission strings below are `Credentials:{Action}`. (The Swagger summaries say 
 - **Auth:** Bearer JWT — **Permission:** `Credentials:Read`
 - **SwaggerOperation Summary:** "Permission required: Credentials.Read"
 - **Path params:** `{typeId}` — `string (uuid)`, required — the credentials template id.
-- **Query params:** `label` — `string`, optional — when set, only instances whose `label` equals it are counted (trimmed; a blank value means no filter). ⚠ Not on prod yet: Web-Api v3.2.0 ignores this filter with no error and counts every row (measured 2026-11-04).
+- **Query params:** `label` — `string`, optional — when set, only instances whose `label` equals it are counted (trimmed; a blank value means no filter).
 - **Responses:**
   - `200 OK` → `number` (count)
   - `400 Bad Request` → error payload when count < 0.
@@ -125,6 +125,9 @@ Permission strings below are `Credentials:{Action}`. (The Swagger summaries say 
   - `200 OK` → `{ "id": "<uuid>" }` — `id` is the new instance's `Gid` (the server populates `Gid` during save).
   - `400 Bad Request` → composed error payload (array of credentials errors) when validation/storage fails.
 - **Notes:** Secret values are carried in `properties[].value`. The server assigns the `gid`.
+- **Validation refusals** (each is one element of the `400` array; `PUT api/Credentials` runs the same checks):
+  - A `label` longer than 50 characters after trimming → `statusCode` `131` (`CREDENTIALS_LABEL_TOO_LONG`), `target` `Label`, `value` `The credential label can have at most 50 characters.`
+  - A base URL (the `URL` property of a REST API, predefined OAuth or AI OpenAI-compatible template) that is present and is not an absolute `http` or `https` URL → `statusCode` `112` (`INCORRECT_URL_FORMAT`), `target` the label of the URL field, `value` `The base URL must be an absolute http or https URL.` A relative URL, a host without a scheme and any other scheme are refused. On the platform REST API template an empty string or `null` is accepted and means no base URL; a whitespace-only value is refused. User information in the base URL (`https://user:password@host`) is accepted, is returned in clear text by the read endpoints and is not used for authentication. Send a user name and password in the Basic authentication fields of the credential (`BE/.features/known-issues.md` §6).
 
 ---
 
@@ -136,7 +139,7 @@ Permission strings below are `Credentials:{Action}`. (The Swagger summaries say 
 - **Request body** (`application/json`): `CredentialsDto` (include `gid` of the instance to update).
 - **Responses:**
   - `200 OK` → empty body
-  - `400 Bad Request` → composed credentials error payload when update fails.
+  - `400 Bad Request` → composed credentials error payload when update fails. The validation refusals are those of `POST api/Credentials`.
 
 ---
 
@@ -253,7 +256,7 @@ Read-only access to credentials templates (the connection-type definitions) and 
 - **SwaggerOperation Summary:** "Permission required: Credentials.Read"
 - **Path params:** `{id}` — `string (uuid)`, required — credentials template id.
 - **Responses:**
-  - `200 OK` → `CredentialsTemplateDto` for normal users; `ExtendedCredentialsTemplateDto` (the template-authoring shape) for admins. Both carry the read-only `be_id` / `be_value` keys. ⚠ Not on prod yet: on Web-Api v3.2.0 only nested fields have `be_id`, and options have `name` and `value` with no `be_value` (measured 2026-11-04).
+  - `200 OK` → `CredentialsTemplateDto` for normal users; `ExtendedCredentialsTemplateDto` (the template-authoring shape) for admins. Both carry the read-only `be_id` / `be_value` keys.
 - **Notes:** The response variant depends on the caller's admin status (decided server-side); both shapes are documented in Shared DTOs.
 
 ---
@@ -337,7 +340,7 @@ A single restricted listing used by the Process Designer when the user picks a c
 - **Query params:**
   - `pageNumber` — `number`, optional — 1-based page index.
   - `pageItemCount` — `number`, optional — page size.
-  - `label` — `string`, optional — when set, only instances whose `label` equals it are returned (trimmed; a blank value means no filter). The Designer passes the connector type an action declares in its credential defaults. ⚠ Not on prod yet: Web-Api v3.2.0 ignores this filter with no error and returns every row (measured 2026-11-04).
+  - `label` — `string`, optional — when set, only instances whose `label` equals it are returned (trimmed; a blank value means no filter). The Designer passes the connector type an action declares in its credential defaults.
 - **Responses:**
   - `200 OK` → array of `BaseCredentialsDto`
   - `400 Bad Request` → error payload when null.
@@ -371,7 +374,7 @@ A single restricted listing used by the Process Designer when the user picks a c
 - `type` — `string`, optional — template type.
 - `status` — `boolean`, optional, default `false` — instance status flag.
 - `description` — `string`, optional — free-text description.
-- `label` — `string`, optional (nullable) — the connector type the credential was created for; at most 50 characters, trimmed on save, an empty value is stored as `null`. Filter key of the by-type list endpoints. ⚠ Not on prod yet: Web-Api v3.2.0 rows carry no `label` (measured 2026-11-04).
+- `label` — `string`, optional (nullable) — the connector type the credential was created for; at most 50 characters (a longer one is refused, see `POST api/Credentials`), trimmed on save, an empty value is stored as `null`. Filter key of the by-type list endpoints.
 - *(plus all `OwnershipAuditDto` fields)*
 
 ### `CredentialsDto` (extends `BaseCredentialsDto`) — full credentials instance (request body for create/update/test; response for GET by id)
@@ -412,7 +415,7 @@ A single restricted listing used by the Process Designer when the user picks a c
 ### `CredentialsPropertyDto` (extends `BaseCredentialsPropertyDetailsDto`)
 
 - *(all `BaseCredentialsPropertyDetailsDto` fields)*
-- `be_id` — `string`, optional — the template key of the field; the key a credential default declared on an action is matched on. Read-only: ignored on input. ⚠ Not on prod yet for top-level fields (measured 2026-11-04).
+- `be_id` — `string`, optional — the template key of the field; the key a credential default declared on an action is matched on. Read-only: ignored on input.
 - `options` — array of `CredentialsPropertyOptionDto`, optional — selectable options for dropdown-type properties.
 
 ### `ExtendedCredentialsPropertyDto` (extends `BaseCredentialsPropertyDetailsDto`) — admin/template-authoring property
@@ -425,7 +428,7 @@ A single restricted listing used by the Process Designer when the user picks a c
 
 - `name` — `string`, optional — option display name.
 - `value` — `string (uuid)`, required — option value.
-- `be_value` — `string`, optional — the template value of the option; the value a credential default names for a radio or select. Read-only: ignored on input. ⚠ Not on prod yet (measured 2026-11-04).
+- `be_value` — `string`, optional — the template value of the option; the value a credential default names for a radio or select. Read-only: ignored on input.
 
 ### `ExtendedCredentialsPropertyOptionDto` (extends `CredentialsPropertyOptionDto`)
 

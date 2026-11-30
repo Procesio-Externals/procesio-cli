@@ -27,8 +27,10 @@ Each entry has five parts: **Pattern** / **Problem** / **Mechanics** / **When** 
   Booleans can arrive empty, and `const b = ;` is a syntax error, so normalize them through a `toBool()` that
   accepts `true/"true"/1/"1"/"da"/"yes"`.
 - **When**: every Node.
-- **Pitfalls**: a string containing `"` or a newline breaks double quotes. Very large values (100 KB+) can
-  arrive **empty** through JS injection. Use native actions or SQL parameters for them.
+- **Pitfalls**: a string containing `"` or a newline breaks double quotes. (Corrected: very large values
+  are NOT an engine limit. A 4 MB string went intact through a Node `<%N%>` injection, a Decisional, Length,
+  Map Data, subprocess maps and SQL parameters; the old "100 KB+ arrives empty" was a middleware that capped
+  its own payload. PROCESIO-BEST-PRACTICES field learning 3, measured 2026-09-21.)
 
 ### A3. Detect unreplaced placeholders
 - **Problem**: when a variable is not bound, the script receives the literal `<%name%>` text, which is non-empty and so
@@ -135,8 +137,12 @@ Each entry has five parts: **Pattern** / **Problem** / **Mechanics** / **When** 
   (2) id = `Result.status[0].<id_field>`, throwing if missing. (3) error text = `Result.Message` or a
   generic localized fallback. Branch on (1).
 - **When**: every write call.
-- **Pitfalls**: also bind the **HTTP status code** of the Call API and wire its error port. Otherwise a
-  timeout or 5xx looks the same as a business reject. Gate on the explicit flag: a filled error envelope
+- **Pitfalls**: also bind the **HTTP status code** of the Call API and branch on it, and wire its error
+  port. They catch different things: an HTTP error answer (a 5xx included) is a SUCCESS for the action
+  (status 50, `Response Status` = 503, the error port never runs), while the error port takes only a call
+  that cannot finish (a host that does not resolve, the action's own timeout). Measured 2026-10
+  (PROCESIO-API-NOTES "Error path, Throw and process timeout"); re-measure after a Process-Execution
+  release that changes Call API (v3.2.0, 2026-11-16, did). Gate on the explicit flag: a filled error envelope
   passes `IS_NOT_EMPTY` ([O5](05-OPTIMIZING-A-WORKSPACE.md)).
 
 ### C4. Numbered step chain with lookup-first idempotency
@@ -374,7 +380,8 @@ Each entry has five parts: **Pattern** / **Problem** / **Mechanics** / **When** 
   quotes. Use parameters or a JSON `@payload` to a procedure.
 - **H2. Secrets live in credentials.** App tables holding API keys, tokens or passwords are readable by anything that
   holds the DB credential.
-- **H3. Error ports on every external action** (Call API, SFTP, SQL, AI) + retries with backoff for
+- **H3. Error ports on every external action** (Call API, SFTP, SQL, AI; for Call API also a branch on
+  `Response Status`, since a 5xx answer does not take the error port) + retries with backoff for
   transient errors + messages that name the step and the external key. A generic "An exception occurred" Throw
   gives an operator nothing to act on.
 - **H4. Config in one place**: model names, base URLs, form ids, document template ids, folder roots, enum ids.

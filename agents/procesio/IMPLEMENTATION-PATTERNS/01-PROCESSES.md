@@ -80,7 +80,10 @@ sharpens or corrects a rule in `agents/procesio/PROCESIO-BEST-PRACTICES.md` (BP)
   returns a status row: `e_ok`, the generated ids, and one row per validation message on failure. The
   process branches on `e_ok`:
   - failure: For Each message → insert into a validation-log table keyed by the request id →
-    `Throw` with a short message
+    `Throw` with a short message ONLY when no form waits for the answer. A form drops the outputs of a
+    run that ends at status 40 (measured 2026-11-30: the API answered the output set before the Throw,
+    the form field stayed as it was), so for a form caller set `e_not_ok` and the message as outputs
+    and end at status 50, as P17 does. `Throw` is for back-office runs a failure monitor must see.
   - success: continue with side effects (files, documents, notifications)
 - **When:** multi-table inserts from one form submit.
 - **Pitfalls:**
@@ -202,8 +205,9 @@ sharpens or corrects a rule in `agents/procesio/PROCESIO-BEST-PRACTICES.md` (BP)
   Replace the placeholder base64 with the upload's base64 → Generate Document from that HTML.
 - **When:** ID cards, invoices, any user-uploaded proof.
 - **Pitfalls:** non-image, non-PDF files (docx, heic) produce a broken image, so whitelist the MIME
-  types. Very large base64 values vanish when injected into Node code (BP field learning 3), which is
-  why the swap happens in Replace, not in JS.
+  types. Do the swap in Replace, not in JS: a Replace keeps the base64 out of code. (Corrected: size is
+  not the reason. A 4 MB string went intact through a Node `<%N%>` injection; the old "large values
+  vanish" was a middleware capping its own payload. BP field learning 3, measured 2026-09-21.)
 
 ## P16. Shared-library hygiene for Utils
 - **Problem:** helpers get copy-pasted into node after node: label/value mapper, first-row field

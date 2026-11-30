@@ -452,3 +452,40 @@ Saved config is unchanged by this: a stepper still carries `steps` (step-list),
 The event `type` values stored in those bundles are `STEPPER_STEP_CHANGE`,
 `STEPPER_NEXT_STEP`, `STEPPER_PREVIOUS_STEP`; `$event` on a step-change is the active step
 index. Because the saved shape did not change, no form-golden update is needed for this.
+
+**What Next and Previous do** (read in ui-builder `Stepper.component.vue`, 2026-11):
+- **Next checks nothing.** `stepForward()` only moves to the next step: no required field, no
+  regex, no validity check holds it. A step gate is yours to build (a hidden Next, a MAP that shows
+  the next step only when the inputs are right).
+- **It moves first, then fires.** The index changes, the next step's controls are drawn, and only
+  then do `onNextStepEvents` and `onStepChangeEvents` fire, each through its own `debounce`, with the
+  new index as `$event`. A next-step script that reads the active nav item reads the NEW step.
+- **A step with no shown child is not a step.** In a filled form, a step counts only while it is
+  shown and holds at least one shown element: hide every control of a step and its nav item, and
+  the Next that led to it, disappear.
+
+## Carousel: slides a script can move (ui-builder 1.48+, measured 2026-11-30)
+
+A `carousel` element holds `carousel-slide` children and shows one slide at a time, with arrows
+and indicator dots. Prod's front ends render it since 2026-11-16/17 (form-runtime 1.34.0 on
+ui-builder 1.51.0, user-playground 1.118.0 on 0.201.0). Built over the API:
+
+```json
+{"type": "carousel", "name": "gallery", "configs": {"autoplay": false, "loop": false},
+ "events": [{"on": "slidechange", "do": "js", "code": "..."}],
+ "children": [{"type": "carousel-slide", "name": "s1", "children": [...]},
+              {"type": "carousel-slide", "name": "s2", "children": [...]}]}
+```
+
+- The carousel's `slides` config lists its slides by NAME, like `tabs`; the builder writes it from
+  the children, and `form-add-element --parent gallery` registers a new slide in it. A slide left
+  out of the list is never shown (the lint says so).
+- `goToNextSlide` / `goToPreviousSlide` are function configs, called from a script as
+  `ProcesioForm.data.fields.gallery.goToNextSlide()`. Measured in the runtime: a button running
+  that line moved the carousel from the first slide to the second, with the indicator following.
+- The runtime renders only the active slide: the other slides' controls are not in the DOM, so a
+  page script cannot read or style them until their slide is shown.
+- `autoplayInterval` takes 1..60 seconds and `transitionDuration` 0..3000 ms (the designer's own
+  input limits, in the goldens as `min` / `max`); the lint warns outside them.
+- Carousel and slide are excluded from data mapping, like tabs and sections: map the controls
+  inside the slides.

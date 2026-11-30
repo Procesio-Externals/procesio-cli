@@ -25,8 +25,17 @@ A `RUN_PROCESS` event on a control's trigger ([01](01-ANATOMY.md) §6):
 ```
 
 **`syncRun: true` holds the line open** until the process finishes - verified live
-across a multi-second external API call. With `syncRun: false` the form fires and
-forgets, so an `outputMap` can never populate anything.
+across a multi-second external API call.
+
+**`syncRun: false` launches without waiting, but the chain still waits for the result**
+(measured 2026-11-30 on forms.procesio.app, form-runtime 1.34.0: a click chain of async RUN_PROCESS (a 6 s Node) -> MAP reading its output -> script stamping the time, twice). The launch answered in about 75 ms; the MAP and the script ran only
+at about 6.6 s, right after the runtime's one `GET .../variables` read, and both saw the output;
+the `outputMap` populated. A second button clicked 1.5 s into the run was `disabled`: the form
+stays locked through an async run exactly as through a sync one. So async changes only how the
+result comes back (a push notice and one `/variables` read instead of the launch answer), not
+what the rest of the chain or the visitor can do meanwhile. A run that ends at status 40 (a
+`Throw`) is different: its outputs are dropped by the form, sync or async (measured the same day:
+the API answered the output, the field stayed as it was).
 
 **One event per trigger.** Two `RUN_PROCESS` events on the same trigger launch the
 process twice; the second result overwrites the first and the timing is not
@@ -61,6 +70,20 @@ Four rules, each learned the hard way:
    attribute at a time. Rebuilding a row without carrying `path` over silently maps
    the whole object into a single text field - the classic `[object Object]`
    in every field.
+
+**`isList`, as the designer writes it** (counted over every designer-written row in the
+reference exports, 2026-11): on the process side it is the process variable's own `isList`;
+on the form side of a value path it is `false`, even when the field holds a list (a multiple
+select's value, a dynamic row's source). Only a form VARIABLE on the right (one segment,
+`path: {}`) carries `isList: true` when it is a list.
+
+Both builders write this object: `form-create` / `form-edit` (the `inputs` / `outputs` of a
+`do: process` event, since 2026-11-25; before that they wrote bare strings) and
+`form-set-element-event`. They differ in one detail: `form-set-element-event` gives the form
+side the same `isList` as the process side, where the designer and `form-create` write
+`false` on a value path. A form built before that date keeps its bare-string rows until it is
+rebuilt or rewired. With the process readable, `form-create` also refuses a process side that
+is neither a variable name nor a variable id, before anything is saved.
 
 The form side's value is the full field path from [01](01-ANATOMY.md) §5:
 
@@ -114,11 +137,41 @@ the output landing in the field took 0.7 to 1.0 s for a small Node-only flow. It
 sequential requests: `POST /api/formProcess/{formId}/{processId}/publish` (creates the instance,
 ~300-470 ms) then `POST /api/formProcess/{formId}/{instanceId}/launch?runSynchronous=true`
 (~670-800 ms for ~260 ms of execution), so roughly 1.1-1.2 s per call whatever the flow does. A
-Node action costs ~56-85 ms of execution each and a Query Store ~16 ms: keep form-facing flows to
+Node action costs ~56-85 ms of execution each (re-measured 2026-11-30: ~45 ms per extra trivial
+Node, 1 Node 163 ms vs 6 Nodes ~380 ms per synchronous run; billing counts a Node as a flat ~4 ms
+whatever it does, see PROCESIO-API-NOTES "What the meter actually counts") and a Query Store
+~16 ms: keep form-facing flows to
 few Nodes (pass one JSON value into SQL and unpack it with `JSON_EXTRACT` rather than one Node
 per column). For a live
 "N results" count while the visitor is still choosing, filter a cached copy in the browser
 and keep the process for the authoritative search and the logging.
+
+**Measured again on production, 2026-11-22** (a private form, a two-action process: one Query
+Store and one Node): click to the output landing in the field about 375 ms (p90 410 ms), so a
+script-driven call including the 560 ms debounce wait takes about 1.0 s. Five signed-in sessions
+calling at the same time: p50 1.0 s, p90 1.1 s. The host form may be hidden with
+`display:none` (a full-page app drawn over it): the script still writes the hidden fields and
+clicks the hidden button.
+
+**Mapping the signed-in user into a process input.** The run button's input row can take the
+viewer's id from the instance tree (`instance.currentUser.id`); the renderer fills it from the
+session at publish. Write the name path as the row's form side (`{"to": "<process input>",
+"from": "instance.currentUser.id"}` in a `form-create` / `form-edit` config, or the row's
+`right` in `form-set-element-event`): all three turn it into the id path the renderer reads,
+`<data-model root>.<instance id>.<currentUser id>.<id id>`, the same ids on every form. Until
+2026-11-22 `form-create` / `form-edit` resolved only field names, the API accepted the words,
+and the process received the literal text `instance.currentUser.id` (seen on production). So a
+form saved by an older tool may still carry the words: check the row (a resolved one starts with
+the form's data-model root id), and a `form-edit` of that form, or a re-wire through
+`form-set-element-event`, writes the id path. A misspelled attribute is refused at build with
+the names that exist.
+
+**Test the wiring through the form, not only the process:** `run-form-with-files --form-id <form>
+--process-id <process> --payload '{...}' [--file VAR=PATH]` publishes, uploads and launches through
+the same FormProcess routes a browser uses, and returns the outputs as `variable`. Every one of
+those calls is scoped by the `formTemplateWorkspaceId` header, which must be the FORM's
+workspace: the action reads it from the form (all zeros for a personal workspace) unless
+`--workspace-id` is given, and says which under `workspace_source`.
 
 ## 3c. The wire, request by request (measured on the forms host, 2026-10-22)
 
@@ -155,9 +208,13 @@ the console.
 **A synchronous step keeps the form locked for its whole run.** While a chain runs every button is
 `disabled` ([08](08-PITFALLS.md)); with `syncRun: true` that lasts until the process ends (measured:
 a hidden RUN_PROCESS button stayed `disabled` for the 33 s a document-generating process took, and
-came back the moment it answered). With `syncRun: false` the chain ends at launch, so a hidden poll
-button can run while the async process is still going. A runtime that clicks a hidden button after
-a sync step must wait for `button.disabled === false`, not for a timer.
+came back the moment it answered). (Corrected 2026-11-30: with `syncRun: false` the chain does NOT end at launch on
+form-runtime 1.34; it waits for the result and the form stays locked, so a hidden poll button
+cannot run meanwhile. See §1.) A runtime that clicks a hidden button after
+a sync step must wait for `button.disabled === false`, not for a timer. Since form-runtime v1.34.0
+a `RUN_DATA_STORE_OPERATION` event (a read, a write or a saved query) raises the same loading bar
+and lock while it runs (source), and a failed one shows the toast "Something went wrong! The data
+store operation couldn't be completed..." instead of only logging.
 
 **What the public runtime changed around a run (form-runtime 1.30 to 1.32, 2026-10, read in the
 source; the runtime is never announced).**
@@ -217,8 +274,11 @@ return (o && o.field_name != null) ? String(o.field_name) : '';
 ```
 
 Then `outputMap` is a flat list of **primitive → field** rows. No paths, nothing to
-guess, and every row is independently debuggable. The extra dozen Node actions cost
-nothing at runtime and buy a wiring you can reason about.
+guess, and every row is independently debuggable. The extra dozen Node actions are
+not free (about 45 ms of wall-clock each, measured 2026-11-30, see §3b), so a dozen
+add about half a second to a synchronous run; they buy a wiring you can reason about.
+Where that half second matters, return the fields from one Node as a flat object and
+map its keys instead.
 
 **Do not add a hidden "carrier" field to the form** to receive the blob and then
 distribute it in JavaScript. It puts a second copy of the data in the DOM, it needs
@@ -254,8 +314,10 @@ natively - which is also the honest completion signal (§6).
   }
   ```
 
-  A thrown error inside a Node stops the flow and tells the form nothing. A returned
-  warning object flows on and can be surfaced to the user.
+  A throw inside a Node does NOT stop the flow, and it still tells the form nothing:
+  measured 2026-11-30, the run finished at status 50, the next action ran, the Node's result
+  came back null and `error[]` was empty. A returned warning object flows on and can be surfaced
+  to the user.
 
 - **A process does not know who launched it.** `ProcessInfo` carries the workspace,
   instance, template, name and start time, nothing about the caller, and a form maps
@@ -441,7 +503,27 @@ it in both places: a closed date beats everything, then an open date, then the w
 - **Do not draw the closed days.** With two open days a week, sixty days of mostly greyed-out chips hide the few
   that matter. Keep a fully booked day visible and disabled, because that one is information.
 - **Test with the email switched off.** Every accepted test booking fires the side effect. Blank the recipient
-  setting for the run, restore it in a `finally`, and read it back.
+  setting for the run, restore it in a `finally`, and read it back. A real booking can arrive while it is blank:
+  list the rows created during the run and start the notification again for each.
+- **Several locations** add a location column to each of the three stores, as part of the key, and the same rule
+  runs per location. When one person serves every location, a booked hour blocks that hour everywhere: leave the
+  location out of the "already booked" check.
+
+### Changing a form people are using
+
+A visitor who opened the page before the change submits after it, so every state in between has to work:
+
+- **Stage on a duplicate.** `form-duplicate`, then `form-update --status 1 --is-private false`, then
+  `post-customurl-formtemplate` with `{"Type": 3, "EntityType": 1, "EntityId": "<form>", "Url": ""}`: the answer's
+  `tinyUrl` opens at `https://forms.procesio.app/<tinyUrl>`. The copy runs the same processes and writes real rows,
+  so switch it off (`--state false`; the link then says "Form not found") whenever you are not testing.
+- **Make the shared process accept the old request first.** A new input the old page does not send needs a default
+  that reproduces the old behaviour, and the old page should book end to end against it before anything else moves.
+- **Narrow the old read before adding rows it would misread.** A read written for one scope returns duplicates, or
+  lets the last row win, once rows for a second scope exist; filter it to the old scope first.
+- **Add new elements with an empty label, wire the process inputs to them, then switch the code.** The old code
+  leaves the new field empty, which the default covers. Rewire what the old code still clicks (a hidden load
+  button) last.
 
 ## Data store from a form (not an element - an event action)
 

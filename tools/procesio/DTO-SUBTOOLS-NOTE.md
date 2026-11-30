@@ -329,6 +329,9 @@ which is the general technique: when an action fails on configuration the valida
 live working instance of the same action and compare `Parameters[]` property-by-property.
 
 A working `For Each` in a live flow also sets `Action timeout` to `0` (no cap).
+The designer's validator caps the field at 600: a value above it (1800, say) is refused on save as
+`LIMIT_RANGE` "Please make sure that the value is between 0 and 600", so a loop that may run longer
+takes `0` or at most `600`.
 
 ### `Send Email`: the From address is a property, and SendGrid checks it
 `From (Display Name)` and `From (Entity)` differ only in their last four characters

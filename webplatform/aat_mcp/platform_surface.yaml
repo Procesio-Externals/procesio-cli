@@ -342,14 +342,20 @@ tools:
   - name: procesio_list_instances
     title: List the runs of a process
     description: >
-      List the runs (instances) of one process, newest first.
+      List the runs (instances) of one process, newest first: runs still executing AND
+      finished ones. Finished runs leave the live list within minutes, so both are read and
+      merged; each row's `source` says where it came from (live, history, or both while it
+      moves). To look at the last run, take the first row's id and read it with the instance
+      status or output tool. Covers this calendar year and the previous one;
+      `totalItemCountBasis` says how the total was counted.
     target: {tool: procesio, action: list-instances}
     read_only: true
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
-      - {flag: page, type: integer, description: "1-based page number."}
-      - {flag: page-size, type: integer, expose: page_size, description: "Runs per page."}
-      - {flag: status, type: string, description: "The platform's status filter value."}
+      - {flag: page, type: integer, description: "1-based page number (default 1)."}
+      - {flag: page-size, type: integer, expose: page_size, description: "Runs per page (default 10)."}
+      - {flag: status, type: string, description: "Only runs in this status: a number or name, comma-separated for several (50 finished, 40 finished with errors, 6 stopped, 30 running)."}
+      - {flag: history-month, type: string, expose: history_month, description: "Read the finished runs of one calendar month instead (YYYY-MM), for runs older than last year."}
 
   # --- Forms ------------------------------------------------------------------
   - name: procesio_list_forms

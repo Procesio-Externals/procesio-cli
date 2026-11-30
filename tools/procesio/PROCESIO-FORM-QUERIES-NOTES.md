@@ -106,10 +106,11 @@ So nothing reports a path that is nearly right:
   (seen in the request body), and a number column then answers `400`, code 502, "Data Store row value for column '<column>'
   (Integer): value '<the path>' is not a valid Integer", which names the value and not the map.
 
-`form-set-element-event` resolves the right side before it writes, as `form-create` and
-`form-edit` do: a field name, an element id, `Element.config`, `@variable` and a data-model
-name path (`instance.currentUser.id`) become the id path, and a path is checked against the
-live form and refused with the correct one. An input that names nothing on the form stays a
+`form-set-element-event` resolves the right side before it writes: a field name, an element
+id, `Element.config`, `@variable` and a data-model name path (`instance.currentUser.id`) become
+the id path, and a path is checked against the live form and refused with the correct one.
+`form-create` and `form-edit` resolve a field name and a data-model name path (also a filter's
+`field`); any other text stays a typed value. An input that names nothing on the form stays a
 typed value and is listed in the answer's `typed_values`; a number is not listed. In
 `Element.config` the element is found by its id, then its name, then its DOM id (the `id`
 config). A DOM id counts only when the word after the dot is one of that element's configs,
@@ -297,6 +298,10 @@ form supplies the value:
 - **The value is a plain parameter.** A Guid-shaped string is bound as a Guid before the
   statement runs, so `@who` works and `UUID_TO_BIN(@who)` or `UNHEX(REPLACE(@who,'-',''))` fail
   (502, code 100), because the function receives binary.
+  The same binding applies to EVERY Guid-shaped parameter, not only the user id: a text key that
+  happens to look like a Guid (a job or request id the page made with a uuid generator) reaches
+  `WHERE JobId = @job` as 16 bytes and never matches the text column, with no error. Give such
+  ids a prefix (`job-...`) or another shape, so they stay text.
 - **Where the form gets it.** `@who` is mapped like any input, so the form needs a field that
   holds a user id: a read-only field with a fixed id as its default, or a control the person
   picks a user in. On a public form the visitor has no account, so the id is one the designer
@@ -306,6 +311,32 @@ form supplies the value:
 
 `form-create`, `form-edit` and `form-set-saved-statement` warn when a query inserts without the
 two columns.
+
+## Calling the route from the form's own JavaScript (measured on production, 2026-11-22)
+
+A script the form code installed in the page can call the route itself; no element event is
+needed for the call. On a PRIVATE form, signed in as a workspace member:
+
+```js
+fetch(webApiBase + '/api/Form/dataStore/query/' + queryId, {
+  method: 'POST', credentials: 'include',
+  headers: { 'Content-Type': 'application/json', formTemplateWorkspaceId: workspaceId,
+             formTemplateId: formId, workspaceId: workspaceId },
+  body: JSON.stringify({ parameters: { '@id': 42, '@procesioUserId': userId } }) })
+```
+
+- About 95 ms per query in the browser; three in parallel about 100-110 ms; nine in parallel
+  about 125 ms (13 queries over 1 to 4 stores, 94 to 400 rows).
+- Keep each query wired to SOME event anyway: a designer save drops a query no event runs. One
+  hidden button whose click chain holds one QUERY event per query is enough.
+- **On a public form the same call works with no sign-in** (measured on production, 2026-11-25): drop
+  `credentials` and the `workspaceId` header, send `formTemplateWorkspaceId` and `formTemplateId`, body `{}`. The
+  answer carries `Access-Control-Allow-Origin` for the forms origin. Take the API host from the platform's own
+  requests in the page (the ones whose host contains `webapi`) rather than writing it into the code, so another
+  installation needs no rebuild. Seven parameterless queries in parallel answered in 66-208 ms each; the page was
+  ready in 1.2-1.4 s, where the same data through a catalog process took about 1.6 s.
+- Nothing ties a parameter to the caller: a user-id parameter is whatever the script sends. Put
+  the scope check in the SQL and treat the value as a claim.
 
 ## Running a query: parameter names exactly as declared
 
@@ -358,7 +389,13 @@ Response:
 - Supplying one parameter twice is refused (400, code 502). Two spellings of one declared
   parameter (`x` beside `@x`, or `X` beside `x`) pass the save and are refused at every run.
 - A statement must not use a parameter's name for its own variable: `SET @x = 1` with a
-  parameter `x` becomes a syntax error.
+  parameter `x` becomes a syntax error. The tool derives parameters without the variables a
+  script assigns itself (`SET @a = 1, @b = 2`, `SELECT ... INTO @a, @b`, `@a := ...`;
+  `dto/form/queries.declared_parameters`), reports those as `script_variables`, refuses an
+  explicit `--parameters` that names one, and warns when a stored query declares one.
+- In one `SET` with several assignments, a later item does not see an earlier item's variable:
+  `SET @u = 40, @v = @u + 1` gave `@v` NULL, while `SET @u = 40; SET @v = @u + 1` gave 41
+  (measured 2026-11-30). Use one `SET` per variable that reads another.
 
 **What the statement may do**
 
@@ -431,7 +468,7 @@ A message relayed from the Data Store service arrives as one line of at most 500
 | Action | Does |
 |---|---|
 | `form-get-queries --form-id` | read the queries and which elements run each |
-| `form-set-saved-statement --form-id --name ...` | add or change ONE query in place; checks it, saves, reads back |
+| `form-set-saved-statement --form-id --name ...` | add or change ONE query in place; checks it, saves, reads back. The SQL may name its stores and columns as `{{ds:Store}}` / `{{col:Store.Column}}`, as in a Query Store node: they become tags and bindings, so no column id is copied by hand |
 | `form-delete-saved-statement --form-id --query-id` | remove one; refused while an event still runs it, unless `--allow-referenced` |
 | `form-run-saved-statement --form-id --query-id --params` | run one through the runtime route, after checking the parameter names against the declared ones |
 
@@ -439,3 +476,82 @@ A message relayed from the Data Store service arrives as one line of at most 500
 the action name cannot say which, so the reversibility gate classes every run as irreversible
 (data loss) and asks for approval. For the same reason the write and run actions are named
 `saved-statement`, not `query`: the gate treats the word `query` in an action name as a read.
+
+## Writes from saved queries: validator, atomicity, binding and value formats (measured 2026-11-29)
+
+Measured on Main-PROD against Data Store on MySQL 8.0.46, building an app whose form writes its own data through saved queries.
+
+1. **A statement validator runs before the script.** Allowed statement types: `SELECT, WITH, INSERT, REPLACE, UPDATE, DELETE, SET`. Refusals arrive as 400 code 502 before any statement runs, so nothing is written: "Statement type 'SHOW' is not allowed. Allowed statement types: SELECT, WITH, INSERT, REPLACE, UPDATE, DELETE, SET."; "Statement 1: Statement type 'START' is not allowed. Session, transaction, lock, and prepared-statement control is not available in queries."; "Statement 1: SET can only assign user variables, as in SET @name = value. Session settings and system variables cannot be changed in a query." (seen for `SET autocommit = 0`).
+2. **System schemas are refused**: any reference to `information_schema` or `mysql` answers 400 code 502 "References to system schemas are not allowed in queries." Column types and loaded time zones cannot be inspected from a query.
+3. **No transactions, but each statement is atomic.** A multi-row `INSERT ... SELECT` with one duplicate key writes zero rows; a later failing statement leaves the earlier ones committed. To write a header and its lines safely: put the lines under a new version number with one statement, then flip the header with `WHERE versiune = @v`, then delete the new lines when `ROW_COUNT()` of the flip was 0. Proven with forced overlapping saves.
+4. **Guid columns are `BINARY(16)` in .NET `Guid.ToByteArray()` order** (the first three groups little-endian). `BIN_TO_UUID(col)` returns the wrong text and `col = UUID_TO_BIN('<text>')` never matches, both without an error. Text from binary: `LOWER(CONCAT_WS('-', HEX(REVERSE(SUBSTR(c,1,4))), HEX(REVERSE(SUBSTR(c,5,2))), HEX(REVERSE(SUBSTR(c,7,2))), HEX(SUBSTR(c,9,2)), HEX(SUBSTR(c,11,6))))`. Binary from text `t` (36 characters with dashes): `UNHEX(CONCAT(SUBSTR(t,7,2), SUBSTR(t,5,2), SUBSTR(t,3,2), SUBSTR(t,1,2), SUBSTR(t,12,2), SUBSTR(t,10,2), SUBSTR(t,17,2), SUBSTR(t,15,2), SUBSTR(t,20,4), SUBSTR(t,25,12)))`. Needed for ids that travel inside JSON (JSON_TABLE input, JSON_OBJECT output). A Guid-bound parameter compares with the column directly (`col = @id`).
+5. **The answer turns every `BINARY(16)` value into Guid text**, alias or not (a parameter echoed back with `SELECT @s` came back with dashes). Inside `JSON_OBJECT` the same value becomes `"base64:type254:<base64>"`.
+6. **"Guid-shaped" means anything .NET `Guid.TryParse` accepts**: 32 hex digits without dashes, dashed, in braces, in parentheses, any case. All bind as 16 bytes, so `SHA2(@token, 256)` hashes the bytes and `CAST(@token AS CHAR)` gives NULL. 64 hex digits, base64url or a prefixed value (`s_...`, `0x...`) stay text. This applies to session tokens, not only to ids.
+7. **JSON numbers bind as exact decimals; numeric strings go through doubles.** `@f * 3` with `10.01` gives 30.03; `ROUND(@q*@p*@k/100, 2)` is 5.01 with numbers and 5.00 with the same values as strings. An array or object parameter binds as indented JSON text, and JSON_TABLE reads it with no CAST.
+8. **ROUND on a DOUBLE is half to even on the scaled double**: `ROUND(5.005, 2)` on a Double column = 5.00, `ROUND(CAST(0.125 AS DOUBLE), 2)` = 0.12, `ROUND(CAST(2.5 AS DOUBLE), 0)` = 2. Round money as `ROUND(CAST(x AS DECIMAL(20,6)), 2)`, which rounds half up.
+9. **`ROW_COUNT()` also counts matched rows** (an UPDATE to the value a row already has returns 1), the same rule as the write count. `INSERT ... ON DUPLICATE KEY UPDATE` that updates reports 2.
+10. **User variables last one call.** The service reuses pooled connections (the same `CONNECTION_ID()` across calls) and resets them in between: a variable set in one call was NULL in the next, every time. Parallel calls run concurrently on separate connections (4 x `SLEEP(1)` = 1.05 s).
+11. **INSERT needs only `CreatedById` and `UpdatedById`.** `CreatedOn` and `UpdatedOn` take a server default (UTC) when the statement leaves them out.
+12. **Session facts**: `time_zone` SYSTEM = UTC, so `NOW()` = `UTC_TIMESTAMP()`; named time zones are not loaded (`CONVERT_TZ(x, 'UTC', 'Europe/Bucharest')` is NULL; offsets such as `'+02:00'` work); `sql_mode` ONLY_FULL_GROUP_BY, STRICT_TRANS_TABLES, NO_ZERO_IN_DATE, NO_ZERO_DATE, ERROR_FOR_DIVISION_BY_ZERO, NO_ENGINE_SUBSTITUTION; REPEATABLE-READ; autocommit 1; `utf8mb4_0900_ai_ci`; `div_precision_increment` 4; `max_allowed_packet` 1 GB; **`group_concat_max_len` 1024**, so GROUP_CONCAT cuts long lists without an error (use JSON_ARRAYAGG).
+13. **Value formats.** A DateTime column comes back `YYYY-MM-DDTHH:MM:SS` with no zone; inside JSON it is `YYYY-MM-DD HH:MM:SS.ffffff`. Booleans are `true`/`false` as columns and `0`/`1` inside JSON. A Json column comes back as JSON text at the top level and nests as JSON inside `JSON_OBJECT`. `CAST('2026-11-29T10:00:00.123Z' AS DATETIME(3))` is accepted, and `'...+02:00'` is converted to UTC.
+14. **Errors are a JSON array** `[{statusCode, value, target}]` with the HTTP status. A duplicate key from a saved query: 409, 1006 "The query violates a unique key constraint." (the REST row insert says "A row with the specified key already exists.", target `data_store`). A REST batch with one duplicate writes nothing. A composite key is enforced on the whole tuple.
+15. **Latency**: about 45 ms median per saved query from a client with a 32 ms round trip, whatever the statement (reads, 50-row JSON_TABLE inserts, guarded multi-statement saves); 500 rows in 139 ms, 2000 rows in 216 ms. The same insert through a one-action Query Store process: 166 ms median plus a process instance per run.
+16. **The REST row viewer shows `CreatedById` / `UpdatedById` as the user's display name**, not the id that SQL sees.
+17. **Tool gaps found:**
+    - (closed 2026-11-30) `form-add-element` could not wire a QUERY event, because its build context held no saved queries. It now reads them from the live template, where a GET keeps them at the top level (`form["queries"]`, not inside `Data`), and resolves the event's maps against the live form, so the control and its event land in one save.
+    - (closed 2026-11-30) `form-set-saved-statement` without `--parameters` declared every `@name` in the SQL, script variables included (`SET @u`), which broke the script. It now leaves out every assigned name (SET lists, `INTO @a, @b`, `@a :=`); a tool that builds saved statements for its own forms should call the same helper (`dto/form/queries.script_variables`) rather than parse `SET` itself.
+18. **Measuring from Python on Windows**: each new HTTPS connection from a cold `requests` session can take over a second, so a parallel test run on a cold pool shows 1.3-1.8 s answers that belong to the client. Warm one connection per worker first.
+
+## MySQL traps in saved queries and Query Store: dates, NULLs, booleans, collation, paging (measured 2026-11-29)
+
+Measured on Main-PROD (Data Store on MySQL 8.0.46) while building an app whose pages read and write through saved queries and whose processes use Query Store. Both run on the same engine, so each rule holds for Query Store too. "Item N above" means the section "Writes from saved queries".
+
+**Dates and times**
+- `CAST(NULLIF(@d, '') AS DATETIME)` is NULL for a valid `'2026-03-01'` in a SELECT or a SET, so a date filter or a "today" default written that way is ignored without an error. Inside an INSERT or UPDATE the same expression fails the whole statement with 400 code 502 "One or more values are incompatible with the column type.", and the error names neither the column nor the statement (find it by running prefixes of the script). `CAST(@d AS DATETIME)` and `CAST(CAST(NULLIF(@d, '') AS CHAR) AS DATETIME)` work. A safe pattern: check the shape with `REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}'`, convert with `CAST(LEFT(@d, 10) AS DATETIME)` in a `SET` at the top, and let the statements use the variable.
+- A user variable set from a DATETIME holds a string, so `@d <> DATE(@d)` is always true. Compare strings of the same format, or cast again.
+- `UTC_TIMESTAMP()` writes whole seconds and `UTC_TIMESTAMP(6)` keeps microseconds (DATETIME columns hold them). Rows written in the same second do not order: `ORDER BY created DESC LIMIT 1` returned the replaced row instead of the new one. Write `UTC_TIMESTAMP(6)` where rows are ordered by time, and add a deterministic tie-break. A test that cuts a time window at a timestamp read with microseconds misses a row written with whole seconds in that same second: cut on whole seconds, one second early.
+
+**NULLs, booleans, type coercion**
+- `JSON_UNQUOTE(JSON_EXTRACT(j, '$.k'))` returns the text `null` for a JSON null. `JSON_UNQUOTE(NULLIF(JSON_EXTRACT(j, '$.k'), CAST('null' AS JSON)))` gives SQL NULL and keeps a real string "null". JSON_TABLE already turns a JSON null into SQL NULL for a DECIMAL column, and `NULL ON EMPTY` covers a missing key.
+- `JSON_EXTRACT(j, '$.flag') = TRUE` is false for JSON `true`. Read a flag as `COALESCE(JSON_UNQUOTE(JSON_EXTRACT(j, '$.flag')) IN ('true', '1'), FALSE)`.
+- A user variable compared with literals of mixed types is coerced: `@a IN (1, '1', 'true')` is TRUE for `@a = 0`, because 'true' becomes 0. Compare as text: `CAST(@a AS CHAR) IN ('1', 'true')`.
+- A boolean built from a comparison with NULL is NULL, and `NOT NULL` is NULL too, so a guard such as `WHERE @ok AND NOT @blocked` writes nothing and raises nothing. Wrap each flag in `COALESCE(..., FALSE)`.
+- A text result comes back base64 when a NULL user variable types its expression as binary: after `SET @x = NULL`, a `CASE` or `COALESCE` over `@x` returned "T0s=" for "OK", and a CONCAT with a NULL variable did the same. Assign `CAST(NULL AS CHAR CHARACTER SET utf8mb4)`, and wrap variables in `CAST(@v AS CHAR)` inside CONCAT. The Guid-column cause of the same symptom is in PROCESIO-QUERY-STORE-NOTES.md.
+- Booleans inside `JSON_OBJECT` / `JSON_ARRAYAGG`: a comparison gives 1/0, while `IF(cond, CAST('true' AS JSON), CAST('false' AS JSON))` gives true/false. A computed boolean column at the top level also comes back 1/0; item 13 above (true/false) holds only for a Boolean store column.
+
+**Guids and ids**
+- A Guid-shaped parameter compared with a String column that holds guid text never matches, because the parameter is bound as 16 bytes. Turn it into text first with the expression in item 4 above.
+- Writing a Guid-shaped parameter into a String column fails the statement with 400 "One or more values are incompatible with the column type." (measured 2026-11-30). For a value that only sometimes looks like a guid (an id from another system, typed by a person), send it with a prefix that breaks the shape (item 6: a prefixed value stays text), such as `'t:' + value`, and strip it at the top of the script: `SET @v = NULLIF(TRIM(IF(@p LIKE 't:%', SUBSTRING(@p, 3), @p)), '')`. The expression in item 4 fits only a value that is always a guid. A guid inside a JSON parameter is not bound as bytes and needs neither.
+- Ids drawn in SQL with `RANDOM_BYTES(16)` into a Guid column round-trip: the answer renders them as Guid text, and a later call binds that text back in the same byte order. Only ids written as text by hand need the byte-order expressions.
+
+**Collation**
+- Values that come out of JSON functions (JSON_TABLE string columns, JSON_UNQUOTE) are `utf8mb4_bin`. Compared with a store column they can raise a collation mix, and they compare case- and accent-sensitively. Add `COLLATE utf8mb4_0900_ai_ci` to the JSON-side value, after which "acme srl" equals "ACME SRL". Lower-case the text before a REGEXP that must ignore case.
+- The store collation `utf8mb4_0900_ai_ci` makes a secret comparison case-insensitive. Compare tokens with `col = @t AND BINARY col = BINARY @t`. The same collation gives "same name, ignoring accents and case": `CONVERT(x USING utf8mb4) COLLATE utf8mb4_0900_ai_ci`.
+
+**Validator and parser**
+- The validator refuses double-quoted string literals and backslash-escaped quotes with 400 code 502 "The query reads differently depending on the server's SQL mode. Avoid backslash-escaped quotes and double-quoted string literals...". An escaped backslash (`'\\'`) passes.
+- A backslash escape inside a REGEXP literal (`'\\{'`) failed at run time (502 code 100); a character class (`'[{]'`) works. POSIX classes are Unicode-aware: `'[{][[:alnum:]_]+[}]'` matches a placeholder that contains accented letters.
+- `FROM DUAL LEFT JOIN t ...` is a syntax error. For one row whether or not `t` matches, write `FROM (SELECT 1 AS x) one LEFT JOIN t ...`.
+- `LIMIT` takes a bound parameter (`LIMIT @n` works, parameters are real placeholders) but not a user variable or an expression. For paging in one call, compute `ROW_NUMBER() OVER (ORDER BY ...)` and `COUNT(*) OVER ()` in a derived table and filter on the row number: the page and the total come back together. For a sort chosen by a parameter, compute a text key and a numeric key with `CASE @sort ...` in the inner table and order by `CASE WHEN @desc THEN k END DESC, CASE WHEN NOT @desc THEN k END ASC`.
+
+**Writes**
+- In a single-table `UPDATE ... SET a = ..., b = f(a)`, MySQL evaluates left to right and `f(a)` sees the NEW `a`. Read the old value into a variable before assigning it.
+- A guard that reads the table being written (`WHERE d = (SELECT MAX(d) FROM same_table ...)`) runs in an UPDATE or DELETE when the MAX sits in a derived table, `(SELECT t.m FROM (SELECT MAX(d) AS m FROM ...) t)`, with no error 1093.
+- `INSERT IGNORE` works in saved queries and in Query Store. A duplicate key becomes `ROW_COUNT() = 0` instead of an error, which turns an idempotency check (an event id seen once, one row per key) into a plain branch.
+- Copy-on-write lines with a guarded header flip (item 3 above) can carry the header's derived values too: compute the totals from the lines just written (`SET @sub = (SELECT SUM(...) FROM ... WHERE lines_version = @new)`) and write them in the same guarded UPDATE that flips the header. A save that loses the race deletes its own lines and leaves the header as it was.
+
+**Order**
+- `GROUP_CONCAT` order is not stable. When a derived text must equal what another producer computes (an import script, the page), give it an `ORDER BY`.
+- JSON objects lose their key order once stored as JSON, because MySQL sorts the keys. Pass ordered data as arrays.
+- `NOT EXISTS (SELECT 1 FROM words WHERE LOCATE(w, col) = 0)` lets through every row whose `col` is NULL: LOCATE gives NULL and the comparison is not true. Wrap derived search columns in COALESCE.
+
+**Recipes that ran**
+- Validate a tree before writing anything by joining `JSON_TABLE(@lines, ...)` to itself: the row, its parent by id, and the previous row by its `FOR ORDINALITY` position. One SELECT checks "a child sits under a parent of the right type, right after its parent or a sibling", and `JSON_ARRAYAGG` of the failures is the error detail.
+- Normalise a list held in JSON: `JSON_TABLE(@x, '$.list[*]' COLUMNS (i FOR ORDINALITY, v VARCHAR(100) PATH '$.value', p JSON PATH '$.primary'))`, `REGEXP_REPLACE(v, '[^0-9+]', '')` for phone numbers, "the marked one, else the first" as `ROW_NUMBER() OVER (ORDER BY marked DESC, i) = 1`, and `JSON_ARRAYAGG` from a derived table ordered by `i` to rebuild it.
+- A change log in one statement: keep the row as `JSON_OBJECT(...)` before (`@old`) and after (`@new`) the write, then `JSON_OBJECTAGG(k.f, JSON_OBJECT('old', ..., 'new', ...)) FROM JSON_TABLE(JSON_KEYS(@new), '$[*]' COLUMNS (f VARCHAR(64) PATH '$')) k WHERE NOT (JSON_EXTRACT(@old, ...) <=> JSON_EXTRACT(@new, ...))`, with the path `CONCAT('$.', k.f)`, lists exactly the fields that changed.
+- A row kept in a user variable is text, because a user variable holds no JSON type: after `SET @old = JSON_OBJECT(...)`, a history row written as `JSON_OBJECT('old', @old)` stores the inner object as a JSON string (measured 2026-11-30). Parse it on the page before comparing fields, and normalise the booleans inside (`1` against `true`, see the boolean rules above), or nest it with `CAST(@old AS JSON)` (plain MySQL; the page-side parse is what was measured).
+- A flag the page must not be able to fake (such as "checked with the tax authority"): the process that calls the authority logs the call and its answer, and the save query accepts the flag only when that log holds a successful answer for the same key from the last 24 hours.
+
+**Working next to other builders**
+- Iterate on a saved query without republishing the shared form: save the expanded SQL on a private scratch form with `form-set-saved-statement --query-id <the same id> --bindings ... --parameters ...`, run it there (about 50 ms per call from an in-process client), and put it on the real form only once it passes.
+- A saved statement on a shared console form is a shared resource. Two scripts that each create statements by name and delete them afterwards delete each other's. Give concurrent scripts distinct names, or do not delete while another one runs.

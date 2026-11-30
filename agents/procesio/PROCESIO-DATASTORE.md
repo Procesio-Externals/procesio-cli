@@ -109,3 +109,8 @@ with a filter, update one by its PK, delete it - asserting `affectedRows` each s
 that the filtered read returns exactly the rows you expect. Then build a process with a
 Data Store SELECT node and run it, and (if a form is in scope) render the form and fire
 the trigger. See the build-and-test playbook, forms section.
+
+## Row deletes and bulk imports over REST (measured 2026-11-29)
+
+- A delete's filter tree takes `In` on a Guid key column with the ids as text. A composite key is an OR of AND groups (`logic` 2 = OR, 1 = AND; a group item has `type` 2 and its conditions under `group`): `{"logic": 2, "items": [{"type": 2, "group": {"logic": 1, "items": [<one condition per key column>]}}, ...]}`. Equality on a DateTime key column takes `YYYY-MM-DDTHH:MM:SS`.
+- Bulk import: an in-process Web API client on a warm HTTPS connection imported about 10,000 rows, 1,000 of them carrying image data URIs (about 33 MB in all), in about 15 s, in batches of at most 3 MB. The CLI costs about 3 s of start-up per call, so run a large import from one process rather than one CLI call per batch.

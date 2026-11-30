@@ -102,3 +102,45 @@ only inside the generated report. Then acceptance tests assert returned values
 (`delta_fils == 31500`) instead of grepping a PDF, and the same structure feeds the report
 renderer. Report figures in minor units in the machine channel and formatted amounts in the
 human channel.
+
+## Testing against a workspace whose scheduler pushes to a REAL external system
+
+A flow that writes a row and leaves a scheduled reconciler to create the matching record in an
+external system (a calendar entry, a ticket, an invoice) turns every test row into a real
+external record, on its own timetable. A suite that runs longer than the schedule's period will
+have some of its rows picked up mid-run, and deleting the rows afterwards does NOT undo that:
+the external records stay, orphaned, in a system a person actually uses.
+
+Seen in a booking workspace: a suite running about twenty minutes against a fifteen-minute
+reconciler left real diary entries for its test bookings. The store was back to its exact
+baseline row count, and the test's own evidence said the cleanup was complete.
+
+**How to apply:**
+
+* teardown has to sweep BOTH sides. Clean the store, then query the external system over the
+  whole range the suite touched and remove what carries the suite's marker
+* make every test row carry a marker a sweep can match on, in a field the reconciler copies
+  into the external record - a prefix on the title is enough
+* assert the external sweep, do not just perform it: a cleanup check that only counts store
+  rows reports success while records are left behind
+* a run shorter than the schedule's period is not a safe assumption to build on; it only hides
+  the problem on a fast day
+
+## The external view lags the store by up to one reconciliation tick
+
+The same architecture has a second consequence at read time. A flow that cancels a booking
+updates the store immediately, while the external record is removed on the next tick. Anything
+that derives availability from the external system therefore keeps showing the old state for up
+to that period: a freed slot is free in the database and busy in the diary at the same time.
+
+Both halves are correct, and the window is bounded by the schedule. What must not happen is a
+test that treats the lag as a defect, or a product decision made on the assumption that a
+cancellation is visible everywhere at once.
+
+**How to apply:**
+
+* a test that reads the derived view straight after a store write either allows the lag or runs
+  the reconciler itself first, and says in its own name which it did
+* where a person may act within that window (cancel, then immediately rebook the same slot),
+  decide deliberately whether the flow should also touch the external system inline. Leaving it
+  to the tick is a legitimate choice; it just needs to be a choice

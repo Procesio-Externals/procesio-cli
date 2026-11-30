@@ -207,11 +207,14 @@ normalize or prettify them.
   `Data.code` (a form's CSS and JavaScript) with it. The deployment sets
   `AAT_PROCESIO_FORM_CODE_KEY`, and `_procesio_profile` adds it as `form-code-key` to
   the secrets of the procesio tool, and of no other tool. The bare name is the right
-  one, because a turn runs on the tool's default environment. Without the setting, the
-  actions that read or write form code answer `no form-code-key stored`. A wrong value
-  is worse than none: the tool writes a blob that the web app cannot open, and the form
-  shows blank with no error. Add another such value the same way: one named setting,
-  one tool, never the container's whole environment.
+  one, because a turn runs on the tool's default environment. The value is public (the
+  web app ships it to every browser), and the procesio tool already carries the one
+  PROCESIO's own installations use, so a deployment on those can leave the setting
+  unset. An on-premise deployment must set it: its turns run under the default
+  environment's name, and without the setting the tool would use PROCESIO's value. A
+  wrong value is worse than none: the tool writes a blob that the web app cannot open,
+  and the form shows blank with no error. Add another such value the same way: one
+  named setting, one tool, never the container's whole environment.
 
 ## Log lines
 

@@ -1,8 +1,8 @@
 """Guards the form kit (assets/form-kit): the CSS effects gate and the composed runtime.
 
-The JS runs in a browser, so the check here is that the pieces compose into one valid script
-and carry no client data. The composed script is parsed by `node --check`, skipped when no
-`node` binary is on PATH.
+The check here is that the pieces compose into one valid script and carry no client data; the
+composed script is parsed by `node --check`, skipped when no `node` binary is on PATH. What the
+JavaScript DOES is tested in a real browser by test_form_kit_runtime.py.
 """
 from __future__ import annotations
 

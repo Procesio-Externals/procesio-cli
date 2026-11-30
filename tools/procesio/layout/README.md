@@ -28,7 +28,21 @@ python -m tools.procesio.main layout-flow --in <export.procesio> --only <actId[,
 python -m tools.procesio.main layout-flow --in <export.procesio> --cluster                   # serpentine long chains
 python -m tools.procesio.main layout-flow --in <export.procesio> --min-crossings             # reduce edge crossings
 python -m tools.procesio.main layout-resource-map --in <export.procesio> [--root-flow-id <id>]
+python -m tools.procesio.main verify-layout --in <export.procesio | flow.json>
 ```
+
+`layout-flow`, `verify-layout` and `layout-report` also take the id (GUID) of a LIVE process in
+`--in` (`verify-layout` and `layout-report` also as `--id`), read with `--profile` /
+`--workspace-id`; nothing is saved (`relayout-process` is the action that saves). A saved
+`GET /api/Projects/{id}` answer (`{"flow": {...}}`, or this tool's `{"result": {"flow": ...}}`)
+is unwrapped first: read as a flow, the envelope has no actions, and a reader that does not
+unwrap measures an empty flow without an error. Input that is neither a flow nor a bundle is
+refused. `layout-resource-map` stays offline: one live process holds no call graph.
+
+`verify-layout` counts three things apart: `containers` (For Each frames, the `area`-type
+actions their children are parented to), `areas` (the canvas area shapes in
+`canvasData.shapes` that hold actions, a group's `(cont.)` rectangles folded in; titles and
+member counts in `area_titles`) and `notes` (shapes holding no action).
 
 Two OPTIONAL final layers (composable; both off by default):
 

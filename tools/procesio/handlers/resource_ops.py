@@ -7,6 +7,7 @@ internally. Naming mirrors the existing `<resource>-create`/`-edit` pairs.
 
 JSON in / JSON out; impure (live client). Thin wrappers over documented endpoints:
   form/document/webhook/credential   -get / -delete   (+ -list for form/document)
+  form-delete            also removes the custom URL record the form delete leaves behind
   process   -delete / -validate / -toggle-activation
   form      -duplicate
   webhook   -launch
@@ -47,6 +48,21 @@ def _delete_action(path_tpl: str, help_text: str) -> ActionDef:
         return {"deleted": True, "id": args.id}
     return ActionDef(func=fn, add_args=lambda p: _id_args(p, help_text), needs_client=True,
                      description=f"Delete a resource by id (DELETE {path_tpl}).")
+
+
+def form_delete(client, args) -> dict:
+    """Delete a form template AND the public link the form delete leaves behind.
+
+    `DELETE /api/FormTemplate/{id}` keeps the form's custom URL record: the slug stays taken
+    in the workspace, so a later form asking for it is refused as a duplicate, and the tiny
+    URL answers 400 instead of 404. The record is read BEFORE the delete (afterwards nothing
+    links it to a live form any more) and removed AFTER the form delete succeeds, by its own
+    record id. A failed form delete raises as before and touches no link."""
+    from tools.procesio.dto.form import publicurl
+    record, lookup_error = publicurl.lookup(client, args.id)
+    client.request("DELETE", f"/api/FormTemplate/{args.id}")
+    return {"deleted": True, "id": args.id,
+            **publicurl.release(client, args.id, record, lookup_error)}
 
 
 def _list_action(path: str, desc: str) -> ActionDef:
@@ -117,7 +133,9 @@ def credential_copy(client, args) -> dict:
         if item.get("name") == name:
             raise UsageError(f"the target workspace already has a credential named {name!r} "
                              f"(id {item.get('gid') or item.get('id')}); pass --name to copy it under another one")
-    dto = {key: src.get(key) for key in ("properties", "gtid", "gtpid", "type", "status")}
+    # `label` (Web-Api v3.3) travels with the copy: without it the copy is missing from the
+    # dropdown of every custom action that asks for credentials with that label.
+    dto = {key: src.get(key) for key in ("properties", "gtid", "gtpid", "type", "status", "label")}
     dto.update(name=name, workspaceId=target)
     verdict = client.post("/api/Credentials/test", dto)
     if not (isinstance(verdict, dict) and verdict.get("isSuccess") is True):
@@ -452,7 +470,15 @@ ACTIONS = {
     "credential-get": _get_action("/api/Credentials/{id}", "credential id"),
     # -- delete by id (teardown parity) --
     "process-delete": _delete_action("/api/Projects/{id}", "process (project) id"),
-    "form-delete": _delete_action("/api/FormTemplate/{id}", "form template id"),
+    "form-delete": ActionDef(
+        func=form_delete, add_args=lambda p: _id_args(p, "form template id"), needs_client=True,
+        description="Delete a form template (DELETE /api/FormTemplate/{id}) and its public link. "
+                    "The form delete leaves the form's custom URL record behind (its slug stays "
+                    "taken and its tiny URL answers 400), so the record is read first and deleted "
+                    "by its own id after the form is gone, then read back. Reports "
+                    "`custom_url_deleted`, the removed `custom_url` {id, url, tinyUrl}, and "
+                    "`custom_url_reason` when nothing was removed; a form with no link is a no-op, "
+                    "and a `warning` says when the slug may still be reserved."),
     "document-delete": _delete_action("/api/DocumentTemplate/{id}", "document template id"),
     "webhook-delete": _delete_action("/api/Webhooks/{id}", "webhook id"),
     "credential-delete": _delete_action("/api/Credentials/{id}", "credential id"),

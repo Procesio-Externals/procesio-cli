@@ -115,8 +115,11 @@ await form.runTrigger('<trigger id>', { orderId: 'NW-1' });   // `data` is $even
 ```
 
 A trigger id is the id of an event: an element's event or one of the form's own (onLoad,
-before / after submit). The designer has a copy button on each; `form-embed` lists them all with
-the element and what each does. A refused request rejects with a `FormError` whose `code` is
+before / after submit). The designer gets a "Copy trigger ID" button on each from ui-builder
+0.202.0 (prod's designer pinned 0.201.0 at 2026-11-30, so it may not show yet); `form-embed` lists
+them all with the element and what each does. `submit()` (ui-builder 1.52) looks for an enabled
+submit button in the form's FOOTER only: one placed in the body is not found. The builder puts
+buttons in the footer by default. A refused request rejects with a `FormError` whose `code` is
 `not-found`, `busy`, `not-allowed`, `failed`, `unsupported`, `no-origin` or `destroyed`.
 
 ## Methods

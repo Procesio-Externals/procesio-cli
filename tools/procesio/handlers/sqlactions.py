@@ -4,27 +4,31 @@ named `@params` bound via the `Parameters config tab`. See tools/procesio/PROCES
 
   sql-scan          list a process's SQL nodes with inline-vs-parameterized status (read-only)
   sql-parameterize  convert one node (--node) or every inline node (--all) -> validate -> PUT
-                    (--dry-run converts + validates but does not PUT; an invalid flow is never PUT)
+                    (--dry-run converts + validates but does not PUT)
   sql-convert       move one node between the Execute Command and Execute Query families, and
                     optionally rebind its Output -> validate + flow-lint -> PUT. Needed whenever a
                     procedure that ends in SELECT sits on a Command node: Command returns
                     rows-affected, so the result set is discarded with no error to show for it.
+
+Both writers go through the surgical save gate (fevalidate.gate_save): a save that ADDS a
+blocking finding (runtime-validator rejection, new designer error, new leftover customData
+placeholder) is refused with exit 2 and nothing written, unless --force; findings the stored
+process already had do not block.
 
 JSON in / JSON out; impure (live client). Thin, validated wrappers over GET/validate/PUT /api/Projects.
 """
 from __future__ import annotations
 
 import argparse
-
 import copy
 
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.dto.process import docwrite
-from tools.procesio.client import VARIABLES_ONLY
-from tools.procesio.errors import ProcesioAPIError, UsageError
+from tools.procesio.errors import UsageError
 from tools.procesio.flowmodel import sqlparam
 from tools.procesio.handlers.common import add_profile_arg
-from tools.procesio.handlers.fevalidate import run_fe_validation, save_flow
+from tools.procesio.handlers.fevalidate import (FORCE_HELP, GATE_RULE, gate_save, record_save,
+                                                save_flow)
 
 
 def _enabled(node: dict) -> bool:
@@ -38,34 +42,18 @@ def _fetch_flow(client, pid: str) -> dict:
     return flow.get("flow") if isinstance(flow, dict) and "flow" in flow else flow
 
 
-def _validate(client, flow: dict):
-    """(is_valid, errors). Empty 200 == valid (mirrors process-validate)."""
-    try:
-        res = client.post("/api/Projects/validate", flow)
-    except ProcesioAPIError as e:
-        det = e.details if isinstance(e.details, dict) else {"body": e.details}
-        return False, det.get("body", det)
-    empty = (not res) or (isinstance(res, dict) and list(res.keys()) == ["raw_text"] and not res["raw_text"])
-    return (True, None) if empty else (False, res)
+def _gate_and_save(client, flow: dict, before: dict, args, result: dict) -> dict:
+    """The shared surgical gate (fevalidate.gate_save), then the save. `before` is the process
+    as it was read: the baseline the edit's findings are compared with, so no second read.
 
-
-def _lint(client, flow: dict) -> list[dict]:
-    """Designer-layer save-blockers the BE validator does not report (same oracle as flow-lint)."""
-    from tools.procesio.handlers.flowlint import _template_sidepanel_ids, lint_flow_dto
-
-    try:
-        tmpl_sp = _template_sidepanel_ids(client)
-    except Exception:  # noqa: BLE001 - catalog unreachable -> lint what does not need it
-        tmpl_sp = {}
-
-    def target_vars_of(fid: str) -> dict:
-        try:
-            r = client.get(f"/api/Projects/{fid}", VARIABLES_ONLY)
-            f = r.get("flow", r) if isinstance(r, dict) else r
-            return {v["id"]: v for v in f.get("variables") or []}
-        except Exception:  # noqa: BLE001 - unreadable target -> can't assert its contract
-            return {}
-    return lint_flow_dto(flow, tmpl_sp, target_vars_of)
+    The mark is stamped from the gate's verdict and then re-read: the platform stores
+    whatever the body carries and never computes this field, so passing the fetched value
+    through would leave a corrected process marked broken."""
+    stamp = gate_save(client, flow, result, force=bool(getattr(args, "force", False)),
+                      dry_run=args.dry_run, stored=lambda: before)
+    if args.dry_run:
+        return result
+    return record_save(result, save_flow(client, flow, flow_id=args.id, valid=stamp))
 
 
 def sql_scan(client, args) -> dict:
@@ -77,6 +65,7 @@ def sql_parameterize(client, args) -> dict:
     if not args.node and not args.all:
         raise UsageError("pass --node <label|id> to convert one node, or --all for every inline SQL node")
     flow = _fetch_flow(client, args.id)
+    before = copy.deepcopy(flow)           # the stored process: the gate's baseline
     if args.all:
         targets = [a for a in flow.get("actions") or []
                    if sqlparam.is_sql_node(a) and sqlparam.is_inline(a) and _enabled(a)]
@@ -95,30 +84,7 @@ def sql_parameterize(client, args) -> dict:
     if not converted:
         result["note"] = "nothing to convert (already parameterized or no inline SQL)"
         return result
-
-    valid, errors = _validate(client, flow)
-    result["isValid"] = valid
-    if not valid:                      # never PUT an invalid flow
-        result["errors"] = errors
-        result["put"] = False
-        return result
-    fe = run_fe_validation(client, flow)
-    result["fe"] = fe
-    if args.dry_run:
-        result["isValid"] = bool(valid and fe["clean"])
-        result["put"] = False
-        result["dry_run"] = True
-        return result
-    # The mark is stamped from the FE+BE verdict and then re-read: the platform stores
-    # whatever the body carries and never computes this field, so passing the fetched
-    # value through would leave a corrected process marked broken.
-    saved = save_flow(client, flow, flow_id=args.id, valid=valid and fe["clean"])
-    result["isValid"] = saved["isValid"]
-    result["stamped"] = saved["stamped"]
-    if "readback_error" in saved:
-        result["readback_error"] = saved["readback_error"]
-    result["put"] = True
-    return result
+    return _gate_and_save(client, flow, before, args, result)
 
 
 def _resolve_variable(flow: dict, key: str) -> str:
@@ -159,45 +125,16 @@ def sql_convert(client, args) -> dict:
         result["put"] = False
         return result
 
-    valid, errors = _validate(client, flow)
-    result["isValid"] = valid
-    if not valid:                      # never PUT an invalid flow
-        result["errors"] = errors
-        result["put"] = False
-        return result
-
     # A different SQL family is a different action: its purpose, its area and the process's
     # purpose are asked for (or confirmed) before anything is validated or written.
     result["documentation"] = docwrite.apply(
         before, flow, {"kind": "behaviour", "node": node.get("id")}, docwrite.parse(args),
         allow=bool(getattr(args, "allow_undocumented", False)), enforce=not args.dry_run)
 
-    # The BE validator does not see designer save-blockers, and "Execute Query with a null Output"
-    # is exactly one of them — the case this conversion is most likely to create.
-    problems = _lint(client, flow)
-    result["lint_clean"] = not problems
-    if problems:
-        result["lint_problems"] = problems
-        result["put"] = False
-        return result
-
-    fe = run_fe_validation(client, flow)
-    result["fe"] = fe
-    if args.dry_run:
-        result["isValid"] = bool(valid and fe["clean"])
-        result["put"] = False
-        result["dry_run"] = True
-        return result
-    # The mark is stamped from the FE+BE verdict and then re-read: the platform stores
-    # whatever the body carries and never computes this field, so passing the fetched
-    # value through would leave a corrected process marked broken.
-    saved = save_flow(client, flow, flow_id=args.id, valid=valid and fe["clean"])
-    result["isValid"] = saved["isValid"]
-    result["stamped"] = saved["stamped"]
-    if "readback_error" in saved:
-        result["readback_error"] = saved["readback_error"]
-    result["put"] = True
-    return result
+    # The runtime validator does not see designer save-blockers, and "Execute Query with a null
+    # Output" (EXECQUERY_NO_OUTPUT) is exactly one of them - the case this conversion is most
+    # likely to create. The gate runs flow-lint's save-blockers with the designer checks.
+    return _gate_and_save(client, flow, before, args, result)
 
 
 def _scan_args(p: argparse.ArgumentParser) -> None:
@@ -211,7 +148,9 @@ def _param_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--node", help="node actionName or id to convert")
     p.add_argument("--all", action="store_true", help="convert every inline SQL node in the process")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
-                   help="convert + validate but do not PUT")
+                   help="convert + validate but do not PUT; reports blocked / blocked_reasons / "
+                        "would_save")
+    p.add_argument("--force", action="store_true", help=FORCE_HELP)
 
 
 def _convert_args(p: argparse.ArgumentParser) -> None:
@@ -223,7 +162,9 @@ def _convert_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--output-variable", dest="output_variable",
                    help="flow variable name or id to bind the node's Output to")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
-                   help="convert + validate + lint but do not PUT")
+                   help="convert + validate + lint but do not PUT; reports blocked / "
+                        "blocked_reasons / would_save")
+    p.add_argument("--force", action="store_true", help=FORCE_HELP)
 
 
 def _convert_args_with_doc(p: argparse.ArgumentParser) -> None:
@@ -237,11 +178,12 @@ ACTIONS = {
         description=("Move one SQL node between the Execute Command and Execute Query families "
                      "(--to) and optionally rebind its Output (--output-variable); validate + "
                      "flow-lint then PUT (--dry-run to preview). A SELECT-ing procedure on a Command "
-                     "node discards its result set silently - this is the fix.")),
+                     "node discards its result set silently - this is the fix." + GATE_RULE)),
     "sql-scan": ActionDef(
         func=sql_scan, add_args=_scan_args, needs_client=True,
         description="List a process's SQL Server actions (Execute Query/Command) with inline-vs-parameterized status."),
     "sql-parameterize": ActionDef(
         func=sql_parameterize, add_args=_param_args, needs_client=True,
-        description="Convert inline N'<%N%>' SQL nodes to safe named-@param binding (--node or --all); validate then PUT (--dry-run to preview)."),
+        description="Convert inline N'<%N%>' SQL nodes to safe named-@param binding (--node or "
+                    "--all); validate then PUT (--dry-run to preview)." + GATE_RULE),
 }

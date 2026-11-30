@@ -365,10 +365,18 @@ variable + action ids - fine, they're only referenced within the one flow. Recip
   (`data:{"isDefault":"default"}`). A **`Stop` takes exactly ONE input port** - if two branches
   both end, you need **two Stop nodes** (validate error 383 "Action has too many input ports").
 
-- **Decisional operators:** only `EQUALS / IS_EMPTY / IS_NOT_EMPTY / IS_TRUE / IS_FALSE` are
-  reliable in this workspace. Numeric `LESS_THAN` / `GREATER_THAN_OR_EQUAL` **throw at validate**
-  ("Decisional action: … Exception was thrown"). For an HTTP-status gate use `Status EQUALS "200"`
-  (WhatsApp/most Cloud APIs return 200 on success) as the success case, default → error branch.
+- **Decisional operators: write the runtime's full operator name.** The numeric operators work:
+  `LESS_THAN` and `GREATER_THAN_OR_EQUAL_TO` on an Integer operand validated and routed correctly
+  on PROD (measured 2026-11-25, one run per branch). The failure this note used to describe as
+  "numeric operators throw at validate" (`Decisional action: … Exception was thrown`, status 100)
+  is what an operator name the runtime does not know produces: `GREATER_THAN_OR_EQUAL` without
+  the `_TO` reproduces it exactly (same date). The names the process builder documents
+  (`dto/process/description.md`) are `EQUALS`, `DOES_NOT_EQUAL`,
+  `GREATER_THAN`, `GREATER_THAN_OR_EQUAL_TO`, `LESS_THAN`, `LESS_THAN_OR_EQUAL_TO`, `CONTAINS`,
+  `DOES_NOT_CONTAIN`, `IS_EMPTY`, `IS_NOT_EMPTY`, `IS_TRUE`, `IS_FALSE`, `BELONGS`,
+  `DOES_NOT_BELONG`. The FE validator does not catch a wrong name; only the back-end validator
+  does. For an HTTP-status gate `Status EQUALS "200"` as the success case, default → error
+  branch, is still the simplest.
   Dual form: `parameters[].value` = `[{id, actionid, condition:[{operator, logicOperator,
   leftOperator:{value:"<%0%>", variable:[…]}, rightOperator:{value:"200", variable:[]}}]}]` and
   a separate default param `{value: <targetActionId>}`; `customData…decisional-case` mirrors it

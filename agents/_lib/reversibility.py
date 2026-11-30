@@ -36,6 +36,11 @@ IRREVERSIBLE_VERBS: tuple[str, ...] = (
     # Runs stored SQL that may be an INSERT, UPDATE or DELETE; the name alone cannot say
     # which, so every run is treated as a write that can lose data.
     "run-saved-statement",
+    # Voiding cancels something another party holds (a signing envelope): it cannot be undone.
+    "void",
+    # Creates AND sends a public signing envelope in one call; "start" alone is too common a
+    # verb to list, so the action is named whole.
+    "signing-public-start",
 )
 
 # The four blast-radius classes worth naming: data loss, money out, message sent,
@@ -49,6 +54,7 @@ _CLASS_OF_VERB: dict[str, str] = {
     "delete": "data-loss", "remove": "data-loss", "purge": "data-loss",
     "drop": "data-loss", "wipe": "data-loss", "archive": "data-loss",
     "run-saved-statement": "data-loss",
+    "void": "third-party-state", "signing-public-start": "message-sent",
     "ban": "third-party-state", "kick": "third-party-state",
     "revoke": "third-party-state", "deactivate": "third-party-state",
 }

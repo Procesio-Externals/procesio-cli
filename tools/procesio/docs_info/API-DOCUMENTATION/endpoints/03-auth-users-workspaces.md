@@ -612,7 +612,7 @@ Located directly under `Controllers/` (file `Application/Controllers/UsersContro
   - `ConnectionId` — `string`, optional — SignalR/connection id (used for async progress; not used by this action).
 - **Responses:**
   - `200 OK` → empty (on success).
-  - `400 Bad Request` → composed flow-error object (when the referral process returns errors), or `"invalid instance"` (string) when the process result is not a `FlowResponseDto`.
+  - `400 Bad Request` → composed flow-error object (when the referral process returns errors), or `"invalid instance"` (string) when the process result is not a `FlowInstanceResponseDto`.
 - **Notes:** Only the `Payload` property is forwarded to the referral process trigger.
 
 ---

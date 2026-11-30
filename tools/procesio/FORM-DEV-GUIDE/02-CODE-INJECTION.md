@@ -17,9 +17,10 @@ to work on first load and then quietly stops.
 stored **AES-encrypted**: CryptoJS `AES.encrypt(text, passphrase)` - i.e. OpenSSL
 AES-256-CBC, key + IV derived by `EVP_BytesToKey(MD5, 1 iteration)`, serialized as
 `base64("Salted__" + salt + ciphertext)`. The passphrase is a **static key, one per
-installation**, stored in the OS credential store per environment
-(`agents-and-tools:procesio:form-code-key@<environment>`, see
-[07](07-DEPLOY-WORKFLOW.md) §3) and never in a file.
+installation**, and it is public: the web app ships it in the JavaScript every browser
+loads. The tool carries PROCESIO's own value (`tools/procesio/form_code_keys.py`), so
+nothing needs storing; see [07](07-DEPLOY-WORKFLOW.md) §3 for client installations and
+overrides.
 
 There is **no plaintext CSS/JS field on the DTO**. The frontend holds `code` as a
 plaintext `{JAVASCRIPT, CSS}` object in memory; the host webapp does the AES step.
@@ -108,8 +109,18 @@ sheet is **not scoped**. So the few rules that must be right from the first fram
 base64 `data:` import at the top of the form CSS:
 
 ```css
-@import url("data:text/css;base64,<base64 of: .pds-c-topbar{display:none!important} html,body{background:#…!important}>");
+@import url("data:text/css;base64,<base64 of: .pds-c-topbar:not(.pup-c-admin--topbar){display:none!important} html,body{background:#…!important}>");
 ```
+
+⚠ **The unscoped sheet also applies in the form DESIGNER** (verified 2026-11-23). The
+designer's own top bar (Back, Save, Preview, Publish) carries the same `pds-c-topbar` class,
+so a bare `.pds-c-topbar{display:none}` hides it while the builder view is open; the code
+view does not render the form CSS, so the bar comes back there. Every admin bar also has
+`pup-c-admin--topbar` (the designer's reads `pds-c-topbar pup-form-builder-topbar
+pup-c-admin--topbar--mode--designer pup-c-admin--topbar`), while the runtime's bar on
+`forms.procesio.app` is `pds-c-topbar topbar`. Exclude the admin class, as above. The same
+goes for any `html` / `body` rule in the import: it lands on the designer page too, so keep
+those rules harmless there or gate them on a class the runtime sets.
 
 Measured on a public form: the topbar node never rendered visibly, not even for one
 100 ms sample. Keep that sheet tiny and generate it in a build step from a readable file.
@@ -279,7 +290,7 @@ Points that matter:
 
 ## 7. Reaching the platform's own model
 
-`window.ProcesioForm` exists at runtime and exposes `.data.fields` - a map of field
+`ProcesioForm` exists in event JavaScript and exposes `.data.fields` - a map of field
 state. It is reachable and occasionally the only way to do something (clearing a
 radio group, for instance, since a radio cannot be un-clicked).
 
@@ -293,9 +304,19 @@ Treat it as a **last resort, not an API**: it is internal, undocumented, and can
 change. Guard every access:
 
 ```js
-var PF = window.ProcesioForm;
+var PF = typeof ProcesioForm !== 'undefined' ? ProcesioForm : null;
 if (PF && PF.data && PF.data.fields) { … }
 ```
+
+⚠ **Name it bare, not as `window.ProcesioForm`** (measured live 2026-11-30 in a button's event
+JS: `typeof window.ProcesioForm` is `"undefined"`, `typeof ProcesioForm` is `"object"`; the cause
+is in form-runtime's `services/triggers/javascript/Sandbox.ts`, unchanged since 2026-03). The
+sandbox runs the event code inside ONE `<script type="module">` after its own prelude, and the
+prelude declares `const ProcesioForm = {...}`: a module-scope binding, which is not a property of
+the window. So `window.ProcesioForm` is `undefined` inside the sandbox too, and a guard written on
+it silently skips the whole block. The same module wrapper makes a top-level `return` a syntax
+error: put an early exit inside an `if` or a function. Fields are keyed by the element name in
+lower case ([09](09-NAVIGATION-AND-HOSTING.md) §5).
 
 **Prefer clicking the real control.** The renderer is Vue-bound: setting
 `input.checked` or `input.value` behind its back styles the control without ever
@@ -333,3 +354,8 @@ designer 1.115, read in the source).
 
 `form-create`, `form-edit`, `form-set-code` and every form write's lint flag a quoted
 `deserialze(` (formlint `lint_form_code_runtime`).
+
+## CSS from a bundled app: `@import` order and a first-frame fallback (measured 2026-11-29)
+
+- A browser honours `@import` only before every other rule of a stylesheet. An installer that concatenates host rules and an app bundle's CSS into one injected `<style>` puts the bundle's Google Fonts `@import` after other rules, and the browser drops it without a message. Load web fonts with a `<link rel="stylesheet">` the installer adds to the parent document's `<head>`.
+- To hide the native form until a drawn page mounts, and still show it if the script never runs, add to the first-frame `data:` import (section 2 above) `html:not(.mounted) body>#app{visibility:hidden;animation:reveal 0s linear 5s forwards}` with `@keyframes reveal{to{visibility:visible}}`, and set the `mounted` class on `<html>` once the app is up.

@@ -70,11 +70,11 @@ def test_a_signer_without_a_spot_places_their_own_when_the_setup_is_editable():
     assert not any("no SIGNATURE spot" in w for w in _lint(el))
 
 
-def test_a_filler_without_a_spot_on_a_locked_setup_is_stuck():
+def test_a_filler_without_a_spot_on_a_locked_setup_places_their_own():
+    # form-runtime v1.34.0 (ui-builder 1.49, PRC-5954): measured on prod 2026-11-30, a public
+    # form's FILLER with no spot and setupEditable off clicks the PDF, signs and can Place again
     el = _locked(_element([{"id": "f", "kind": "FILLER"}], []))
-    out = " | ".join(_lint(el))
-    assert "FILLER signer ['f'] has no SIGNATURE spot" in out
-    assert "setupEditable" in out
+    assert not any("no SIGNATURE spot" in w for w in _lint(el))
 
 
 def test_a_member_without_a_spot_on_a_locked_setup_is_not_stuck():
@@ -108,8 +108,8 @@ def test_inline_pdf_is_flagged():
 
 
 def test_lint_runs_inside_lint_form_data():
-    el = _locked(_element([{"id": "f", "kind": "FILLER"}], []))
-    assert any("no SIGNATURE spot" in w for w in formlint.lint_form_data({"elements": [el]}))
+    el = _element([{"id": "f", "kind": "FILLER"}], [_spot("s1", "ghost")])
+    assert any("names party 'ghost'" in w for w in formlint.lint_form_data({"elements": [el]}))
 
 
 # -- form-signing-upload-document ---------------------------------------------------

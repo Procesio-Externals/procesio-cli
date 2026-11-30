@@ -63,15 +63,17 @@ def _advise(action: str, result):
 def collect_actions() -> dict[str, ActionDef]:
     from tools.procesio import autogen
     from tools.procesio.handlers import (
-        auth_actions, catalog, customaction_ops, datastore_ops, datatype_ops,
+        auth_actions, catalog, census, customaction_ops, datastore_ops, datatype_ops,
         dto_actions, environment_admin, files,
-        flowgraph, form_chains, form_code, form_element, form_embed, form_events, form_queries,
-        form_signing,
+        flowgraph, form_chains, form_code, form_designer, form_element, form_embed, form_events,
+        form_queries,
+        form_replica, form_signing, form_signing_public,
         form_update, formprocess, generic,
         layout, usageguide,
         process_docs, process_layout, process_naming, process_screenshot, processes,
         profile_admin,
         flowlint, fevalidate, nodeparams, resource_ops, schedules, sqlactions, transport,
+        aat,
     )
     # Curated / management actions: ergonomic, hand-written, well-tested.
     curated: dict[str, ActionDef] = {}
@@ -86,6 +88,8 @@ def collect_actions() -> dict[str, ActionDef]:
     curated.update(catalog.ACTIONS)
     curated.update(transport.ACTIONS)
     curated.update(schedules.ACTIONS)
+    # PROCESIO AI (dashboard assistant, AAT): send a turn / goal, wait, measure.
+    curated.update(aat.ACTIONS)
     # Data Store: user-defined dynamic tables — metadata + row CRUD + CSV jobs.
     curated.update(datastore_ops.ACTIONS)
     # DTO sub-tools: <component>-create / <component>-edit (deterministic builders).
@@ -107,6 +111,8 @@ def collect_actions() -> dict[str, ActionDef]:
     curated.update(process_docs.ACTIONS)
     # See a live process in the Process Designer (headless, the profile's own sign-in).
     curated.update(process_screenshot.ACTIONS)
+    # Press Save / Publish on a live form in the Form Designer (the profile's own sign-in).
+    curated.update(form_designer.ACTIONS)
     # What a web page needs to embed a form with the PROCESIO form SDK.
     curated.update(form_embed.ACTIONS)
     # Bulk-rename a live process's canvas actions (default "Node"/"Call API" labels).
@@ -126,13 +132,20 @@ def collect_actions() -> dict[str, ActionDef]:
     # form-level JS layer where the designer cannot see them.
     curated.update(form_element.ACTIONS)
     curated.update(form_signing.ACTIONS)
+    # Public signing envelopes for an outside signer: anonymous create/submit/send, the token in
+    # Credential Manager, status and void with the owner's session.
+    curated.update(form_signing_public.ACTIONS)
     # Arbitrary safe save: GET a live form, deep-merge a Data patch (and/or override
     # name/status/state), PUT the accepted DTO — the general form-save form-edit isn't.
     curated.update(form_update.ACTIONS)
     # A form's saved Data Store queries: read them, change one in place, run one.
     curated.update(form_queries.ACTIONS)
+    # A local replica that runs a form's real chains offline (login-gated steps, headless).
+    curated.update(form_replica.ACTIONS)
     # SQL Server action hardening: scan + convert inline <%N%> SQL to parameterized (@param) binding.
     curated.update(sqlactions.ACTIONS)
+    # Workspace census inputs: dump every definition; who calls a process (read-only).
+    curated.update(census.ACTIONS)
     # Surgical single-parameter edits on a live designer-built flow (endpoint/timeout/SQL/script):
     # read the parameter surface, patch one literal, regenerate the designer layer, validate, PUT.
     curated.update(nodeparams.ACTIONS)

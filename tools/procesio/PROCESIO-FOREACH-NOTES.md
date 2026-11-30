@@ -235,3 +235,7 @@ iteration** binding the loop ITEM's data-model attributes. Concretely:
   hash and retry only while `t < 3`; otherwise one bad row is re-sent on every run.
 - **The For Each `Action timeout` caps at 600** (designer `LIMIT_RANGE` error above that); keep the batch
   small enough to finish inside it.
+
+## A dependent sequence of API calls from one process (measured 2026-11-29)
+
+- A planner Node inside For Each can drive a sequence of API calls in which each call depends on the previous answer and needs its own signature or token. Each pass, the Node reads the last answer and emits the next request (or "done"), a Call API sends it, and the next pass plans again. Decisional and Join inside the For Each body are accepted. This keeps a remote record in step (find it, create it if missing, then update its lines and its stage) without one action per possible step.

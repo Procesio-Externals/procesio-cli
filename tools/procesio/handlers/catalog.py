@@ -4,8 +4,10 @@ connection credentials, and API keys. All are safe GETs over exact v1.19 paths.
 from __future__ import annotations
 
 import argparse
+import re
 
 from tools.procesio.actiondef import ActionDef
+from tools.procesio.errors import UsageError
 from tools.procesio.flowmodel import families
 from tools.procesio.handlers.common import add_paging_args, add_profile_arg
 
@@ -72,9 +74,144 @@ def _actions_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--by-family", dest="by_family", action="store_true",
                    help="(default already groups by family; kept for back-compat)")
     p.add_argument("--family", help="return only one family's actions")
+    p.add_argument("--template",
+                   help="one action template's INPUT and OUTPUT property labels (with type, "
+                        "data type, required, list, setting id, select options, side-panel "
+                        "settings): an action name (case-insensitive; a name two templates share "
+                        "returns both) or an actionId; comma-separated for several. A few KB, "
+                        "where --full is ~280KB. These labels are what a process build binds by")
+
+
+# Setting `direction` in an action template (the SDK's BEDecorator IOProperty): 1 input,
+# 2 input and output (a value the action reads and rewrites, e.g. a list it appends to),
+# 3 output. Settings of type `ignore` / `auto` are written by the engine and never bound.
+_DIRECTIONS = {1: "inputs", 2: "in_out", 3: "outputs"}
+_ENGINE_TYPES = {"ignore", "auto"}
+_PANEL_TYPES = {"side-pannel", "side-panel"}
+_GUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def _type_names() -> dict:
+    """{data type GUID: name} for the platform primitives and procesio built-in models."""
+    try:
+        from tools.procesio.dto import refdata
+        pt = refdata.platform_types()
+    except (OSError, ValueError):
+        return {}
+    return {d["id"]: d["name"] for d in (pt.get("procesio") or []) + (pt.get("primary") or [])
+            if d.get("id") and d.get("name")}
+
+
+def _setting_row(s: dict, names: dict, panel: str | None = None) -> dict:
+    dt = s.get("dataTypeId")
+    row = {"label": s.get("label"), "type": s.get("type"),
+           "dataType": names.get(dt, dt), "isList": bool(s.get("isList")),
+           "required": bool(s.get("isRequired")), "id": s.get("id")}
+    if panel:
+        row["panel"] = panel
+    opts = s.get("options")
+    if isinstance(opts, list) and opts:
+        row["options"] = [o.get("value", o.get("name")) if isinstance(o, dict) else o
+                          for o in opts[:25]]
+    if s.get("value") not in (None, "", [], {}) and not isinstance(s.get("value"), (list, dict)):
+        row["default"] = s.get("value")
+    return row
+
+
+def template_view(t: dict, names: dict | None = None) -> dict:
+    """One action template reduced to its property labels, grouped by direction. A side panel's
+    settings (Call API's Configure Request, Call Subprocess's configuration) are listed with
+    `panel` naming it, because that is where most of such an action's inputs and outputs live."""
+    names = _type_names() if names is None else names
+    out = {"name": t.get("name"), "actionId": t.get("actionId"),
+           "family": families.classify(t.get("name")),
+           "description": t.get("description") or families.describe(t.get("name")),
+           "inputs": [], "outputs": [], "in_out": [], "engine": [], "other": []}
+
+    def put(s: dict, panel: str | None = None) -> None:
+        row = _setting_row(s, names, panel)
+        if s.get("type") in _ENGINE_TYPES:
+            out["engine"].append(row)
+        else:
+            out[_DIRECTIONS.get(s.get("direction"), "other")].append(row)
+
+    for cfg in t.get("configuration") or []:
+        for s in cfg.get("settings") or []:
+            if not isinstance(s, dict):
+                continue
+            value = s.get("value")
+            if s.get("type") in _PANEL_TYPES and isinstance(value, list):
+                for sub in value:
+                    if isinstance(sub, dict) and (sub.get("label") or sub.get("type")):
+                        put(sub, panel=s.get("label"))
+                continue
+            put(s)
+    for k in ("in_out", "engine", "other"):
+        if not out[k]:
+            out.pop(k)
+    return out
+
+
+def _actions_of(res) -> list:
+    """The template list of a GET /api/Actions answer: {actions: [...]}, or a bare list (the
+    endpoint answers [] when nothing matches)."""
+    items = res.get("actions") if isinstance(res, dict) else res
+    return [a for a in (items if isinstance(items, list) else []) if isinstance(a, dict)]
+
+
+def _find_templates(client, ref: str) -> tuple[list, str]:
+    """(templates, how) for one --template value: an actionId, else an exact name (every
+    template carrying it), else the single template whose name contains it. Stock actions come
+    from the name-filtered catalog (small); custom actions (connectors) from the workspace's
+    custom list, which the stock catalog does not carry."""
+    ref = ref.strip()
+    if _GUID_RE.match(ref):
+        one = client.get(f"/api/Actions/{ref}")
+        if isinstance(one, dict) and one.get("actionId"):
+            return [one], "id"
+        custom = _actions_of(client.get("/api/Actions/node",
+                                        {"getFullAction": "true", "isCustom": "true"}))
+        hit = [a for a in custom if str(a.get("actionId", "")).lower() == ref.lower()]
+        if hit:
+            return hit, "id"
+        raise UsageError(f"--template {ref}: no action template has this actionId")
+    low = ref.lower()
+    stock = _actions_of(client.get("/api/Actions", {"actionFilter": ref, "getFullAction": "true"}))
+    exact = [a for a in stock if str(a.get("name", "")).strip().lower() == low]
+    if exact:
+        return exact, "name"
+    custom = _actions_of(client.get("/api/Actions/node",
+                                    {"getFullAction": "true", "isCustom": "true"}))
+    exact = [a for a in custom if str(a.get("name", "")).strip().lower() == low]
+    if exact:
+        return exact, "name"
+    partial = [a for a in stock + custom if low in str(a.get("name", "")).lower()]
+    if len(partial) == 1:
+        return partial, "partial"
+    if partial:
+        raise UsageError(f"--template {ref!r} matches no action exactly and {len(partial)} "
+                         "partially; pass one of: "
+                         + ", ".join(sorted({str(a.get('name')) for a in partial})[:20]))
+    raise UsageError(f"--template {ref!r}: no action template with this name; list the names "
+                     "with list-actions-catalog (optionally --filter <part of the name>)")
+
+
+def _template_result(client, spec: str) -> dict:
+    names = _type_names()
+    out = []
+    for ref in [r for r in spec.split(",") if r.strip()]:
+        found, how = _find_templates(client, ref)
+        for t in found:
+            view = template_view(t, names)
+            if how == "partial":
+                view["matched"] = f"partial match for {ref.strip()!r}"
+            out.append(view)
+    return {"result": {"count": len(out), "templates": out}}
 
 
 def list_actions_catalog(client, args) -> dict:
+    if getattr(args, "template", None):
+        return _template_result(client, args.template)
     q = {"actionFilter": args.action_filter,
          "getFullAction": "true" if args.full else None}
     res = client.get("/api/Actions", q)
@@ -93,7 +230,9 @@ def list_actions_catalog(client, args) -> dict:
              "desc": families.describe(name)})
     if args.family:
         return {"result": {args.family: buckets.get(args.family, [])}}
-    return {"result": {"families": buckets}}
+    return {"result": {"families": buckets,
+                       "hint": "property labels are not in this view: list-actions-catalog "
+                               "--template <name> gives one action's input and output labels"}}
 
 
 def list_connections(client, args) -> dict:
@@ -130,7 +269,9 @@ ACTIONS = {
     ),
     "list-actions-catalog": ActionDef(
         func=list_actions_catalog, add_args=_actions_args, needs_client=True,
-        description="List the action/connector catalog (GET /api/Actions).",
+        description="List the action/connector catalog (GET /api/Actions): compact by family. "
+                    "--template <name or actionId> for one action's input/output property "
+                    "labels (the names a build binds by); --full for the raw ~280KB catalog.",
     ),
     "list-connections": ActionDef(
         func=list_connections, add_args=_search_args, needs_client=True,

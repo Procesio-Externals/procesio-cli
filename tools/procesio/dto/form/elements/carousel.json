@@ -1,0 +1,307 @@
+{
+ "id": "1e2b72ba-f05c-5ce5-9196-b9b4edccb626",
+ "category": "structure",
+ "type": "carousel",
+ "configs": [
+  {
+   "id": "c828378a-beae-5b0c-b991-a6617802b9ef",
+   "key": "slides",
+   "label": "Slides",
+   "category": "content",
+   "subCategory": "general",
+   "type": "slide-list",
+   "value": [
+    "Slide 1",
+    "Slide 2",
+    "Slide 3"
+   ]
+  },
+  {
+   "id": "7d336837-ff08-5389-9218-86c6dda6e551",
+   "key": "showArrows",
+   "label": "Show arrows",
+   "category": "content",
+   "subCategory": "general",
+   "type": "toggle",
+   "value": true,
+   "exposed": true
+  },
+  {
+   "id": "cb9a0fba-f0f7-5077-93b6-3ba95a681b91",
+   "key": "arrowsPosition",
+   "label": "Arrows position",
+   "placeholder": "Select arrows position",
+   "category": "content",
+   "subCategory": "general",
+   "type": "select",
+   "value": "bottom",
+   "exposed": true,
+   "options": [
+    {
+     "name": "Bottom, by the indicators",
+     "value": "bottom"
+    },
+    {
+     "name": "Sides of the slide",
+     "value": "sides"
+    },
+    {
+     "name": "Over the slide",
+     "value": "overlay"
+    }
+   ]
+  },
+  {
+   "id": "db8587bf-27eb-510e-8b25-05535f4ab453",
+   "key": "showIndicators",
+   "label": "Show slide indicators",
+   "category": "content",
+   "subCategory": "general",
+   "type": "toggle",
+   "value": true,
+   "exposed": true
+  },
+  {
+   "id": "3f815edd-5ce9-59f9-9c95-1a9d7d8b4e2b",
+   "key": "indicatorStyle",
+   "label": "Indicator style",
+   "placeholder": "Select indicator style",
+   "category": "content",
+   "subCategory": "general",
+   "type": "select",
+   "value": "dots",
+   "exposed": true,
+   "options": [
+    {
+     "name": "Dots",
+     "value": "dots"
+    },
+    {
+     "name": "Lines",
+     "value": "lines"
+    },
+    {
+     "name": "Counter (2 / 4)",
+     "value": "counter"
+    }
+   ]
+  },
+  {
+   "id": "868caa9d-a21a-59a4-9989-40bb300718d9",
+   "key": "controlsAlignment",
+   "label": "Controls alignment",
+   "placeholder": "Select controls alignment",
+   "category": "content",
+   "subCategory": "general",
+   "type": "select",
+   "value": "center",
+   "exposed": true,
+   "options": [
+    {
+     "name": "Left",
+     "value": "start"
+    },
+    {
+     "name": "Center",
+     "value": "center"
+    },
+    {
+     "name": "Right",
+     "value": "end"
+    }
+   ]
+  },
+  {
+   "id": "73fd4fb6-966b-547d-856b-12b4cce30932",
+   "key": "loop",
+   "label": "Loop",
+   "tooltip": "Go from the last slide back to the first, and the other way",
+   "category": "content",
+   "subCategory": "general",
+   "type": "toggle",
+   "value": false,
+   "exposed": true
+  },
+  {
+   "id": "6abd9e93-95e6-5139-a095-0c2cab2fe8d0",
+   "key": "swipe",
+   "label": "Swipe and mouse drag",
+   "tooltip": "Move between slides by swiping on a touch screen or dragging with the mouse",
+   "category": "content",
+   "subCategory": "general",
+   "type": "toggle",
+   "value": true,
+   "exposed": true
+  },
+  {
+   "id": "dc415d5b-1a37-5fef-9436-90cdfa7596da",
+   "key": "autoplay",
+   "label": "Autoplay",
+   "tooltip": "Moves to the next slide on its own. It pauses under the pointer, and stops once the user moves into the carousel; a Pause button is shown",
+   "category": "content",
+   "subCategory": "general",
+   "type": "toggle",
+   "value": false,
+   "exposed": true
+  },
+  {
+   "id": "a269fe67-b910-5f68-a200-91d3e24751a9",
+   "key": "autoplayInterval",
+   "label": "Autoplay interval (s)",
+   "placeholder": "5",
+   "category": "content",
+   "subCategory": "general",
+   "type": "number-input",
+   "value": 5,
+   "exposed": true,
+   "min": 1,
+   "max": 60
+  },
+  {
+   "id": "285e8191-471a-5ce9-a4fd-c96ef831e5b9",
+   "key": "transitionEffect",
+   "label": "Transition effect",
+   "placeholder": "Select transition effect",
+   "category": "content",
+   "subCategory": "general",
+   "type": "select",
+   "value": "slide",
+   "exposed": true,
+   "options": [
+    {
+     "name": "Slide",
+     "value": "slide"
+    },
+    {
+     "name": "Fade",
+     "value": "fade"
+    },
+    {
+     "name": "Zoom",
+     "value": "zoom"
+    },
+    {
+     "name": "Cover",
+     "value": "cover"
+    },
+    {
+     "name": "Flip",
+     "value": "flip"
+    },
+    {
+     "name": "None",
+     "value": "none"
+    }
+   ]
+  },
+  {
+   "id": "78d21163-bd71-5976-9065-71beea077fcd",
+   "key": "transitionDuration",
+   "label": "Transition duration (ms)",
+   "placeholder": "450",
+   "category": "content",
+   "subCategory": "general",
+   "type": "number-input",
+   "value": 450,
+   "exposed": true,
+   "min": 0,
+   "max": 3000
+  },
+  {
+   "id": "6764fe88-45af-5b3b-aff2-edf0660ff28d",
+   "key": "visible",
+   "label": "Visible",
+   "category": "content",
+   "subCategory": "general",
+   "type": "toggle",
+   "value": true,
+   "exposed": true
+  },
+  {
+   "id": "fce323d0-5272-5a18-8e55-50ad6cf4fac7",
+   "key": "name",
+   "label": "Name",
+   "placeholder": "Element name",
+   "category": "content",
+   "subCategory": "general",
+   "type": "copyable-input",
+   "value": "Carousel",
+   "hasTopDivider": true,
+   "exposed": true,
+   "events": [
+    "EMIT_ELEMENTS_UPDATE"
+   ]
+  },
+  {
+   "id": "4396cf9d-8c51-5614-a96a-d78963b5b778",
+   "key": "id",
+   "label": "ID",
+   "placeholder": "Add ID here",
+   "category": "content",
+   "subCategory": "general",
+   "type": "copyable-input",
+   "value": "carousel",
+   "exposed": true
+  },
+  {
+   "id": "1d5a4e35-f945-5fe1-a361-cab816771ff6",
+   "key": "activeSlideIndex",
+   "label": "Active slide index",
+   "category": "content",
+   "subCategory": "controls",
+   "type": "hidden",
+   "value": 0,
+   "exposed": true
+  },
+  {
+   "id": "645bee48-9152-5efa-a0d4-be8f0ee5864a",
+   "key": "onSlideChangeEvents",
+   "label": "onSlideChange",
+   "tooltip": "$event variable stores the index of the active slide (starting from 0)",
+   "category": "content",
+   "subCategory": "events",
+   "type": "field-events",
+   "value": null
+  },
+  {
+   "id": "aaadd56e-801e-5063-892c-4b61ec2d12e2",
+   "key": "goToPreviousSlide",
+   "label": "Go to previous slide",
+   "category": "content",
+   "subCategory": "general",
+   "type": "function",
+   "value": "",
+   "exposed": true
+  },
+  {
+   "id": "b7ee03c3-ca62-585d-9638-1923563b9e17",
+   "key": "goToNextSlide",
+   "label": "Go to next slide",
+   "category": "content",
+   "subCategory": "general",
+   "type": "function",
+   "value": "",
+   "exposed": true
+  },
+  {
+   "id": "6ca03446-1e33-5725-b670-ed683afedb39",
+   "key": "style",
+   "label": "Style",
+   "category": "styling",
+   "subCategory": "general",
+   "type": "hidden",
+   "value": []
+  },
+  {
+   "id": "fa4cd167-4457-5b5c-9ebd-c153049170a2",
+   "key": "class",
+   "label": "CSS Classes",
+   "category": "styling",
+   "subCategory": "general",
+   "type": "hidden",
+   "value": []
+  }
+ ],
+ "parentId": null,
+ "section": "body"
+}

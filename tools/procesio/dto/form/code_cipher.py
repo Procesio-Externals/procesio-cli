@@ -4,8 +4,9 @@ PROVEN against real exports (2026-06-25): `Data.code` is `JSON.stringify({JAVASC
 CSS})` encrypted with CryptoJS `AES.encrypt(text, passphrase)` — i.e. OpenSSL-compatible
 AES-256-CBC, key+IV derived from the passphrase + an 8-byte random salt via EVP_BytesToKey
 (MD5, 1 iteration), output = base64("Salted__" + salt + ciphertext). The passphrase is a
-static key stored in Credential Manager (agents-and-tools:procesio/form-code-key) — it is
-NEVER hard-coded here. Decrypting any real export's `code` with that key yields
+static, public key, one per installation, resolved by form_code_keys.key_for (versioned for
+PROCESIO's own installations, overridable from Credential Manager); this module only takes it
+as an argument. Decrypting any real export's `code` with that key yields
 `{"JAVASCRIPT": "...", "CSS": "..."}`.
 
 The frontend (ui-builder) only holds `code` as a plaintext `{JAVASCRIPT, CSS}` object and

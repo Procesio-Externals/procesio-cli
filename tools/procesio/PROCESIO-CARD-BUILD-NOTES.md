@@ -97,7 +97,7 @@ variables **by name**, and check `size` is present and non-zero.
 ## 7. Form-level CSS is NOT a low-risk surface. A bad `Data.code` blob kills the form
 
 Form-level CSS and JavaScript share one storage slot: `Data.code`, AES-encrypted with the
-`procesio / form-code-key` passphrase. It is tempting to treat CSS as the safe half of that
+installation's public form-code passphrase (`form_code_keys.py`). It is tempting to treat CSS as the safe half of that
 pair, on the reasoning that the worst a stylesheet can do is look wrong. That is not the
 failure mode.
 
