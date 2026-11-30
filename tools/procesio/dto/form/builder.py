@@ -1808,11 +1808,13 @@ def _public_url_after_save(client, dto, ctx, workspace_id=None) -> dict | None:
                 getattr(client, "profile", None) or {}).get("workspace_id")
     from tools.procesio import config as pconfig
     # a slug made from the form name may already be taken (names repeat, slugs are unique in a
-    # workspace): then the form id's first block tells the two apart. A chosen slug stays.
+    # workspace) or still be refused: then a shorter one ending in the form id's first block
+    # is tried. A chosen slug stays.
     derived = wanted["Url"] == publicurl.slug(dto.get("Name"))
     report = publicurl.ensure(client, form_id, workspace_id, wanted["Url"],
                               pconfig.forms_base(getattr(client, "profile", None)),
-                              fallback_slug=f"{wanted['Url']}-{str(form_id)[:8]}" if derived else None)
+                              fallback_slug=publicurl.fallback_slug(wanted["Url"], form_id)
+                              if derived else None)
     ctx["_public_url"] = report
     validation = ctx.get("_validation")
     if isinstance(validation, dict):
@@ -1921,8 +1923,10 @@ def _persist_check(dto, stored) -> list[str]:
             out.append("publicUrl: the form was saved without a public link: the server did not "
                        "create the custom URL (its answer is under validation.after_save). A "
                        "slug is unique in a workspace, so one another form uses is refused "
-                       "(\"Duplicate Entry\"): run a form-edit with publicUrl set to another "
-                       "slug, or create the record with post-customurl-formtemplate.")
+                       "(\"Duplicate Entry\"), and one longer than "
+                       f"{publicurl.MAX_SLUG} characters is refused as \"Invalid request\": run "
+                       "a form-edit with publicUrl set to another slug, or create the record "
+                       "with post-customurl-formtemplate.")
     return out
 
 

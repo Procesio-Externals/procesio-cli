@@ -905,12 +905,16 @@ custom URL record (`POST /api/CustomUrl/FormTemplate`), and the form's own `Cust
 ignored by the POST and the PUT.
 **Rule.** Pass `publicUrl: true` (a slug from the form name) or `publicUrl: "<slug>"` in the
 `form-create` config. The link comes back under `validation.after_save` (`link`, `tiny`,
-`by_id`, `resolves`) and in the read-back's `customUrl`. Three things the server decides:
+`by_id`, `resolves`) and in the read-back's `customUrl`. What the server decides:
 - a **personal workspace** cannot hold a custom URL (`"Not working on workspace."`); its link is
   `<forms host>/forms/<form id>#00000000-0000-0000-0000-000000000000`;
 - a **slug is unique in a workspace**: one another form uses is refused (`"Duplicate Entry.
   Please provide unique data."`). A slug made from the name is retried once with the form id's
   first block; a slug you chose is not changed;
+- a **slug is at most 32 characters**: a longer one is refused with the generic `"Invalid
+  request. Provided resource is not able to be created or modified."`, which never names the
+  length. A slug made from the name is cut at a word boundary to fit; a slug you pass that is
+  longer is refused before the form is saved;
 - the forms host comes from the environment (`forms_base`), so a DEV form gets a DEV link.
 
 ### A link "works" because it answers 200

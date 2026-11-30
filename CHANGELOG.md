@@ -184,6 +184,10 @@ there, not here.
 ### Fixed
 - `form-delete` removed the form but left its custom URL record, so the slug stayed taken. It
   deletes the record too and reports it.
+- A form with a long name got no public link: the server takes a custom URL slug of at most 32
+  characters and refuses a longer one with an error that does not mention the length. The slug
+  made from the name is now cut at a word boundary to fit, a taken or refused one is retried once
+  with the form id, and an explicit slug over 32 characters is refused before the form is saved.
 - `form-add-element` could not wire an event that runs one of the form's saved queries, and
   left an existing field's name unresolved in an event map. Both now resolve against the live form.
 - A saved statement declared a script's own variables (`SET @x`) as parameters, which broke the
