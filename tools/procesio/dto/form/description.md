@@ -400,12 +400,16 @@ Applies to EVERY field reference: visibility toggles, submit-button hide/show, f
   **`<forms host>/forms/{id}#{workspaceId}`** (a bare `/forms/{id}` without the hash has no
   workspace and shows "Form not found"). A personal workspace cannot hold a CustomUrl
   ("Not working on workspace."): its link is the one by id with all zeros. A slug is unique in
-  a workspace ("Duplicate Entry. Please provide unique data."). A long slug can be refused too:
-  one of 39 characters made from a long form name answered "Invalid request. Provided resource is
-  not able to be created or modified.", while an 11-character slug for the same form was accepted
-  (production, 2026-11-30; the exact limit is not measured), so keep `publicUrl` slugs short or
-  pass one explicitly. The forms host answers 200 for
-  any path; `GET <web api>/{tinyUrl}` is what proves a tiny URL (200 + the form, 404 when unknown).
+  a workspace ("Duplicate Entry. Please provide unique data."). **A slug is at most 32
+  characters** (measured on production, 2026-11-30): 32 is accepted and 33 is refused, the same
+  for letters only and for a mix of `-`, `_`, digits and capitals, so it is the length and not
+  the characters. The refusal is HTTP 400 with `statusCode` 502 and the generic words "Invalid
+  request. Provided resource is not able to be created or modified.", which never mention the
+  length. `publicUrl: true` cuts the name-derived slug at a word boundary to fit, and when the
+  server still refuses it (as a duplicate or with those words) tries one shorter slug ending in
+  the form id's first block, reported as `slug_taken` / `slug_refused`. A slug passed explicitly
+  is never changed; one over 32 characters is refused before the form is saved. The forms host
+  answers 200 for any path; `GET <web api>/{tinyUrl}` is what proves a tiny URL (200 + the form, 404 when unknown).
 - **Deleting a form does not delete its public link** (measured on production, 2026-11-30).
   `DELETE /api/FormTemplate/{id}` leaves the CustomUrl record in place: it still reads back with
   `GET /api/CustomUrl/FormTemplate/{formId}`, its slug stays taken in the workspace (a later form

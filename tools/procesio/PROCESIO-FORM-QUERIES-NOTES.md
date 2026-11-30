@@ -499,7 +499,7 @@ Measured on Main-PROD against Data Store on MySQL 8.0.46, building an app whose 
 16. **The REST row viewer shows `CreatedById` / `UpdatedById` as the user's display name**, not the id that SQL sees.
 17. **Tool gaps found:**
     - (closed 2026-11-30) `form-add-element` could not wire a QUERY event, because its build context held no saved queries. It now reads them from the live template, where a GET keeps them at the top level (`form["queries"]`, not inside `Data`), and resolves the event's maps against the live form, so the control and its event land in one save.
-    - (closed 2026-11-30) `form-set-saved-statement` without `--parameters` declared every `@name` in the SQL, script variables included (`SET @u`), which broke the script. It now leaves out every assigned name (SET lists, `INTO @a, @b`, `@a :=`); helios-procesio's `formspec.parameters` calls the same helper.
+    - (closed 2026-11-30) `form-set-saved-statement` without `--parameters` declared every `@name` in the SQL, script variables included (`SET @u`), which broke the script. It now leaves out every assigned name (SET lists, `INTO @a, @b`, `@a :=`); a tool that builds saved statements for its own forms should call the same helper (`dto/form/queries.script_variables`) rather than parse `SET` itself.
 18. **Measuring from Python on Windows**: each new HTTPS connection from a cold `requests` session can take over a second, so a parallel test run on a cold pool shows 1.3-1.8 s answers that belong to the client. Warm one connection per worker first.
 
 ## MySQL traps in saved queries and Query Store: dates, NULLs, booleans, collation, paging (measured 2026-11-29)

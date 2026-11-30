@@ -10,11 +10,30 @@ there, not here.
 ## [Unreleased]
 
 ### Added
-- `solution-spec`: a skill that turns a build or design request into a complete, coded
-  implementation specification before anything is built. It runs an intake, asks only the
-  pivotal questions, decides the rest by inference and marks how each decision reverses,
-  flags what only a person can answer, and writes a build-ready spec against a sixteen-point
-  rubric. Published to procesio-cli from Agents-and-Tools.
+- PROCESIO AI from the command line: `aat-ask`, `aat-goal`, `aat-status`, `aat-cancel`,
+  `aat-sessions` and `aat-settings` send a chat turn or an autonomous goal to PROCESIO AI, wait
+  for it, and return the answer with its status changes and timing. `PROCESIO-AAT-NOTES.md`
+  covers the API, its limits and what testing showed.
+- Public signing envelopes for a signer with no PROCESIO account. The `form-signing-public-*`
+  actions (create, submit, send, start, status, void) prepare and send an envelope on a public
+  form's signing element over the API, before the signer opens anything. A form that is private,
+  unpublished or disabled is refused up front.
+- `form-replica` draws a form from its own definition and runs its real chains (load, element
+  triggers, scripts, data maps, process runs) against a local server that answers from a mocks
+  file, so a step a public visitor cannot reach can be tested headless. Nothing leaves the machine.
+- `form-designer-save` opens a form in the Form Designer with the profile's sign-in and presses
+  Save, and Publish with `--publish`, checking each against the request the designer sends.
+  Nothing is clicked without `--confirm`.
+- `workspace-dump` writes every process and form of a workspace as raw JSON with an index, and
+  `process-callers` lists what calls a process: forms (element and trigger), subprocess calls,
+  webhooks and schedules. The agent's `audit --all` sums a whole workspace, including the
+  processes nothing calls.
+- Forms can have a carousel and its slides (the ui-builder 1.51 goldens), and `formlint` flags a
+  carousel inside another carousel, which the designer refuses.
+- The form kit's runtime is tested in a real headless browser.
+- The `solution-spec` skill turns a build request into a complete, coded implementation spec
+  before anything is built. It asks only the questions that decide the design and flags the
+  choices it made for the rest. It writes the spec and stops there; it does not build.
 - The form guide covers a form in two languages: the default language stays in the HTML, a native
   field's label is changed on the text node that holds its text (the renderer surrounds it with empty
   nodes and a comment), the platform's title suffix and `<html lang>`, and a remembered choice.
@@ -115,6 +134,25 @@ there, not here.
   prod offers.
 
 ### Changed
+- The process audit counts error-port edges per action family (Call API, SFTP, SQL) instead of
+  searching the flow for the word "error", and keys actions on their template id, since half the
+  actions of an export have no template name. New findings: inline SQL, disabled nodes, a
+  Decisional with no default branch or with the error port as default, an external call with no
+  error port.
+- Every surgical process writer (the node, variable, rename, SQL and relayout actions) refuses a
+  save that adds a blocking finding unless `--force`. `process-create` and `process-edit` return
+  the gate report.
+- Credential labels: `credential-edit` sends the current label back, since the server clears a
+  label a full update leaves out, and a label is at most 50 characters, as the server enforces
+  (the schema said 255).
+- The form-code passphrase ships with the tool: PROCESIO's web app serves it before sign-in, so
+  `form-get-code`, `form-set-code` and `form-create` work with nothing stored.
+- `formlint` no longer warns that a public form's signer with no signature spot is stuck:
+  form-runtime v1.34.0 lets them place their own.
+- Notes cover the 2026-11-16/17 production release (Web-Api v3.3.0, form-runtime v1.34.0,
+  Action-Core 2.2 hosts): how Call API builds the URL on a REST credential (a relative endpoint
+  goes under the base path, an absolute one on the base origin is sent as written, another
+  origin is refused), the sub-workspace limit, and the form guide's new pitfalls.
 - The Claude Code plugin is now skills only. The plugin directory refuses a local MCP server,
   scripts and package files from an organization it has not Verified, so `plugin/` no longer
   starts the server: its README gives the one command that adds it
@@ -144,6 +182,19 @@ there, not here.
 - Notes cover the Web-Api v2.79.1 and v2.80.0 step and the later production changes.
 
 ### Fixed
+- `form-delete` removed the form but left its custom URL record, so the slug stayed taken. It
+  deletes the record too and reports it.
+- A form with a long name got no public link: the server takes a custom URL slug of at most 32
+  characters and refuses a longer one with an error that does not mention the length. The slug
+  made from the name is now cut at a word boundary to fit, a taken or refused one is retried once
+  with the form id, and an explicit slug over 32 characters is refused before the form is saved.
+- `form-add-element` could not wire an event that runs one of the form's saved queries, and
+  left an existing field's name unresolved in an event map. Both now resolve against the live form.
+- A saved statement declared a script's own variables (`SET @x`) as parameters, which broke the
+  script at every run. Assigned names are left out now.
+- `form-create` and `form-edit` passed a data-model path on a map row (such as
+  `instance.currentUser.id`) through as plain text, so the process received the words. They
+  resolve it now.
 - `form-edit` kept a form's own events but left them pointing at the elements it replaced,
   so an onLoad read filled nothing after an edit. It now points them at the rebuilt elements by
   name, and warns about one whose element is gone.

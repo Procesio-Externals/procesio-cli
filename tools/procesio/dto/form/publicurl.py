@@ -26,6 +26,13 @@ Deleting the form does NOT delete its record (measured on production 2026-11-30)
 still reads back by the form id, its slug stays taken in the workspace, and its tiny URL
 answers 400 instead of 404. The record is removed by its own id, so form-delete reads it
 first (`lookup`) and removes it after the form is gone (`release`).
+
+A slug is at most 32 characters (MAX_SLUG, measured on production 2026-11-30, the same for
+letters only and for a mix of '-', '_', digits and capitals): a longer one answers 400 with
+`{"statusCode": 502, "value": "Invalid request. Provided resource is not able to be created
+or modified."}`, words that do not mention the length. So a slug made from the form name is
+cut at a word boundary to fit, and a slug the caller chose that is too long is refused before
+the form is saved.
 """
 from __future__ import annotations
 
@@ -40,20 +47,49 @@ TYPE_ENTITY = 3        # CustomUrlType.Entity
 # The Web API's anonymous launch routes take every first segment except these
 _RESERVED = {"api", "internal", "health"}
 _SLUG_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+# The longest slug the server takes; one character more is refused with INVALID_WORDS
+MAX_SLUG = 32
+INVALID_WORDS = "Invalid request. Provided resource is not able to be created or modified."
 PERSONAL_NOTE = ("a personal workspace cannot hold a custom URL (the server answers "
                  "\"Not working on workspace.\"), so the form's public link is the one by id")
 
 
+def trim(text: str, limit: int = MAX_SLUG) -> str:
+    """`text` cut to at most `limit` characters, at the last '-' or '_' that fits so no word
+    is broken. A cut that would keep less than half the limit (one very long word) is made at
+    the limit instead, since a two-letter slug is worth less than a broken word."""
+    text = str(text or "")
+    if len(text) <= limit:
+        return text
+    if text[limit] in "-_":                       # a word ends exactly at the limit
+        return text[:limit].rstrip("-_")
+    head = text[:limit]
+    cut = max(head.rfind("-"), head.rfind("_"))
+    if cut >= limit // 2:
+        return head[:cut].rstrip("-_")
+    return head.rstrip("-_")
+
+
 def slug(text: str) -> str:
-    """A URL slug from a form name: lowercase words joined by hyphens."""
+    """A URL slug from a form name: lowercase words joined by hyphens, at most MAX_SLUG
+    characters (cut at a word boundary)."""
     out = re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-")
-    return out or "form"
+    return trim(out) or "form"
+
+
+def fallback_slug(base: str, form_id) -> str:
+    """The second slug for a name-derived one the server refused: `base` cut so that '-' and
+    the form id's first block still fit in MAX_SLUG. The id block keeps apart two forms whose
+    names give the same slug."""
+    suffix = "-" + str(form_id or "")[:8]
+    return f"{trim(base, MAX_SLUG - len(suffix)) or 'form'}{suffix}"
 
 
 def requested_slug(value, form_name: str) -> str | None:
     """The slug a config's `publicUrl` asks for: true -> from the form name, a string -> that
-    slug, false / absent -> None. A slug with spaces or slashes, or one of the Web API's own
-    route names, is refused before anything is saved."""
+    slug, false / absent -> None. A slug with spaces or slashes, one of the Web API's own
+    route names, or one longer than MAX_SLUG is refused before anything is saved: the server
+    would refuse it only after the form exists."""
     if value in (None, False, ""):
         return None
     if value is True:
@@ -67,6 +103,11 @@ def requested_slug(value, form_name: str) -> str | None:
                          f"'_' only (no spaces, no '/')")
     if text.lower() in _RESERVED:
         raise UsageError(f"publicUrl {text!r} is a Web API route name; pick another slug")
+    if len(text) > MAX_SLUG:
+        raise UsageError(f"publicUrl {text!r} is {len(text)} characters; the server takes a slug "
+                         f"of at most {MAX_SLUG} (a longer one is refused as \"{INVALID_WORDS}\"). "
+                         f"Pick a shorter slug, or pass publicUrl: true for one made from the "
+                         f"form name, which is cut to fit")
     return text
 
 
@@ -201,6 +242,12 @@ def _duplicate(error_text: str) -> bool:
     return "duplicate" in error_text.lower()
 
 
+def _invalid(error_text: str) -> bool:
+    # measured on production 2026-11-30: a slug longer than MAX_SLUG. The words are generic,
+    # so an environment with a lower limit, or another rule, answers the same
+    return "not able to be created or modified" in error_text.lower()
+
+
 def ensure(client, form_id: str, workspace_id, wanted_slug: str, forms_base: str,
            fallback_slug: str | None = None) -> dict:
     """Give the form its public link, creating the custom URL record when it has none.
@@ -211,9 +258,11 @@ def ensure(client, form_id: str, workspace_id, wanted_slug: str, forms_base: str
     saved, and losing its id over a link would be worse.
 
     A slug is unique in a workspace: one another form already uses is refused with
-    "Duplicate Entry. Please provide unique data.". When the caller let the slug be made from
-    the form name, `fallback_slug` is tried once in its place (and reported under
-    `slug_taken`); a slug the caller chose is never changed."""
+    "Duplicate Entry. Please provide unique data.". A slug the server will not take for
+    another reason (longer than MAX_SLUG, measured) is refused with INVALID_WORDS. When the
+    caller let the slug be made from the form name, `fallback_slug` (see `fallback_slug()`,
+    shorter than MAX_SLUG) is tried once in its place on either refusal, reported under
+    `slug_taken` or `slug_refused`; a slug the caller chose is never changed."""
     ws = workspace_id or ZERO_WORKSPACE
     report: dict = {"slug": wanted_slug}
     if personal(ws):
@@ -230,8 +279,9 @@ def ensure(client, form_id: str, workspace_id, wanted_slug: str, forms_base: str
         except ProcesioAPIError as e:
             error = api_error_text(e)
             record = None
-            if fallback_slug and fallback_slug != wanted_slug and _duplicate(error):
-                report["slug_taken"] = wanted_slug
+            retry = fallback_slug and fallback_slug != wanted_slug
+            if retry and (_duplicate(error) or _invalid(error)):
+                report["slug_taken" if _duplicate(error) else "slug_refused"] = wanted_slug
                 try:
                     record = _unwrap(client.post("/api/CustomUrl/FormTemplate",
                                                  {**body, "url": fallback_slug}))

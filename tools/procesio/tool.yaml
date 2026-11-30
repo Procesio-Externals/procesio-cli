@@ -2956,7 +2956,7 @@ actions:
           - type: boolean
           - type: string
             minLength: 1
-          description: 'opt-in: after the save, create the form''s public link (a custom URL record, POST /api/CustomUrl/FormTemplate) unless it has one. true = a slug made from the form name, a string = that slug. The reachable link is the server''s tinyUrl on the environment''s forms host; the report is under validation.after_save (link, tiny, by_id, resolves) and the read-back''s customUrl. A personal workspace cannot hold a custom URL: its link is <forms host>/forms/<form id>#00000000-0000-0000-0000-000000000000'
+          description: 'opt-in: after the save, create the form''s public link (a custom URL record, POST /api/CustomUrl/FormTemplate) unless it has one. true = a slug made from the form name (cut at a word boundary to the server''s 32-character limit; when the server still refuses it, one shorter slug ending in the form id''s first block is tried), a string = that slug, used as given and refused before the save when it is longer than 32 characters. The reachable link is the server''s tinyUrl on the environment''s forms host; the report is under validation.after_save (link, tiny, by_id, resolves) and the read-back''s customUrl. A personal workspace cannot hold a custom URL: its link is <forms host>/forms/<form id>#00000000-0000-0000-0000-000000000000'
         assignees:
           type: array
         theme:
