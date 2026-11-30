@@ -115,10 +115,17 @@ Action-Core 2.2.0 (tagged 2026-11-03) only adds members, and a 2.1.0 package kee
   the dropdown then lists only credentials with that label. Never put a secret here: the value is
   stored and served unencrypted.
 
-None of this works on prod yet. Action-Execution and Process-Execution have 2.2.0 on `main` with
-no tag, Web-Api has it in v3.3.0-rc.2 (upload codes 270 to 273 start there), and the designer
-change is in user-playground v1.117.0-rc.2. What prod does today is measured in the Action-Core v2.2.0 part
-of the v3.1.0 / v3.2.0 wave section in `PROCESIO-API-NOTES.md`.
+On prod since 2026-11-16: Action-Execution v3.2.0, Process-Execution v3.2.0, Web-Api v3.3.0
+(upload codes 270 to 273) and Test-Action v2.2.0 all reference Action-Core 2.2.0
+(`procesio-release core-pins` says `can_move`), and the designer (user-playground v1.117.0+) fills
+the New Credential form from `CredentialDefaults` and filters the dropdown by label. A package built
+on 2.2.0 should therefore load on prod; that is read from the hosts' build files, not yet measured
+with a package. Action-Execution v3.2.0 also ports Process-Execution's HTTP client verbatim, so a
+custom action's REST calls follow the same rules as Call API (the credential-origin rule, headers
+reset per request, no `/v1//x` double slash) and an object body is serialized with
+`IgnoreDateSetting`, so date-like strings are sent as written. On-prem hosts move on their own
+schedule. The 2.1-era behaviour is in the Action-Core v2.2.0 part of the v3.1.0 / v3.2.0 wave section
+in `PROCESIO-API-NOTES.md`.
 
 ## What upload refuses (measured on prod, 2026-11)
 

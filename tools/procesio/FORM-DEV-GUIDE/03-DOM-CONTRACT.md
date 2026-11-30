@@ -448,6 +448,65 @@ inside carries the element's `id` config as its DOM `id` and most configs as att
   shown once the field is left. No spinner, no arrow-key or wheel stepping, and `min` / `max`
   are not applied.
 
+### Two languages on one form (measured on a public form, 2026-11)
+
+- **Keep the default language in the paragraph HTML** and mark each element whose whole text is translatable
+  with `data-i18n="key"` (`data-i18n-alt`, `data-i18n-aria` for attributes). The page reads correctly before
+  the script runs; the script swaps the text on every refresh, which also covers a paragraph the renderer redraws.
+- **A native field's label is not one text node.** The renderer writes `<label>` as empty text nodes, the
+  text, more empty nodes and a comment it anchors to (`"", "", "Name", "", <!---->, ""`). Change the first text
+  node that has text. Writing `firstChild` adds a second copy of the label, and `textContent` deletes the comment
+  the renderer relies on. Placeholders are plain attributes.
+- **The platform owns two document properties.** It appends ` - PROCESIO` to `document.title` (keep the suffix
+  when you replace the title) and leaves `<html lang="en">` whatever the form's language: set it.
+- **Remember the choice in `localStorage`, under a key of your own.** Every public form shares the forms
+  origin, so a generic key leaks between forms. Read it inside `try`: storage can be blocked. A `?lang=` in the
+  address works as a shareable override.
+- **Text that comes from a Data Store** gets optional columns per language, with the default language as the
+  fallback when one is empty, so the owner can translate gradually. A process whose answer carries codes instead
+  of display names lets the page show its own language on the confirmation.
+
+### Two languages in an app the form hosts (measured 2026-11-30)
+
+Measured on a bundled single-page app mounted in a form, and on two public forms built from the same codebase.
+
+- **No translated text at module scope.** A constant computed at import keeps the language of that moment. An
+  exported label map keeps its shape for importers when each label becomes a getter:
+  `get label() { return t('ns.key') }` on an object, `Object.defineProperty(arr, 1, { get })` on a `[code, label]`
+  pair. Destructuring, indexing, `Object.entries` and `Object.values` all call the getter, so code that maps over
+  the export keeps working.
+- **A language switch that remounts the screens races the last save.** With the shell keyed on the language, the
+  new screen reads the record while the old instance's save is still in flight, then shows the old state or reports
+  a conflict with the user's own save. Keep in-flight saves in a module-level map by record id at unmount, and have
+  the next instance await it before its first read. A leave guard that only starts the flush is not enough: a
+  synchronous guard cannot await it.
+- **Translate process and saved-query messages where they are shown, not where they are written.** Keep the
+  server's text in the error, so code that compares messages keeps working, and map it at display time: the exact
+  text, then a template, then a text per error code, then the original. A message built with `CONCAT` matches as a
+  template: escape the fixed parts, turn each variable part into a lazy group, anchor both ends, try the templates
+  with the most fixed text first, and translate the captured parts again (they are often messages themselves; a
+  few levels deep is enough).
+- **Code inlined into a process cannot import the page's translation core** (a module the page shares with a Node
+  or Scripting action). Leave its messages in one language and translate them on the page by their shape, taking
+  the variable parts (an address, a placeholder name) from the fields the function returns.
+- **A process that answers in one fixed language** (the document's, for one): list the exact texts it can send, in
+  each language, and map them to keys. Keep a number embedded in a message (read it from the answer's data when the
+  answer carries it), and show an unknown text as it came, so a wording change degrades to the original, never to a
+  blank. Keep a message in component state as its meaning (a key or the raw answer), not as the rendered string, so
+  a message already on screen follows a switch.
+- **A stored value that travels on** (a channel or a reason that is copied into a CRM note) keeps its stored form in
+  every language. Only the option's label is translated, and whatever shows the stored value maps it back to a label.
+- **A sentence with bold parts:** call `t(key)` without variables, so the `{name}` placeholders stay in, split on
+  them and put elements in their place.
+- **A page that shows a document to sign** defaults to the document's language when the visitor has not chosen: the
+  signer is not a platform user, and the document's language is the best signal of what they read. Start in the
+  remembered choice or the platform default while the document loads, then switch without storing anything; only a
+  click on the switch is remembered. Keep the consent sentence next to the checkbox in the language the server
+  records with the signature, because a translated sentence would record one text and show another. Add a one-line
+  note in the page language under it instead.
+- **Several forms from one codebase:** register the translation namespaces explicitly in each public entry module
+  (a glob import puts every namespace in every bundle), then grep the built file for a string only the app has.
+
 ## 6. Responsive and reduced motion
 
 Side-by-side columns truncate every label on a phone. Cover both layout modes - 

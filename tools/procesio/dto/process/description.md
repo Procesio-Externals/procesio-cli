@@ -106,6 +106,23 @@ shapes are re-fitted after every such change, and `node-insert` re-tidies the ne
 free canvas first. `put-projects` (a raw PUT) enforces nothing but reports the documentation of
 what it sends.
 
+### The validation gate, for create, edit and the surgical writers
+
+`process-create` and `process-edit` run the FE (designer) + BE validation gate before they write
+and refuse a blocking error with `validation_failed` (exit 2) unless `--force`. Both return the
+gate's report as `validation` (`fe`, `be`, `blocked`, `forced`), and so does `--dry-run`, which
+reports instead of refusing: `forced` says whether `--force` was passed and `would_save` whether
+the real call would write.
+
+The surgical writers in `handlers/nodeparams.py` (`node-*`, `variable-*`, `process-rename`) hold
+the same bar for what they CHANGE: a save that adds a blocking finding (the runtime validator
+rejects the process, a new designer error such as `CODE_ERROR_SCOPE`, a new leftover customData
+placeholder) is refused with `validation_failed`, exit 2, nothing written, the full report in
+`details`. `--force` saves it anyway, stamped invalid. Designer findings and placeholders the
+stored process already had do not block, so a process saved half-built stays editable; the
+result counts them under `fe_preexisting`. A dry run reports `blocked`, `blocked_reasons` and
+`would_save` instead of refusing.
+
 ### Changes made by hand in the designer
 
 The designer keeps nothing extra in a process, so every save the tool makes records, in this
@@ -134,7 +151,29 @@ set/kept/stale/missing/generic, `areas`, `findings`). Read it back with `process
 
 - **onError** - `{"id":"call","action":"Call API","params":{…},"onError":"handler"}`
   routes the action's error port to `handler` and captures the error in an
-  ErrorDataModel variable. (Start/Stop/Join/ForEach have no error port.)
+  ErrorDataModel variable named `<id>_error` (here `call_error`). (Start/Stop/Join/ForEach
+  have no error port.) Other actions of the SAME config bind it by that name, whole or by
+  attribute: `{"var": "call_error", "path": ["message"]}` (attributes `message`, `code`,
+  `actionName`); the builder registers it before any binding is resolved. A declared
+  variable of the same name is refused. Not into a `Node`'s `Code`: the designer refuses an
+  error variable there (`CODE_ERROR_SCOPE`). Copy what you need into a plain variable with
+  Map Data first, `{"action": "Map Data", "mapData": {"errText": {"var": "call_error",
+  "path": ["message"]}}}`, then bind that (verified live 2026-11-25: the handler's string
+  output carried the failed call's message).
+- **Map Data** (`{"id": "set", "action": "Map Data", "mapData": {...}}`) - assign values to
+  process variables, the designer's "Map Process Variables". Two forms:
+  `{"<destVarName>": source}`, or `[{"to": "<destVarName>" | {"var": "obj", "path":
+  ["attr"]}, "from": source}]` when the destination is an attribute. A source is a LITERAL
+  (bare string/number/boolean, or `{"value": x}`) or `{"var": name[, "path": [...]]}` to copy
+  a variable or one of its attributes. Destinations resolve BY NAME at build time, so a typo is
+  refused instead of assigning nothing. Literals are stored as text, as the designer stores
+  them (`7` -> `"7"`, `true` -> `"true"`, an object or list -> its JSON text), and the runtime
+  converts them to the destination's type: verified live 2026-11-25 into an Integer (7), a
+  String, a Json (`{"a": 1}`) and a list of Json (`[1, 2, 3]`), and a variable copied into
+  another. Use it instead of a script or a string action used as a setter. Unnamed, the node is
+  labelled `Set <variables>`. Runtime row: `{id, source: {value, variable}, destination: {id,
+  variableId, attribute}}`, the bindings inline (the parameter-level `Variable` stays empty);
+  designer row `{id, destination: <varId[.attrId]>, source: <varId[.attrId] | literal>}`.
 - **Join** - `{"id":"j","action":"Join"}` converges branches (accepts many inputs);
   wire each branch into it, then `j`→stop. Pinned to the flow-control Join template.
 - **Scripting** (verified live 2026-06-29) - inputs inject by index `<%0%>`
@@ -180,8 +219,8 @@ set/kept/stale/missing/generic, `areas`, `findings`). Read it back with `process
     2026-10). Read the id from `datastore-list` first.
   - **`dsMap`** (Set Values, Insert/Update) - `{"<columnName>": binding}` per column. A bare string/number is a **LITERAL**; use `{var}` / `{var,path}` / `{value}` otherwise. The row targets its column **by NAME**. Supply EVERY required column (a missing required column fails at run: `required column '<c>' cannot be null`); system columns (`CreatedOn`/`UpdatedById`/…) are auto-filled. `InsertRows` writes **element 0 of a list only** - there is no native batch, so loop a `For Each` to write many rows.
   - **`dsWhere`** (Where, Select/Update/Delete) - `[{"column","op","value"}]` ANDed, or `{"logic":"and|or","conditions":[…]}`. `op` is a decisional operator name (`equals`, `notEquals`, `contains`, `greaterThan`, …). The runtime value is an ARRAY of `InputDataStoreDecisional` (the SAME condition tree a rule `Decisional` uses - left operand is the column literal, right is the value/variable), **not** the REST filter group. A SELECT with no `dsWhere` returns ALL rows.
+  - **Outputs:** bind `Result Rows` to a **list of Json** variable (`json` + `isList: true`). An older platform build refused a list variable there with HTTP 500 `Nullable object must have a value.` and took only a non-list one; since 2026-10-29 the list binding saves, validates and runs, and it is the better one: the non-list binding still runs, but the designer shows a red "data type mismatch" under `Result Rows` (it expects `list<Json>`). `Total Count` takes an **Integer** (a `number` variable fails back-end validation), and `Affected Rows` (Integer) reads an insert/update/delete count. The stores themselves are managed with the `datastore-*` tool actions (create store, add/get/delete rows).
 - **Query Store node** (`{"action":"Query Store","queryStore":{"sql":…,"params":{…},"timeout":…,"resultRows":…,"totalCount":…}}`) - a MySQL script over the workspace's Data Stores: one statement, or several separated by `;` that run as one batch with no transaction (since v3.0.0, 2026-10). At most one statement may return rows and a misspelled `@param` silently reads as NULL. User variables (`SET @v = …`) work. A text variable compares directly with a text column in `utf8mb4_0900_ai_ci` (stores since Data-Store v3.1.0, and older ones once the installation ran its conversion script; prod did on 2026-11-03), which is NO PAD (trailing spaces count). Where `SELECT COLLATION(col)` still answers `utf8mb4_general_ci`, that comparison fails unless it adds `COLLATE utf8mb4_0900_ai_ci`. Measured 2026-10-22 and 2026-11-03. Supported statements: SELECT/WITH/JOIN/GROUP BY plus INSERT/UPDATE/DELETE/REPLACE (reads AND writes). In `sql`, write a table as `{{ds:StoreNameOrId}}` and a column as `{{col:StoreNameOrId.ColNameOrId}}` (each becomes an id-bound chip resolved live from Data Store metadata, or pass a GUID), a parameter as `@name` (bound via `params`, injection-safe), and system columns (`CreatedOn`/`CreatedById`/…) by plain name. `params` maps each `@name` -> a binding (bare = LITERAL; `{var[,path]}`/`{value}` otherwise). `timeout` 60-1800 (default 1800). `resultRows` -> a **list-of-Json** variable, `totalCount` -> an **Integer** (rows returned, or rows affected for a write). INSERT/REPLACE must set `CreatedById`+`UpdatedById` (a user GUID param); a LIST param uses `JSON_CONTAINS(@l, JSON_QUOTE(col))` / `col MEMBER OF (CAST(@l AS JSON))`, never `IN (@l)`. Verified live end-to-end. Full contract: `PROCESIO-QUERY-STORE-NOTES.md`.
-  - **`Result Rows`** output must bind a **NON-LIST** variable (a `list`-typed var → HTTP 500 `Nullable object must have a value.`); it still returns the rows as a list. Bind `Affected Rows` (int) to read an insert/update/delete count. Managed with the `datastore-*` tool actions (create store, add/get/delete rows).
 - **For Each (loop body)** - give a `For Each` action an `id`, then mark each body
   action with `parent:"<forEachId>"`. The body actions are parented to the loop frame
   (`ParentId` = the For-Each node) and the For-Each renders as an `area`. A `For Each`
@@ -193,7 +232,10 @@ set/kept/stale/missing/generic, `areas`, `findings`). Read it back with `process
   op, right?, logic?}]}, {to, default:true}]`. `op` is a STRING operator: `IS_NOT_EMPTY` /
   `IS_EMPTY` (left only), `EQUALS` / `DOES_NOT_EQUAL`, `CONTAINS` / `DOES_NOT_CONTAIN`,
   `GREATER_THAN[_OR_EQUAL_TO]`, `LESS_THAN[_OR_EQUAL_TO]`, `IS_TRUE` / `IS_FALSE`,
-  `BELONGS` / `DOES_NOT_BELONG`. Each case AND the default get a branch port; a case that
+  `BELONGS` / `DOES_NOT_BELONG`. The numeric ones compare numbers when the operand is a
+  number variable: `LESS_THAN` and `GREATER_THAN_OR_EQUAL_TO` on an Integer validated and
+  routed correctly (live, 2026-11-25). Write the full name: `GREATER_THAN_OR_EQUAL_TO`, not
+  `GREATER_THAN_OR_EQUAL`. Each case AND the default get a branch port; a case that
   skips work should route to a `Join` that the happy path also reaches (Stop takes one input).
   Example "do nothing unless cod arrives": `{"action":"Decisional","branches":[{"name":"Are
   cod","to":"work","when":[{"left":{"var":"cod"},"op":"IS_NOT_EMPTY"}]},{"to":"join","default":true}]}`.
@@ -233,8 +275,10 @@ set/kept/stale/missing/generic, `areas`, `findings`). Read it back with `process
   fanned, error handlers on a low lane, For-Each frames sized to their body.
 - **Every save is arranged.** A create AND an edit lay the whole canvas out with the
   default arrangement: the classic engine with clustering (long chains fold into shelves,
-  error/default branches drop perpendicular). The live-edit actions (`node-*`,
-  `sql-parameterize`, `rename-actions`, the FE fix) arrange through the same save path.
+  error/default branches drop perpendicular). `sql-parameterize`, `rename-actions` and the FE
+  fix arrange through the same save path. The surgical `node-*` / `variable-*` writers do NOT:
+  they answer only for what they change, so the canvas stays as it is (`node-insert` places
+  only the new action).
   Opt out to protect a hand-arranged canvas: `process-edit --keep-layout` (= `relayout:
   "new"`: existing actions keep their positions, only new ones are placed), or
   `PROCESIO_KEEP_LAYOUT=1` for every save. `relayout`: `"all"` | `"none"` | `"new"` |

@@ -506,14 +506,29 @@ def _type_hint(setting, types: dict, dt_by_id: dict) -> str:
     """Name the expected vs actual type. "Error: data type mismatch." alone does not
     say WHAT to change; a real case (2026-07-30) was Call API's `Response Status`,
     which needs an **integer** variable — binding a `number` failed with only that
-    opaque text, once as an FE warning and again as a BE error."""
+    opaque text, once as an FE warning and again as a BE error.
+
+    The hint must not claim more than was measured. The back end refuses SOME mismatches
+    on save (that integer output) and accepts others: a list variable bound into a Node's
+    `Code` input, typed Object, saved and ran (2026-11-25). A script's code input takes any
+    value - a list or object injects as a JSON literal - so for a code-editor input the
+    warning is advisory, and the hint says so instead of sending the caller to retype a
+    variable that works."""
     expected = _dt_label(dt_by_id, _g(setting, "dataTypeId", "DataTypeId"),
                          bool(_g(setting, "isList", "IsList", default=False)))
     actual = [_dt_label(dt_by_id, _g(dt, "id", "Id")) for dt in (types.get("scalar") or [])]
     actual += [_dt_label(dt_by_id, _g(dt, "id", "Id"), True) for dt in (types.get("list") or [])]
     got = ", ".join(a for a in actual if a) or "nothing"
-    return (f"binds {got}; this property expects {expected}. Retype the variable (or "
-            f"rebind) to match — the BE validator rejects the same mismatch on save.")
+    if _g(setting, "type") == "code-editor":
+        return (f"binds {got}; this script input is typed {expected}. Advisory: a script's "
+                f"code input takes any value (a list or object injects as a JSON literal), and "
+                f"the back end accepts this binding on save and at run time. The designer "
+                f"shows it as a warning only.")
+    return (f"binds {got}; this property expects {expected}. The designer shows this as a "
+            f"warning. The back end refuses some mismatches on save (an integer output "
+            f"bound to a number variable) and accepts others, so check the back-end result "
+            f"(`validation.be`, or process-validate) before retyping; retype the variable "
+            f"(or rebind) when it refuses.")
 
 
 def _default_datatype_check(action, setting, var_by_id, dt_by_id) -> list[dict]:

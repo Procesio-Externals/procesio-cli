@@ -172,6 +172,11 @@ stores a DIFFERENT guid, silently. Round-tripping needs either a bound parameter
   `BINARY(16)`, so MySQL raises `1406 Data too long` and the platform reports *"values exceed the
   maximum allowed length"*, which points at the wrong thing. `UUID_TO_BIN('...')` fits, but see
   the byte order above before using it.
+- **text taken out of a JSON parameter fails the same way.** `INSERT ... SELECT JSON_UNQUOTE(JSON_EXTRACT(
+  CAST(@payload AS JSON), '$.owner'))` into a `CreatedById` column is a 36-character string into 16
+  bytes, and the step reports the same misleading length message. When a script node works out
+  whose id a write carries, have it return that id as its own variable and bind it as `@owner`;
+  never read the id back out of the JSON the rows travel in.
 - **copying a text column into it fails the same way** (`SET g = SUBSTRING(v,1,36)` is still 36
   bytes). Move such values with one parameterised UPDATE per row, and clear the text column in a
   SEPARATE statement, because a Guid parameter and a String column in one statement is the very
@@ -991,3 +996,176 @@ is what makes the next reader believe otherwise.
   a "nothing left behind" check written that way proves nothing.
 - **A primary key does not stop two spellings of one value.** Text dates `2026-12-26` and `26.12.2026` are different
   keys, so a rule that accepts both has to look for both.
+- **A key can span several columns, and the key of a store with rows can grow in place.** `datastore-create` takes
+  `isPrimaryKey` on two columns; a repeated pair is refused with 409 `A row with the specified key already exists.
+  (code 1006)`. To add a column to an existing key: `datastore-update` with the new column (the rows keep NULL in
+  it), fill it on every row, then a second `datastore-update` that marks it `isPrimaryKey` and `isRequired`. The rows
+  are kept. That is how a store becomes per location or per tenant without a copy the owner has to learn again.
+
+## A store column holding WALL CLOCK next to columns holding UTC: state the frame, per column
+
+A store can legitimately mix frames. In one booking workspace the meetings table holds UTC
+instants, while the exclusion table that blocks out periods holds the ORGANISER's wall clock,
+because a blocked period is stated the way a person states it ("no bookings after four") and
+must not move when the zone offset changes.
+
+Everything that reads such a table has to compare in that column's own frame. The slot
+generator converts each meeting instant to wall clock before subtracting the buffer, and pushes
+the exclusion bounds through unconverted - which looks like a missing conversion and is in fact
+the correct one. The booking guard does the same thing in SQL: it compares the meeting against
+the UTC start/end, and the exclusion rows against a separately computed LOCAL start/end.
+
+**Why it matters, and the trap it sets for a test.** A test that writes UTC into a wall-clock
+column sees the block land exactly one zone offset away: the period asked for is still offered,
+and a neighbouring period silently disappears. Both symptoms read as "the feature is enforced
+nowhere", which is the opposite of the truth and invites a fix to working code.
+
+**How to apply:**
+
+* name the frame in the column's own documentation, not only in the code that reads it; a
+  column called `StartsAt` says nothing about which clock it is on
+* a test writes in the column's frame and asserts on the slot that frame maps to - so a block
+  written as local 16:00 must remove the slot whose local time is 16:00, which is a different
+  UTC string
+* before calling such a feature broken, check whether the value you supplied means what the
+  column means. Reading the comparison in BOTH consumers settles it: two consumers that agree
+  on an unconverted comparison are telling you the stored frame
+* when one writer is a form and the other is a test, the form is the authority on the frame
+
+## A per-actor quota makes every later refusal assertion in a suite pass for the wrong reason
+
+A system that caps how many open items one actor may hold ("you already have the maximum number
+of upcoming bookings") answers with a refusal that looks exactly like the refusal a rule under
+test would produce. A suite that reuses one actor for every write starts collecting that refusal
+part-way through, and from there on each `assert refused` passes while testing nothing.
+
+Seen in a booking suite: once three upcoming bookings existed for one email address, the checks
+for "a booking inside the buffer gap is refused" and "a booking inside a blocked period is
+refused" both passed on the quota message, and the one case that genuinely mattered was never
+exercised.
+
+**How to apply:**
+
+* one actor per write in a suite - a distinct address, account or key per case, derived from the
+  case name so the rows stay identifiable for teardown
+* assert on WHY, not only that it was refused: pin the refusal to the rule under test by
+  matching its message, and add a companion check that the quota's message is NOT what came back
+* when a suite's teardown matches on the actor, match on a shared suffix rather than one literal
+  value so per-case actors are still swept
+
+## Testing a rule against LIVE external state: derive the expected answer, never hardcode it
+
+A flow whose availability depends on an external diary, a remote inventory or any state someone
+else edits cannot be tested with hardcoded expectations. A suite that books "13:00 on the test
+day" passes on Monday and fails on Tuesday because a real entry appeared, and the failure reads
+as a product fault - the refusal message is genuine, only the premise is stale. Choosing a far
+future date does not help: recurring entries reach years out, and the quietest day in a diary
+is usually quiet only this week.
+
+**The shape that holds.** Read the system's own answer first, then assert the DELTA the rule
+under test should produce:
+
+* take the list of what is on offer BEFORE the write
+* pick the item to act on from that list, rather than naming one
+* compute the expected result from the before-list (the first offer at or after end + gap),
+  so an unrelated busy stretch sits in both sides of the comparison and cancels out
+* when the before-list has nothing to compare against, FAIL with "nothing to probe" rather
+  than passing - a skipped case must never look like a satisfied one
+
+**Corollary for the shape of the grid itself.** An assertion that the offers run on one fixed
+step is wrong on any day the external state punches a hole in: the right invariant is that every
+gap is a MULTIPLE of the step. And a day the external state fills completely offers nothing at
+all, which is the filter working, so "at least one offer" does not belong in that assertion.
+
+### The before-list is not a source for the AFTER expectation when the write moves the lattice
+
+The previous rule says to derive expectations from the system's own answer. There is one place
+that backfires. A generator that walks a window in steps and, on meeting a busy stretch, jumps
+the cursor to the END of that stretch rather than to the next step, produces offers that are not
+on a fixed lattice: the write under test changes where the offers sit, not only which are
+missing. Reading "the next offer after X" off the BEFORE list then names a time the generator
+will never produce once the write lands, and the test fails on correct behaviour.
+
+Two consequences:
+
+* **Assert the invariant, which is a bound, not a point.** The rule "a later meeting may not
+  start before this one ends plus the gap" is a LOWER BOUND. Assert `earliest >= end + gap`
+  always; that is the whole of what the rule promises, and it cannot be satisfied by accident.
+* **Add the equality only where the surrounding state allows it.** Check
+  `earliest == end + gap` only when that exact moment was on offer before the write, which is
+  the cheap proxy for "nothing else blocks it". Without that guard, the equality is really an
+  assertion about the diary.
+
+Same reasoning retires "every gap is a round multiple of the step": where the cursor resumes at
+a busy stretch's end, a gap can be any number of minutes. The invariant that survives is that
+no two offers overlap, i.e. every gap is at least the slot duration.
+
+## A long live suite will lose the network mid-run: its own cleanup must be a verdict, never a raise
+
+A suite that exercises a hosted system takes minutes to tens of minutes and makes hundreds of
+calls, so a transport error (`NameResolutionError`, `ConnectionResetError`, a dropped TLS
+connection) is not an edge case: it is a certainty over a few runs. Where it lands is random.
+A straight `try: scenarios... finally: teardown()` loses two things at once when it lands, and
+loses them in the worst possible pairing:
+
+* **the report** - every verdict already earned is discarded, because the exception propagates
+  out of the runner and the tool emits an error object instead of the results; and
+* **the cleanup** - teardown is itself a sequence of network calls, so the same outage that
+  killed the scenario kills the cleanup a line later, and the `finally` cannot save it.
+
+The run then ends with no evidence and a dirty system, which is the one outcome a cleanup block
+exists to prevent. Three structural rules:
+
+* **Guard each scenario, not the suite.** Wrap every scenario so a raise becomes a recorded
+  failed check ("the scenario ran to completion", with the exception type and message as its
+  detail) and the next scenario still runs. One blip then costs one verdict instead of all of
+  them, and the failure reads as what it is rather than as a product fault.
+* **Retry each teardown step, and record a step that will not finish.** A step gets a few
+  attempts with a pause, then a failed check that names the recovery action. A cleanup step is
+  the LAST place to let an exception escape, and a step that fails must not skip the steps
+  after it: they clean different things.
+* **Give everything the run writes a marker, and record the ids as well.** A booking gets a
+  test address, a blocked period a reason string, an entry pushed to an external system a
+  marker in its title. A scenario removing what it created is the normal path, but that removal
+  is a network call too, so the run also keeps the ids and teardown removes whatever is still
+  standing. Then one standalone sweep action can find and remove the remains of any run,
+  whatever stage it died at, and match on the whole record rather than one column so the sweep
+  keeps working when a column is renamed.
+
+The tell that this is the failure you are looking at, rather than a broken guard: breadth. A
+broken rule fails the checks that read it; an outage fails everything from one point onward, and
+the last line in the log before the traceback names the scenario it landed in.
+
+## In a suite that writes, a list of available options is live only at the moment it is read
+
+A read-then-write suite against a scheduling or inventory system usually captures the available
+options once, early, and hands that list to the scenarios that follow. That is safe only while
+nothing changes the availability in between, and in this kind of suite two things do: the suite's
+own earlier writes, and the reconciler that pushes those writes into the external system the
+availability is partly computed from. By the time the happy-path scenario reaches for "the first
+free option", the option can be one the system has filled since - with the suite's own bookings.
+
+The symptom is the happy path failing on a healthy system, with the product's own race message
+("that time has just been taken"). The damage is bigger than one wrong verdict: every check
+written to run AFTER a successful write then runs without one, and checks of the form "the second
+attempt is refused" and "the taken option is no longer offered" PASS, because nothing was
+written and nothing was taken. A suite in that state reports almost all green while testing
+almost nothing.
+
+Three rules:
+
+* **Read at the point of use, inside the scenario that writes.** A list passed in from earlier is
+  a fallback for an empty read, never the source. The scenario that writes owns the read.
+* **Treat the race as expected and retry the next option.** Re-read and try again a couple of
+  times, and attribute the refusal first: a refusal that names the external system is the race,
+  and a refusal with any other cause is a real failure that must be reported immediately, not
+  retried away.
+* **Stop the scenario when the write it depends on did not happen.** Return after the one honest
+  failure instead of running the dependent checks. A check that cannot fail is worse than a
+  missing one, because it is counted as proof.
+
+## File and Guid parameters, and where the MySQL traps are (measured 2026-11-29)
+
+- A File variable bound as a Query Store parameter arrives as its File JSON text, `{"id", "name", "mimeType", "size", "path", "hash"}`, and can be written straight into a Json column. A Node that returns that object as Single Result into a File variable gives a usable File again, but only inside the process instance that produced the file. In a later instance the same JSON does not become a File: see PROCESIO-FILE-ACTIONS-NOTES.md, "Files between process instances".
+- A Guid-shaped process input binds as BINARY(16) in Query Store as well, the same rule as for saved form queries. `SET @id = @param` followed by `col = @id` compares with a Guid column directly, with no conversion. `JSON_OBJECT('id', @param)` yields `"base64:type254:..."`, and running a text-to-binary helper over the parameter corrupts it. Convert it to text with the byte-order expression ("Converting a Guid column to text inside an expression", above) before it goes into JSON.
+- The MySQL traps measured the same day (dates through `NULLIF`, NULL user variables that turn a text result into base64, JSON booleans, mixed-type `IN`, `INSERT IGNORE` with `ROW_COUNT()`, JSON key order) apply to Query Store unchanged. They are in PROCESIO-FORM-QUERIES-NOTES.md, "MySQL traps in saved queries and Query Store".

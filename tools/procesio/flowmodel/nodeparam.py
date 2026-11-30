@@ -293,7 +293,8 @@ def set_variable_type(flow: dict, var: dict, data_type: str, *,
             f"the process's public contract (run payload / webhook response). Pass "
             f"--allow-contract-change if that is genuinely intended")
     before = {"dataType": var.get("dataType"), "isList": var.get("isList")}
-    var["dataType"] = data_type
+    # an alias ('number', 'json') means its GUID here too; written raw it would not be a type
+    var["dataType"] = resolve_data_type(data_type)
     if is_list is not None:
         var["isList"] = is_list
     after = {"dataType": var.get("dataType"), "isList": var.get("isList")}
@@ -356,17 +357,32 @@ _DATATYPE_ALIASES = {
     "object":  "0317bfee-b2f5-4bde-bfe8-121212121221",
     "file":    "10c6ac59-3929-49e6-99dc-121212121219",
 }
+# The other words a caller reaches for, each onto the platform type it means. PROCESIO has no
+# decimal or generic "number" primitive: Double is the fractional type the designer offers, and
+# the process builder's `type: number` already means Double (dto/refdata.py), so a variable
+# added here gets the same type as one declared in a config.
+_DATATYPE_SYNONYMS = {
+    "number": "double", "decimal": "double", "bool": "boolean", "int": "integer",
+    "long": "integer", "text": "string", "str": "string", "date-time": "datetime",
+    "uuid": "guid",
+}
+
+
+def data_type_aliases() -> list[str]:
+    """Every alias resolve_data_type accepts, for help texts."""
+    return sorted(set(_DATATYPE_ALIASES) | set(_DATATYPE_SYNONYMS))
 
 
 def resolve_data_type(spec: str) -> str:
-    """A friendly alias ('string', 'file') or a data-type GUID -> the GUID."""
+    """A friendly alias ('string', 'number', 'file') or a data-type GUID -> the GUID."""
     key = str(spec or "").strip().lower()
+    key = _DATATYPE_SYNONYMS.get(key, key)
     if key in _DATATYPE_ALIASES:
         return _DATATYPE_ALIASES[key]
     if "-" in str(spec):
         return str(spec).strip()
     raise ValueError(
-        f"unknown data type {spec!r}; use a GUID or one of: {', '.join(sorted(_DATATYPE_ALIASES))}")
+        f"unknown data type {spec!r}; use a GUID or one of: {', '.join(data_type_aliases())}")
 
 
 def add_variable(flow: dict, name: str, data_type: str, direction: str, *,

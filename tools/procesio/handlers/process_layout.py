@@ -27,7 +27,8 @@ from tools.procesio import config
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.errors import ProcesioAPIError, UsageError
 from tools.procesio.handlers.common import add_profile_arg
-from tools.procesio.handlers.fevalidate import run_fe_validation, save_flow
+from tools.procesio.handlers.fevalidate import (FORCE_HELP, GATE_RULE, gate_save, record_save,
+                                                save_flow)
 from tools.procesio.layout import adapter, dispatch
 
 def _designer_url(client, process_id: str, workspace_id: str | None) -> str:
@@ -110,9 +111,12 @@ def _relayout_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="process (project) id to re-lay-out in place")
     p.add_argument("--no-validate", dest="no_validate", action="store_true",
-                   help="skip the POST /api/Projects/validate safety gate before saving")
+                   help="skip the runtime validator (POST /api/Projects/validate); the designer "
+                        "checks still run and still refuse a save that adds an error")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
-                   help="compute + return the new layout WITHOUT saving (no PUT)")
+                   help="compute + return the new layout and the gate's verdict (blocked / "
+                        "blocked_reasons / would_save) WITHOUT saving (no PUT)")
+    p.add_argument("--force", action="store_true", help=FORCE_HELP)
     p.add_argument("--no-cluster", dest="cluster", action="store_false", default=True,
                    help="legacy engine: disable clustering (clustering is ON by default — the "
                         "classic engine folds long chains into shelves)")
@@ -138,35 +142,23 @@ def relayout_process(client, args) -> dict:
         "bbox": res["bbox"],
         "designer_url": _designer_url(client, args.id, ws),
     }
+    # The surgical save gate, the dry run included: a re-layout that would be refused says so
+    # before anything is written. layout_flow returns a modified COPY, so `flow` is still the
+    # stored process and serves as the baseline without a second read. Every save stamps the
+    # validity mark, this one included: the platform never computes `isValid`, it stores what
+    # the body carries, and a re-layout is a save like any other.
+    stamp = gate_save(client, new_flow, summary, force=bool(getattr(args, "force", False)),
+                      dry_run=args.dry_run, stored=lambda: flow,
+                      runtime=not args.no_validate)
+    validated = None if args.no_validate else "errors" not in summary
     if args.dry_run:
-        return {"result": {**summary, "saved": False, "dry_run": True}}
-
-    validated = None
-    if not args.no_validate:
-        try:
-            client.post("/api/Projects/validate", new_flow)
-            validated = True
-        except ProcesioAPIError as e:
-            raise UsageError(
-                f"re-laid-out flow failed validation (not saved): {e.details}")
-
-    # Every save stamps the validity mark, this one included. The platform never
-    # computes `isValid` - it stores what the body carries - so a save that passed the
-    # fetched value through would leave a repaired process marked broken, and a rename
-    # or a re-layout is a save like any other. The verdict needs BOTH validators: the
-    # runtime one above answers "valid" for flows the designer refuses.
-    fe = run_fe_validation(client, new_flow)
-    be_ok = validated is not False
+        return {"result": {**summary, "validated": validated, "saved": False}}
     try:
-        saved = save_flow(client, new_flow, flow_id=args.id, valid=bool(fe["clean"] and be_ok), layout=False)
+        saved = save_flow(client, new_flow, flow_id=args.id, valid=stamp, layout=False)
     except ProcesioAPIError as e:
         raise UsageError(f"save (PUT) failed for {args.id}: {e.details}")
-    out = {"result": {**summary, "validated": validated, "saved": True}}
-    out["result"]["isValid"] = saved["isValid"]
-    out["result"]["stamped"] = saved["stamped"]
-    if not fe["clean"]:
-        out["result"]["fe"] = fe
-    return out
+    record_save(summary, saved)
+    return {"result": {**summary, "validated": validated, "saved": True}}
 
 
 ACTIONS = {
@@ -184,6 +176,6 @@ ACTIONS = {
         description=("Re-lay-out a LIVE process in place: read the flow, run the "
                      "auto-layout engine (LAYOUT_ENGINE env: legacy default / elk), "
                      "validate, and save back (PUT /api/Projects). --dry-run to preview "
-                     "without saving. Workspace-scoped: pass --workspace-id."),
+                     "without saving. Workspace-scoped: pass --workspace-id." + GATE_RULE),
     ),
 }

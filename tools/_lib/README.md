@@ -123,3 +123,12 @@ tool routes run/get-text/screenshot on OWNED sessions through the owning
 broker (`web-steps` op) and stops the broker before save/delete-session.
 Reference integration + full design rationale: tools/whatsapp-personal
 (WHATSAPP-NOTES.md) and webserialize/server.py docstrings.
+
+## adf.py — plain text to Atlassian Document Format
+
+`text_to_adf(text)` turns plain text with light Markdown (paragraphs, `-` / `1.` lists,
+`` `code` ``, fenced code blocks, `#` headings, a short `Steps:` line, `Label: text`) into the
+ADF tree Jira Cloud v3 and Confluence take for rich text. Nothing is dropped: unclassified text
+is a paragraph, braces and brackets stay plain text, non-ASCII passes through, and no empty text
+node is emitted (ADF refuses one). Pure and deterministic; `adf_to_text` flattens a tree back for
+checks. Used by `jira create-issue-text` / `add-comment-text`.

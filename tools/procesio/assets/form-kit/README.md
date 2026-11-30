@@ -54,6 +54,11 @@ filled in at build time, so the source never holds a literal id of one environme
 
 ## Checked
 
-`tests/test_form_kit_asset.py` covers the gate and composes the script. In a browser (2026-10-30, a
-minimal page with the renderer's structure): tiers, panel, a saved manual choice, toasts, the
-network log. The full runtime this came from has run on live forms.
+`tests/test_form_kit_asset.py` covers the gate and composes the script.
+`tests/test_form_kit_runtime.py` runs the JavaScript in headless Chromium (the procesio tool's
+`playwright-chromium` prerequisite): the tiers gating loops and motion through the generated CSS,
+the viewer's switch and its saved choice, the frame monitor stepping down, the scope copied to
+`<html>`, the critical fallback injected once, toasts leaving on time, the network monitor and
+`runOf()` on sync, async, failed and unfinished runs, and the composed runtime booting through its
+installer. A deliberate break in any of seven places of `core.js` / `effects.js` turns it red
+(checked 2026-11-30). Change the kit, run that file.

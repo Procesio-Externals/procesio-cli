@@ -1,7 +1,7 @@
 {
-  "ui_builder": "v0.194.0",
+  "ui_builder": "v0.201.0",
   "file": "src/js/model/config/theme.ts",
-  "sha256": "1b4afd216c94beaf3dc1d57b1d2efda07e418dd6d644753dd5cb1bb424cf5e54",
+  "sha256": "742ef8cbac3a8126a87a53daf4ef9cc14d23d40852b5b0db377790f84c885a91",
   "groups": [
     "Colors",
     "Fonts",
@@ -23,9 +23,11 @@
     "Step",
     "Tabs",
     "Tab",
+    "Carousel",
+    "Carousel Slide",
     "Side Panel",
     "Icon",
     "Dropdown"
   ],
-  "variables": 269
+  "variables": 288
 }

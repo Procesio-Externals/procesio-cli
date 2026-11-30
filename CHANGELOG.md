@@ -10,6 +10,19 @@ there, not here.
 ## [Unreleased]
 
 ### Added
+- `solution-spec`: a skill that turns a build or design request into a complete, coded
+  implementation specification before anything is built. It runs an intake, asks only the
+  pivotal questions, decides the rest by inference and marks how each decision reverses,
+  flags what only a person can answer, and writes a build-ready spec against a sixteen-point
+  rubric. Published to procesio-cli from Agents-and-Tools.
+- The form guide covers a form in two languages: the default language stays in the HTML, a native
+  field's label is changed on the text node that holds its text (the renderer surrounds it with empty
+  nodes and a comment), the platform's title suffix and `<html lang>`, and a remembered choice.
+- A saved form query can name its stores and columns as `{{ds:Store}}` and
+  `{{col:Store.Column}}`, as a Query Store node does: `form-set-saved-statement` turns them into
+  tags and bindings, so no column id is copied by hand. The notes cover running saved queries
+  from a public form's own script, growing a Data Store key to two columns in place, and
+  changing a form people are using without breaking the page they already opened.
 - Embedding forms in other web pages with the PROCESIO form SDK: `form-embed` checks a form
   can be embedded (public, published, enabled) and what the environment's form runtime
   supports, lists the field names to prefill and the trigger ids a page can run, and returns a

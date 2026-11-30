@@ -121,3 +121,8 @@ empty-shape section there) and `PROCESIO-GET-FILE-DATA-NOTES.md`.
 - File variables appear as named file chips with a download button; a list of files also gets
   **Download all**. A long value is cut to one line; clicking it opens a viewer with the full,
   pretty-printed value and Download / Copy to clipboard buttons (Escape closes it).
+
+## Files between process instances (measured 2026-11-29)
+
+- A File is usable only inside the process instance that produced it. File JSON (`{id, name, mimeType, size, path, hash}`, which is what a Query Store parameter or a data store row holds) read back in another instance does not turn into a File. `File To Base64` on it fails with "Object reference not set to an instance of an object", also with `variableId`, `instanceId` or `flowTemplateId` added to the JSON. A Node that returns it into a File variable yields null, and `File To Base64` then fails with "Input file can't be null". Inside the generating instance both work.
+- So when another process, a later run or an anonymous page needs the bytes, run `File To Base64` while generating and store the base64 in a data store column.

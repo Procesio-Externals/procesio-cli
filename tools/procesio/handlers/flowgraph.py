@@ -42,24 +42,32 @@ def _process_id(value: str) -> str | None:
     return value
 
 
-def _fetch_live(args, resource_id: str, route: str = "/api/Projects/"):
+def _fetch_live(args, resource_id: str, route: str = "/api/Projects/", client=None):
     """GET {route}{id} (a process by default, a form with /api/FormTemplate/) with the action's
-    --profile / --workspace-id / --environment."""
-    from tools.procesio.client import ProcesioClient
-    client = ProcesioClient(getattr(args, "profile", None), environment=getattr(args, "environment", None))
-    if getattr(args, "workspace_id", None):
-        client.workspace_id = args.workspace_id
+    --profile / --workspace-id / --environment, or through `client` when the action already
+    holds one."""
+    if client is None:
+        from tools.procesio.client import ProcesioClient
+        client = ProcesioClient(getattr(args, "profile", None),
+                                environment=getattr(args, "environment", None))
+        if getattr(args, "workspace_id", None):
+            client.workspace_id = args.workspace_id
     return client.get(f"{route}{resource_id}")
 
 
-def _load_in(value: str, args=None) -> str:
+def _load_in(value: str, args=None, client=None) -> str:
     """Resolve --in to a JSON string: '-' = stdin, an existing path = file, a process id = the
     live flow, else literal."""
     if value == "-":
         return sys.stdin.read()
     pid = _process_id(value)
-    if pid is not None and args is not None:
-        return json.dumps(_fetch_live(args, pid))
+    if pid is not None:
+        if args is None and client is None:
+            raise errors.UsageError(
+                f"--in {pid} is a process id, but this action reads only a file, '-' or raw "
+                "JSON; save the flow first (get-projects-by-id) or use an action that reads "
+                "live processes")
+        return json.dumps(_fetch_live(args, pid, client=client))
     try:
         p = Path(value)
         if p.exists() and p.is_file():
@@ -67,6 +75,52 @@ def _load_in(value: str, args=None) -> str:
     except OSError:
         pass
     return value
+
+
+def _key(d: dict, name: str):
+    """The key of `d` matching `name` case-insensitively (exports are PascalCase, the live API
+    camelCase), or None."""
+    return next((k for k in d if str(k).lower() == name), None)
+
+
+def unwrap_flow(obj):
+    """The flow or bundle inside an envelope. GET /api/Projects/{id} answers {"flow": {...}} and a
+    saved tool answer is {"result": ...}; the graph readers expect the flow (`actions`) or a
+    .procesio bundle (`flows`). Reading the envelope as a flow finds no actions and yields an
+    EMPTY graph with no error, so every reader unwraps first."""
+    for _ in range(4):
+        if not isinstance(obj, dict) or _key(obj, "actions") or _key(obj, "flows"):
+            return obj
+        inner = next((obj[k] for k in (_key(obj, "result"), _key(obj, "flow"))
+                      if k is not None and isinstance(obj[k], dict)), None)
+        if inner is None:
+            return obj
+        obj = inner
+    return obj
+
+
+def load_flow(value: str, args=None, client=None, opt: str = "--in") -> dict:
+    """--in resolved (file / '-' / raw JSON / live process id), parsed and unwrapped to a flow or
+    a bundle. Anything that is neither fails loudly: a reader must never answer an empty graph
+    for input it could not read."""
+    pid = _process_id(value)
+    raw = _load_in(value, args, client)
+    try:
+        obj = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise errors.UsageError(f"{opt} is not valid JSON: {e}")
+    obj = unwrap_flow(obj)
+    if isinstance(obj, dict) and (_key(obj, "actions") is not None or _key(obj, "flows") is not None):
+        return obj
+    got = sorted(map(str, obj))[:12] if isinstance(obj, dict) else type(obj).__name__
+    if pid is not None:
+        ws = getattr(args, "workspace_id", None) or getattr(client, "workspace_id", None)
+        raise errors.UsageError(
+            f"process {pid} returned no flow (workspace {ws or 'of the profile'}); check the id "
+            f"and pass the process's --workspace-id. Got: {got}")
+    raise errors.UsageError(
+        f"{opt} holds no flow: expected a flow (with actions), a .procesio bundle (with flows) "
+        f"or the GET /api/Projects/{{id}} envelope {{\"flow\": ...}}. Got: {got}")
 
 
 def _in_args(p: argparse.ArgumentParser) -> None:
@@ -79,11 +133,7 @@ def _in_args(p: argparse.ArgumentParser) -> None:
 
 
 def read_flow_graph(args) -> dict:
-    raw = _load_in(args.in_path, args)
-    try:
-        obj = json.loads(raw)
-    except json.JSONDecodeError as e:
-        raise errors.UsageError(f"--in is not valid JSON: {e}")
+    obj = load_flow(args.in_path, args)
     if args.resource_map:
         return {"result": read_bundle(obj)}
     return {"result": read_flow(obj, flow_id=args.flow_id).to_dict()}
@@ -97,11 +147,7 @@ def _inspect_args(p: argparse.ArgumentParser) -> None:
 
 
 def inspect_flow(args) -> dict:
-    raw = _load_in(args.in_path, args)
-    try:
-        obj = json.loads(raw)
-    except json.JSONDecodeError as e:
-        raise errors.UsageError(f"--in is not valid JSON: {e}")
+    obj = load_flow(args.in_path, args)
     return {"result": _inspect(obj, flow_id=args.flow_id)}
 
 

@@ -190,9 +190,14 @@ def test_a_list_that_changes_nothing_is_not_validated_or_saved(tail):
 
 
 def test_a_flow_the_validator_rejects_is_not_saved(tail, monkeypatch):
+    """Refused with exit 2 (ValidationBlocked), not answered put:false with exit 0: a caller
+    that checks only the exit code must not read a refusal as a save."""
+    from tools.procesio.errors import ValidationBlocked
     monkeypatch.setattr(nodeparams, "_validate", lambda client, flow: (False, ["bad"]))
-    res = nodeparams.node_edit_batch(tail.client, _args(CHANGES[:2]))
-    assert res["put"] is False and res["errors"] == ["bad"] and tail.saved == []
+    with pytest.raises(ValidationBlocked) as exc:
+        nodeparams.node_edit_batch(tail.client, _args(CHANGES[:2]))
+    assert exc.value.report["put"] is False and exc.value.report["errors"] == ["bad"]
+    assert tail.saved == []
 
 
 def test_the_changes_can_come_from_a_file(tail, tmp_path):

@@ -11,6 +11,7 @@ Verified routes + methods (Web-API, tag Schedules; perms in parens):
   update         PUT    /api/Schedules                              (Schedule.Update)
   delete         DELETE /api/Schedules/{scheduleId}                 (Schedule.Delete)
   set status     PATCH  /api/Schedules/{scheduleId}/status          (Schedule.Update)
+                 (answers an empty body; set-schedule-status re-reads the schedule)
   get notifs     GET    /api/Schedules/notifications/{scheduleId}    (Schedule.Read)
   set notifs     POST   /api/Schedules/notifications                 (Schedule.Update)
   project list   GET    /api/Projects/{id}/restricted/schedules      (Schedule.Read)
@@ -235,9 +236,86 @@ def _status_args(p: argparse.ArgumentParser) -> None:
 
 
 def set_schedule_status(client, args) -> dict:
+    """PATCH the schedule's status, then READ IT BACK and report what is now true.
+
+    The PATCH answers success with an empty body (`{"raw_text": ""}`), which says nothing
+    about the result. So the schedule is re-read: `GET /api/Schedules/{id}` for its `status`
+    and the list row (`GET /api/Schedules?searchName=`) for `nextDate`, which the by-id read
+    does not carry.
+    """
     # The API names the query flag `enable`; we expose it as --active per spec.
     q = {"enable": args.active}
-    return {"result": client.patch(f"/api/Schedules/{args.id}/status", None, q)}
+    patched = client.patch(f"/api/Schedules/{args.id}/status", None, q)
+    requested = args.active == "true"
+    extra = {}
+    if not _is_empty_body(patched):
+        extra["patch_response"] = patched
+    try:
+        schedule = client.get(f"/api/Schedules/{args.id}")
+        schedule = schedule if isinstance(schedule, dict) else {}
+        row = _schedule_list_row(client, args.id, schedule.get("name")) or {}
+    except errors.ProcesioAPIError as e:
+        return {"result": {"id": args.id, "requested": requested, "active": None,
+                           "applied": None},
+                **extra,
+                "warning": ("The PATCH answered success, but reading the schedule back "
+                            f"failed ({e}). Check it with get-schedule --id {args.id}.")}
+
+    active = schedule.get("status", row.get("status"))
+    applied = None if active is None else bool(active) == requested
+    result = {
+        "id": args.id,
+        "name": schedule.get("name") or row.get("name"),
+        "processName": row.get("processName"),
+        "active": active,
+        "requested": requested,
+        "applied": applied,
+        "nextDate": row.get("nextDate"),
+        "previousDate": row.get("previousDate"),
+        "endDate": row.get("endDate"),
+        "recurrence": row.get("recurrence"),
+    }
+    out = {"result": result, **extra}
+    if applied is None:
+        out["warning"] = (f"The schedule read back without a status. Check it with "
+                          f"get-schedule --id {args.id}.")
+    elif not applied:
+        out["warning"] = (f"Read back as active={active}, not the requested {requested}: the "
+                          f"change did not land. Re-check with get-schedule --id {args.id}.")
+    elif not row:
+        out["warning"] = ("The schedule was not found in list-schedules, so nextDate is "
+                          "unknown here.")
+    return out
+
+
+def _is_empty_body(parsed) -> bool:
+    """No JSON body: the client turns it into {"raw_text": ""}."""
+    if parsed is None or parsed == {}:
+        return True
+    return isinstance(parsed, dict) and set(parsed) <= {"raw_text"} and not parsed.get("raw_text")
+
+
+def _schedule_list_row(client, schedule_id: str, name) -> "dict | None":
+    """One schedule's row in the schedule list, found by name then matched by id.
+
+    The list row is the only read that carries `nextDate` / `previousDate`; the by-id read
+    returns the definition without them. Paging stops at the last page the total implies,
+    since a page past the end serves the last page again.
+    """
+    if not name:
+        return None
+    size = 50
+    for page in range(1, 6):
+        env = client.get("/api/Schedules",
+                         {"pageNumber": page, "pageItemCount": size, "searchName": name})
+        env = env if isinstance(env, dict) else {}
+        items = env.get("pageItems") or []
+        for row in items:
+            if isinstance(row, dict) and row.get("id") == schedule_id:
+                return row
+        if not items or page >= -(-int(env.get("totalItemCount") or 0) // size):
+            break
+    return None
 
 
 # -- notifications ----------------------------------------------------------
@@ -303,7 +381,8 @@ ACTIONS = {
     ),
     "set-schedule-status": ActionDef(
         func=set_schedule_status, add_args=_status_args, needs_client=True,
-        description="Enable/disable a schedule (PATCH /api/Schedules/{id}/status --active true|false).",
+        description="Enable/disable a schedule (PATCH /api/Schedules/{id}/status --active "
+                    "true|false), then read it back: returns active, applied and nextDate.",
     ),
     "get-schedule-notifications": ActionDef(
         func=get_schedule_notifications, add_args=_notif_id_args, needs_client=True,

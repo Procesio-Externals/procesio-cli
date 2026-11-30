@@ -24,7 +24,7 @@ from pathlib import Path
 
 from tools.procesio import config, formlint
 from tools.procesio.actiondef import ActionDef
-from tools.procesio.dto.form import fieldpath
+from tools.procesio.dto.form import fieldpath, publicurl
 from tools.procesio.errors import ProcesioAPIError, UsageError
 from tools.procesio.handlers.common import add_profile_arg
 
@@ -248,6 +248,8 @@ def form_embed(client, args, http_get=_http_get) -> dict:
     out = {
         "form_id": args.id, "form_name": form.get("name"), "workspace_id": ws,
         "embeddable": not blockers, "path": tiny,
+        # the link to open the form directly (the tiny URL, else the one by id)
+        "links": publicurl.links(base, args.id, ws, tiny),
         "base_url": base, "runtime": support,
         "sdk": {"package": SDK_PACKAGE, "npm_latest": published, "repository": SDK_REPO,
                 "script_url": sdk_url},

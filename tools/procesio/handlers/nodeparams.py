@@ -4,7 +4,8 @@
                   current value and bound variables — read-only.
   node-set-param  set ONE parameter's literal text on ONE node -> regenerate the designer layer from
                   the runtime layer (normalizer) -> BE validate + designer flow-lint -> PUT.
-                  --dry-run patches + validates but never PUTs; an invalid flow is never PUT.
+                  --dry-run patches + validates but never PUTs. A save that ADDS a blocking
+                  finding is refused (exit 2, nothing written) unless --force (_gate_and_put).
   node-replace-text  replace an EXACT literal in every string leaf of a node's runtime parameters AND
                   designer settings — the safe way to reach a value nested inside a structured
                   parameter (a Map Data row's expression, a decisional literal), which node-set-param
@@ -25,7 +26,7 @@ import json
 import re
 
 from tools.procesio.actiondef import ActionDef
-from tools.procesio.client import VARIABLES_ONLY, parse_json_arg
+from tools.procesio.client import parse_json_arg
 from tools.procesio.dto.process import docwrite
 from tools.procesio.dto.process.builder import fetch_datastore_meta, render_query_tokens
 from tools.procesio.dto.process.normalize import (align_node_shapes, normalize_designer_layer,
@@ -34,8 +35,14 @@ from tools.procesio.errors import DocumentationMissing, ProcesioAPIError, UsageE
 from tools.procesio.flowmodel import nodeparam
 from tools.procesio.handlers.common import add_profile_arg
 from tools.procesio.handlers.editlock import serialized
-from tools.procesio.handlers.fevalidate import run_fe_validation, save_flow
-from tools.procesio.handlers.flowlint import _template_sidepanel_ids, lint_flow_dto
+# The gate lives in fevalidate, shared with the sql-*, rename-actions and relayout-process
+# writers. The oracles keep their names here so a test can stub them on this module.
+from tools.procesio.handlers.fevalidate import FORCE_HELP as _FORCE_HELP
+from tools.procesio.handlers.fevalidate import GATE_RULE as _GATE_RULE
+from tools.procesio.handlers.fevalidate import designer_lint as _lint
+from tools.procesio.handlers.fevalidate import (gate_save, record_save, run_fe_validation,
+                                                save_flow)
+from tools.procesio.handlers.fevalidate import runtime_validate as _validate
 
 
 _BEFORE: dict = {}      # process id -> the flow as first read in this call (documentation gate)
@@ -51,62 +58,39 @@ def _fetch_flow(client, pid: str) -> dict:
     return flow
 
 
-def _validate(client, flow: dict):
-    """(is_valid, errors). Empty 200 == valid (same oracle as process-validate / sql-parameterize)."""
-    try:
-        res = client.post("/api/Projects/validate", flow)
-    except ProcesioAPIError as e:
-        det = e.details if isinstance(e.details, dict) else {"body": e.details}
-        return False, det.get("body", det)
-    empty = (not res) or (isinstance(res, dict) and list(res.keys()) == ["raw_text"] and not res["raw_text"])
-    return (True, None) if empty else (False, res)
-
-
-def _lint(client, flow: dict) -> list[dict]:
-    try:
-        tmpl_sp = _template_sidepanel_ids(client)
-    except Exception:  # noqa: BLE001 - catalog unreachable -> lint what does not need it
-        tmpl_sp = {}
-
-    def target_vars_of(fid: str) -> dict:
-        try:
-            r = client.get(f"/api/Projects/{fid}", VARIABLES_ONLY)
-            f = r.get("flow", r) if isinstance(r, dict) else r
-            return {v["id"]: v for v in f.get("variables") or []}
-        except Exception:  # noqa: BLE001 - unreadable target -> can't assert its contract
-            return {}
-    return lint_flow_dto(flow, tmpl_sp, target_vars_of)
-
-
-
-def _finding_key(f: dict) -> tuple:
-    # no action id: a finding on an unchanged node must match before and after the edit
-    return (f.get("code"), f.get("action"), f.get("text"))
+def _stored_flow(client, pid: str) -> dict:
+    """The process as the platform holds it now: the baseline an edit's findings are compared
+    with. Read without touching _BEFORE, which belongs to the documentation gate."""
+    flow = client.get(f"/api/Projects/{pid}")
+    return flow.get("flow") if isinstance(flow, dict) and "flow" in flow else flow
 
 
 def _gate_and_put(client, flow: dict, args, result: dict, *, block_on_lint: bool = True,
                   doc_change: dict | None = None) -> dict:
-    """The tail every surgical writer shares: validate, lint, then save or say why not.
+    """The tail every surgical writer in this module shares: document, gate, then save.
 
     One copy, because four call sites held drifted copies of it and a copy is where a
-    fix stops arriving. Two of them disagreed about whether a lint problem blocks.
+    fix stops arriving. Two of them disagreed about whether a lint problem blocks. The
+    gate itself (fevalidate.gate_save) is shared with the sql-*, rename-actions and
+    relayout-process writers.
 
     `isValid` in the result is the STORED value re-read after the save, not the
     pre-save measurement. The two differ: the platform keeps whatever the body carries,
     so a flow that validates clean can still land on a process the server has marked
     broken unless the mark is stamped. On the paths that write nothing (dry run,
-    blocked, invalid) there is no stored-after value, so it carries the verdict for the
-    patched flow instead - which is the question those paths are asked.
+    refused) there is no stored-after value, so it carries the verdict for the patched
+    flow instead - which is the question those paths are asked.
 
-    The blocking rule is unchanged: the runtime validator refuses the PUT, a designer
-    error does not. Saving a half-finished process is intended platform behaviour, and
-    the stamped mark is how the result stays honest about it.
-
-    A surgical edit answers only for what it changes. The canvas is never re-arranged
-    here (`layout-flow` does that on request), and a flow the platform holds as valid
-    stays valid unless the edit ADDED a designer finding: our lint is stricter than the
-    designer's, so a flow saved valid there can carry findings it was already saved with.
+    The blocking rule is the create/edit gate's, applied to what the edit CHANGES: a save
+    that adds a blocking finding (runtime rejection, new designer error, new leftover
+    customData placeholder) is refused with ValidationBlocked (exit 2, nothing written)
+    unless --force; findings the stored process already had do not block. A dry run never
+    raises: it reports `blocked`, `blocked_reasons` and `would_save`. --force saves anyway,
+    stamped invalid. The canvas is never re-arranged here (`layout-flow` does that on
+    request), and a flow the platform holds as valid stays valid unless the edit ADDED a
+    designer finding.
     """
+    force = bool(getattr(args, "force", False))
     if doc_change is not None:
         # Documentation first: what this change can make untrue is asked for (or confirmed)
         # before anything is validated or written, and the area shapes follow the change.
@@ -115,44 +99,15 @@ def _gate_and_put(client, flow: dict, args, result: dict, *, block_on_lint: bool
             before, flow, doc_change, docwrite.parse(args),
             allow=bool(getattr(args, "allow_undocumented", False)),
             enforce=not getattr(args, "dry_run", False))
-    valid, errors = _validate(client, flow)
-    problems = _lint(client, flow)
-    result["lint_problems"] = problems
-    if not valid:                       # never PUT a flow the runtime validator rejects
-        result["isValid"] = False
-        result["errors"] = errors
-        result["put"] = False
-        return result
-    if block_on_lint:
-        blocking = [p for p in problems if p.get("kind") == "CUSTOMDATA_PLACEHOLDER"]
-        if blocking:
-            result["isValid"] = valid
-            result["put"] = False
-            result["blocked_by"] = blocking
-            return result
-    fe = run_fe_validation(client, flow)
-    result["fe"] = fe
-    stamp = bool(valid and fe["clean"])
-    if not fe["clean"]:
-        # the stored flow is still the one before the edit: its mark and findings are the baseline
-        before = _fetch_flow(client, args.id)
-        known = {_finding_key(f) for f in run_fe_validation(client, before)["errors"]}
-        new = [f for f in fe["errors"] if _finding_key(f) not in known]
-        result["fe_preexisting"] = len(fe["errors"]) - len(new)
-        result["fe_new"] = new
-        stamp = bool(valid and before.get("isValid") is not False and not new)
+    # the stored flow is still the one before the edit: re-read it as the findings' baseline
+    stamp = gate_save(client, flow, result, force=force, dry_run=args.dry_run,
+                      stored=lambda: _stored_flow(client, args.id),
+                      validate=_validate, lint=_lint, fe_validate=run_fe_validation,
+                      block_on_lint=block_on_lint)
     if args.dry_run:
-        result["isValid"] = stamp
-        result["put"] = False
-        result["dry_run"] = True
         return result
     saved = save_flow(client, flow, flow_id=args.id, valid=stamp, layout=False)
-    result["isValid"] = saved["isValid"]
-    result["stamped"] = saved["stamped"]
-    if "readback_error" in saved:
-        result["readback_error"] = saved["readback_error"]
-    result["put"] = True
-    return result
+    return record_save(result, saved)
 
 
 def node_params(client, args) -> dict:
@@ -578,7 +533,8 @@ def _vartype_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--id", required=True, help="process (project) id")
     p.add_argument("--variable", required=True, help="variable name or id")
     p.add_argument("--data-type", dest="data_type", required=True,
-                   help="target dataType id (e.g. ...121221 Object, ...121220 Json, ...121214 String)")
+                   help="target data type: a dataType GUID (e.g. ...121221 Object, ...121220 Json, "
+                        f"...121214 String) or an alias ({', '.join(nodeparam.data_type_aliases())})")
     p.add_argument("--is-list", dest="is_list", help="true/false to also set isList; omit to keep it")
     p.add_argument("--allow-contract-change", dest="allow_contract_change", action="store_true",
                    help="permit retyping an input (10) / output (30) variable - changes the public contract")
@@ -614,8 +570,8 @@ def _varadd_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--id", required=True, help="process (project) id")
     p.add_argument("--name", required=True, help="new variable name (must be unique in the flow)")
     p.add_argument("--data-type", dest="data_type", required=True,
-                   help="alias (string, integer, boolean, json, object, file, date, datetime, guid) "
-                        "or a data-type GUID")
+                   help=f"alias ({', '.join(nodeparam.data_type_aliases())}) or a data-type "
+                        f"GUID. number and decimal mean Double, the platform's fractional type")
     p.add_argument("--direction", required=True,
                    help="input (run payload), process (internal) or output (response)")
     p.add_argument("--is-list", dest="is_list", action="store_true", help="make it a list")
@@ -1251,8 +1207,8 @@ ACTIONS = {
         func=node_set_param, add_args=_with_doc(_set_args), needs_client=True,
         description="Surgically set ONE node parameter's literal text on a live process (an endpoint, "
                     "timeout, SQL or script body) -> regenerate the designer layer from the runtime "
-                    "layer -> validate + flow-lint -> PUT. --dry-run to preview; an invalid flow is "
-                    "never PUT. Structured (list/dict) parameters stay process-edit territory."),
+                    "layer -> validate + flow-lint -> PUT. --dry-run to preview. Structured "
+                    "(list/dict) parameters stay process-edit territory."),
     "node-repair-designer": ActionDef(
         func=node_repair_designer, add_args=_repair_args, needs_client=True,
         description="Repair a live process the designer cannot open (blank canvas, instance view "
@@ -1363,11 +1319,22 @@ ACTIONS = {
 }
 
 
+def _with_force(add):
+    """Argument set of a writer, plus the --force that overrides the save gate's refusal."""
+    def _args(p: argparse.ArgumentParser) -> None:
+        add(p)
+        p.add_argument("--force", action="store_true", help=_FORCE_HELP)
+    return _args
+
+
 # Every writer in this module reads the whole process and saves the whole process, so two of
 # them that run together on one process keep the last save and lose the other change. Each
 # holds the process's writer lock from its read to its save (handlers/editlock.py). The one
-# action that only reads is left as it is.
+# action that only reads is left as it is. Every writer also goes through the one save gate
+# (_gate_and_put), so each takes the --force that overrides it, and says so.
 _READ_ONLY = {"node-params"}
 for _name, _defn in ACTIONS.items():
     if _name not in _READ_ONLY:
         _defn.func = serialized(_defn.func)
+        _defn.add_args = _with_force(_defn.add_args)
+        _defn.description = _defn.description + _GATE_RULE

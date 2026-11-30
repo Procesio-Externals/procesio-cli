@@ -321,6 +321,51 @@ explicitly: the row's value when it has one, else the value passed in (or the re
 let a read of a not-yet-written row overwrite an input. When tracing a value that "is not taken from
 the form", list every node that WRITES the variable, not only the ones that read it.
 
+## A Node that THROWS is skipped along with the rest of its branch, and the run reports success
+
+A fault in a Node does not stop the flow. The engine writes the message into the Node's error
+variable, skips that Node and the actions behind it on the same path, and carries on. The run ends
+with status 50 and whatever the later branches produced.
+
+That is survivable for a step whose output is a nicety. It is silent destruction for a **guard** -
+a Node that prepares a question plus the call that answers it, whose verdict then feeds a
+decisional. When the preparing Node throws:
+
+* the call behind it never runs, so its status and response variables stay **null**
+* the verdict Node never runs, so the verdict stays **null**
+* the decisional sees no match and takes its **default** branch, which is the permissive one
+* the run returns success, and nothing anywhere says the check did not happen
+
+So a guard implemented this way is disabled by any throw inside it, including one that only
+happens for some inputs, and it keeps answering "allowed" forever. Measured on a booking flow
+whose calendar conflict check had been dead for every booking: the only visible trace was a
+message in the error variable, which nothing read.
+
+**Write a guard so it cannot throw.** Catch what you can, and when the input is unusable return the
+payload that produces the documented "cannot tell" verdict rather than letting the exception
+decide. Then the permissive path is a decision someone wrote down, not an accident. To check an
+existing guard, run it once and read its status/verdict variables: null where a value was expected
+means the branch never executed.
+
+## Never append a zone marker to a timestamp you did not format yourself
+
+`new Date(value + 'Z')` is the usual way to read a naive UTC string. It becomes a fault the moment
+the value already carries its own marker: `'...T14:45:00Z' + 'Z'` is `'...:00ZZ'`, which parses to
+an Invalid Date, and the next `toISOString()` throws `Invalid time value`.
+
+This bites when one component formats the timestamp and another consumes it, and only one of them
+is changed later. Accept either form instead of assuming:
+
+```js
+const raw = String(value || '').trim();
+const stamped = /([Zz]|[+-]\d{2}:?\d{2})$/.test(raw) ? raw : raw + 'Z';
+const d = new Date(stamped);
+if (isNaN(d.getTime())) { /* the documented fallback, never a throw */ }
+```
+
+Combined with the rule above, the pair is how a check silently stops checking: the consumer starts
+receiving a stamped timestamp, the Node throws on every call, and the flow keeps approving.
+
 ## How much data a Node can take in, and what a Data Store read returns (measured 2026-11)
 
 - **A Data Store `SelectRows` with no `Page Item Count` returns EVERY row**, not a first page. A 33,720-row
@@ -333,3 +378,7 @@ the form", list every node that WRITES the variable, not only the ones that read
   row; keep per-row JSON compact (round vectors, cap free text) and page the read, or pre-aggregate in a
   schedule, before a store approaches a few MB. A 413 is a hard action failure (instance status 40), unlike a
   JS error, which only sets the Node's Error output.
+
+## An external API answer into a Node: go through Query Store (measured 2026-11-29)
+
+- Do not hand a Call API `Response Body` to a Node's code. Bind it to a string variable, pass it through a Query Store that parses it (`SELECT CASE WHEN JSON_VALID(@b) THEN CAST(@b AS JSON) END AS body`, or the `CAST(IF(JSON_VALID(@b), @b, 'null') AS JSON)` form that PROCESIO-QUERY-STORE-NOTES.md proves against non-JSON payloads), and give the Node the Query Store's rows. The Node then receives JSON the platform serialised, and an HTML error page or an empty answer arrives as a NULL column instead of breaking the script.

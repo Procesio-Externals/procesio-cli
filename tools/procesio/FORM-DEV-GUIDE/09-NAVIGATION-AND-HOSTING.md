@@ -3,11 +3,12 @@
 Verified in a live browser against the deployed runtime, 2026-09-03. This is the chapter to
 read before designing a multi-form product (a control panel, a wizard, a "app made of forms").
 
-## 1. A form has NO URL until one is minted - and only the server's tiny URL resolves
+## 1. A form has no SHORT URL until one is minted - and only the server's tiny URL resolves
 
-There is no id-based public URL. `GET <gateway>/<formId>` is a 404. A form is unreachable
-until a CustomUrl record exists, and what then resolves is the **server-minted `tinyUrl`**,
-not the human slug you supplied.
+A form id alone in the path is not a link: `GET <gateway>/<formId>` is a 404. Two addresses
+reach a public form: `<forms host>/forms/<formId>#<workspaceId>` (no record needed, all zeros for
+a personal workspace), and the short link, which exists only once a CustomUrl record does. What
+then resolves is the **server-minted `tinyUrl`**, not the human slug you supplied.
 
 ```
 POST /api/CustomUrl/FormTemplate
@@ -15,11 +16,33 @@ POST /api/CustomUrl/FormTemplate
 → {"id": "...", "url": "my-slug", "tinyUrl": "q0aQ3f_zmC"}
 ```
 
+`form-create` makes this call itself when the config says `publicUrl: true` (a slug from the
+form name) or `publicUrl: "<slug>"`, and reports the link under `validation.after_save`
+(`link`, `tiny`, `by_id`, `resolves`). The form's own `CustomUrl` field does nothing: the form
+POST and PUT ignore it (measured 2026-11-25).
+
 | tried | result |
 |---|---|
-| `<host>/q0aQ3f_zmC` (server tinyUrl) | **200** |
-| `<host>/my-slug` (your slug) | 404 |
-| `<host>/<formId>` | 404 |
+| `<host>/q0aQ3f_zmC` (server tinyUrl) | **renders the form** |
+| `<host>/my-slug` (your slug) | "Form not found" |
+| `<host>/<formId>` | "Form not found" |
+| `<host>/forms/<formId>#<workspaceId>` | **renders the form**, with or without a CustomUrl record |
+
+**The forms host answers HTTP 200 for every path**, these included: it is a single-page app,
+and the "Form not found" page is drawn by script. A status code from the forms host proves
+nothing about a link. The Web API's anonymous resolver does: `GET <web api>/<tinyUrl>` answers
+200 with the form (check its `id`), 404 when the token resolves to nothing, 400 for a draft or
+disabled form, 401 for a private one. A link by id has no resolver to ask: open it and read the
+page.
+
+**Two refusals to expect** (measured 2026-11-25):
+- **A personal workspace cannot hold a custom URL.** The create answers 400
+  `{"statusCode": 1008, "value": "Not working on workspace."}`, and the designer hides the share
+  settings there. The form's public link is `<forms host>/forms/<formId>#00000000-0000-0000-0000-000000000000`.
+- **A slug is unique in a workspace.** One another form already uses answers 400 `"Duplicate
+  Entry. Please provide unique data."`. Since the link people open is the tinyUrl, the slug only
+  matters for the vanity address below; `form-create` retries a slug it made from the name once
+  with the form id's first block, and leaves a slug you chose as it is.
 
 The SPA route table has exactly two public shapes:
 
@@ -325,7 +348,10 @@ setting.
 **What the host allows.** The forms host answers with **no `Content-Security-Policy` and no
 `X-Frame-Options`** header (and no CSP `<meta>` in the shell), so a third-party script loads and
 the page can be framed. Re-check with `curl -sI https://<forms-host>/` before you promise it: a
-later release can add either header.
+later release can add either header. ⚠ Since form-runtime v1.34.0 the stylesheets load through an
+inline `onload` (`rel=preload ... onload="this.rel='stylesheet'"`), so a CSP put in front of the
+forms host (a customer proxy, an installation's ingress) needs `'unsafe-inline'` in `script-src`
+or every form renders unstyled.
 
 **Where the tag goes.** There is no tracking field on the DTO and nothing per installation. Put
 the tag snippet in the **form-level JS runtime** ([02](02-CODE-INJECTION.md) §4: installer +
@@ -364,3 +390,11 @@ the platform's native form submit**, and is not posted at all when no parent ori
 emits it: the form's own runtime must `postMessage` its conversion to the top window, with an
 explicit target origin. Embedding keeps third-party tags off the forms host completely (the
 customer's existing tags see their own page), at the cost of iframe layout and storage caveats.
+
+## Custom URL edits, dashboard tiles, deep links, anonymous runs (measured 2026-11-29)
+
+- `PUT /api/CustomUrl/FormTemplate` with the record's unchanged `url` answers 400 code 1006 "Duplicate Entry" (the record conflicts with itself). `tinyUrl` is minted by the server and ignored on PUT, so a chosen short link cannot be set. The readable `<forms host>/<master>/<workspace>/<slug>` address (section 1) needs a workspace slug; an empty `GET /api/CustomUrl/Workspace` means the workspace has none, and creating one is a workspace-wide setting.
+- `POST /api/FormApplication` (a dashboard tile) answers a bare string, not the record; read it back with `GET /api/FormApplication/all/{pid}`. The card shows the image at 84 x 84 with `object-fit: contain`, then the name, the description, "Open App" (a new tab on `forms/<id>#<workspace>`) and "Edit". Tiles appear only on the dashboard of the workspace that is active in the procesio.app origin. Opening a form's tiny URL switches the forms host's workspace, not the dashboard's.
+- A query string on a form's tiny URL survives the redirect and reaches the page script: `?path=/<route>` on an app form and `?t=<token>` on a public form both arrive. Two checks that seemed to show `?path=` dropped were driven from Git Bash, which rewrote `/<route>` into a Windows path before the browser saw it, so the app fell back to its default route. Prefix such commands with `MSYS_NO_PATHCONV=1`, and still open a deep link once in a browser before it goes into an email or a CRM note.
+- A public form's RUN_PROCESS runs for an anonymous visitor, on a form that holds no saved query.
+- **Deploy scripts for a form with a readable address (measured 2026-11-30).** The link a form save returns is the tiny URL, also when the form has a readable `<forms host>/<master>/<workspace>/<slug>` address. A script that stores "the form's link" from the save answer therefore replaces the readable address with the tiny one, and so does every setting built from it (a link that goes out in emails). Keep the two in separate keys: refresh the tiny one from the save answer, write the readable one only when it is empty, and never rebuild link settings from a save. A code-only mode (build, then `form-set-code`, no form save) leaves the address, the CustomUrl record and the settings untouched: it is the safe way to ship page changes while someone else manages the URLs. The readable address passes a query string through like the tiny URL does (`?t=<token>` and `?path=%2F<route>` both reached the page).

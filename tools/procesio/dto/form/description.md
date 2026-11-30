@@ -52,7 +52,10 @@ fine), so forms are fully buildable server-side.
   messagesent/signed/declined/completed (each fires on a control that has that slot; type/key verified vs
   ui-builder trigger.ts + EventType enum).
   `do` ∈ **map** (`mapping:[{to,value|from}]`), **process** (`processId,syncRun,
-  inputs:[{to,from}],outputs`), **js** (`code`), **form** → EventAction.TRIGGER_FORM
+  inputs:[{to,from}],outputs`; each side of the saved row is the designer's `{value, isList,
+  path}` object, process side `path: {}` + the variable's own `isList`, form side `path: null`
+  + `isList: false`; a process side that is not a variable of the process is refused),
+  **js** (`code`), **form** → EventAction.TRIGGER_FORM
   (`formId`,`mapping`), **datastore** → RUN_DATA_STORE_OPERATION (`dataStoreId`,
   `operation` READ/ADD/UPDATE/DELETE, `inputs`, `outputs`, `filters`), or with
   `operation: "query"` one of the form's saved queries (next bullet). Prefer it to a
@@ -60,8 +63,17 @@ fine), so forms are fully buildable server-side.
   in a table, give the table's name as the `rows` output: it must be `"dynamic": true` with
   column `key`s equal to the returned column names (the Data Store display names).
   An INSERT must name `CreatedById` and `UpdatedById` and bind them to a parameter mapped from
-  a form field holding a user id (a read-only field with a default, or a user picker): nothing
-  supplies them to a form query.
+  the signed-in user (`"right": "instance.currentUser.id"`) or from a form field holding a user
+  id (a user picker): nothing supplies them to a form query.
+  **The form side of a map row** (a process input's `from`, a process output's `to`, a Data
+  Store row's `right`, a filter's `field`) is a field name, or a path into the form's data model
+  written by attribute names: `instance.currentUser.id` / `.email` / `.name` (the signed-in
+  user), `flow.status`, `fields.<name>.value`. Once the data model is built the name path
+  becomes the id path the runtime reads (`<root>.<attribute id>...`, the resolver
+  `form-set-element-event` uses). A text whose first name is not a top-level attribute
+  (`instance`, `flow`, `fields`, `preventFormSubmit`, `browserTitle`) stays as written: a typed
+  value on a Data Store row, a fixed text on a process input. A first name that matches and a
+  later one that does not (`instance.currentUser.idd`) is refused with the names that exist.
 - **form events** - top-level `events`: the form's own triggers, saved in `Data.events`.
   `[{"on":"load","do":"datastore","operation":"read","dataStoreId":"<id>","filters":[{"column":"Category","op":"equals","field":"category"},{"column":"Qty","op":">=","value":90}],"outputs":[{"left":"rows","right":"<dynamic table>"},{"left":"count","right":"<field>"}]}]`.
   `on` = `load` (default) | `beforesubmit` | `aftersubmit`; `do` is the same vocabulary as an
@@ -128,7 +140,14 @@ fine), so forms are fully buildable server-side.
   structure PROCESIO renders).
 - **table** - `{"type":"table","label":"Items","columns":[{"key":"product","label":"Product","cell":{"type":"input"}},{"key":"qty","label":"Qty","cell":{"type":"number-input"}}]}`
   builds the table + a row + the cell controls (wired via `childrenIdPerColumn`).
-  Also `section`/`columns`(+`column`)/`tabs`(+`tab`) containers with `children`.
+  Also `section`/`columns`(+`column`)/`tabs`(+`tab`)/`carousel`(+`carousel-slide`) containers
+  with `children`. A carousel lists its slides by name in `slides` (written from the children,
+  like `tabs`); configs `showArrows`, `arrowsPosition`, `showIndicators`, `indicatorStyle`,
+  `controlsAlignment`, `loop`, `swipe`, `autoplay`, `autoplayInterval` (1..60 s),
+  `transitionEffect` (slide | fade), `transitionDuration` (0..3000 ms); event `slidechange`;
+  a script moves it with `ProcesioForm.data.fields.<name>.goToNextSlide()` /
+  `goToPreviousSlide()`. Needs a front end on ui-builder 1.48 / 0.197 or later (prod since
+  2026-11-16/17).
 
 ## Submit / status messages (`Data.messages`, verified live 2026-09-30)
 
@@ -138,8 +157,17 @@ The screen shown after submit comes from `Data.messages`, a list of
 Types: SUBMIT_SUCCESS, SUBMIT_FOR_APPROVAL_SUCCESS, APPROVE_SUCCESS, REJECT_SUCCESS,
 SUBMIT_FAILED, FILES_UPLOAD_FAILED, NOT_FOUND, NOT_ALLOWED, NOT_AUTHORIZED
 (`ui-builder-main/src/js/model/index.ts`). For a non-English form, localize at least
-SUBMIT_SUCCESS and SUBMIT_FAILED: `form-get`, edit the entries, then
-`form-update --data-file` with `{"messages":[...the FULL list...]}` (send the whole list).
+SUBMIT_SUCCESS and SUBMIT_FAILED.
+
+**Config key `messages`** (form-create / form-edit, 2026-11-25): `{"SUBMIT_SUCCESS": "text"}` or
+`{"SUBMIT_FAILED": {"text": ..., "title": ...}}` (title = the line above the text, an emoji by
+default), or a list of `{type, text, title}`. A type is accepted in any spelling
+(`submitSuccess`, `submit-success`). The types it names take the given text and every other one
+the platform default; a form-edit WITHOUT `messages` keeps the live form's list. NOT_FOUND and
+NOT_ALLOWED are refused (the designer does not offer them: `customizable` is unset);
+NOT_AUTHORIZED, which the shell predates, is added from the ui-builder default when named.
+On a live form without a rebuild: `form-update --data-file` with `{"messages":[...the FULL
+list...]}` (send the whole list).
 
 **Readable public URL.** Besides `forms.procesio.app/{tinyUrl}`, a form's CustomUrl slug is
 served at `forms.procesio.app/{masterSlug}/{workspaceSlug}/{formSlug}`; read the two parent
@@ -173,7 +201,7 @@ lowercase snake_case name is not safe either. Only a single lowercase word survi
 unchanged. Read everything else through a lookup that ignores case AND separators, as
 below. The same save also adds a select's `sourceType` and `sourceValue` to the data
 model. `form-create` left them out until 2026-10-01 and now writes them for a static
-option list (`todo/procesio-form-create-select-source-in-data-model.md`). When a config gives no `name`, the builder now derives a single lowercase word from the label (`Company Name` becomes `companyname`), so an auto-named field survives a designer save unchanged; an explicit name is kept verbatim, and `form-create` / `form-edit` return a `warnings` entry when a name is not a single lowercase word. (Since 2026-10-05 the builder writes `dataModelAttributeFormatVersion: "1"`, under which a designer save keeps names as written, so that warning now fires only for a form without the version; see the note at the top of this section.)
+option list (`todo/done/procesio-form-create-select-source-in-data-model.md`). When a config gives no `name`, the builder now derives a single lowercase word from the label (`Company Name` becomes `companyname`), so an auto-named field survives a designer save unchanged; an explicit name is kept verbatim, and `form-create` / `form-edit` return a `warnings` entry when a name is not a single lowercase word. (Since 2026-10-05 the builder writes `dataModelAttributeFormatVersion: "1"`, under which a designer save keeps names as written, so that warning now fires only for a form without the version; see the note at the top of this section.)
 
 ```js
 var F=ProcesioForm.data.fields;var _fl={};for(var _k in F){_fl[_k.toLowerCase().replace(/[_-]/g,'')]=F[_k];}
@@ -365,8 +393,32 @@ Applies to EVERY field reference: visibility toggles, submit-button hide/show, f
   public, remove any approval control / assignees / approvers. Verify the actual toggle state in
   the designer, not just the DTO field.
 - **Render:** create a CustomUrl - `POST /api/CustomUrl/FormTemplate {Type:3, EntityType:1, EntityId, Url}`
-  → `tinyUrl`; open **`https://forms.procesio.app/{tinyUrl}`**. (A bare `/forms/{id}`
-  has no workspace context and 404s - the CustomUrl carries the workspace.)
+  → `tinyUrl`; open **`<forms host>/{tinyUrl}`** (the host is the environment's `forms_base`).
+  Config `publicUrl: true | "<slug>"` makes form-create (and form-edit) do it after the save and
+  report `validation.after_save[].{status, link, tiny, by_id, resolves}`; the form's own
+  `CustomUrl` field is only the request, the form POST/PUT ignore it. The other public address is
+  **`<forms host>/forms/{id}#{workspaceId}`** (a bare `/forms/{id}` without the hash has no
+  workspace and shows "Form not found"). A personal workspace cannot hold a CustomUrl
+  ("Not working on workspace."): its link is the one by id with all zeros. A slug is unique in
+  a workspace ("Duplicate Entry. Please provide unique data."). A long slug can be refused too:
+  one of 39 characters made from a long form name answered "Invalid request. Provided resource is
+  not able to be created or modified.", while an 11-character slug for the same form was accepted
+  (production, 2026-11-30; the exact limit is not measured), so keep `publicUrl` slugs short or
+  pass one explicitly. The forms host answers 200 for
+  any path; `GET <web api>/{tinyUrl}` is what proves a tiny URL (200 + the form, 404 when unknown).
+- **Deleting a form does not delete its public link** (measured on production, 2026-11-30).
+  `DELETE /api/FormTemplate/{id}` leaves the CustomUrl record in place: it still reads back with
+  `GET /api/CustomUrl/FormTemplate/{formId}`, its slug stays taken in the workspace (a later form
+  asking for the same `publicUrl` is refused as "Duplicate Entry"), and `GET <web api>/{tinyUrl}`
+  answers 400 instead of 404. The record is removed by its OWN id, never the form id:
+  `DELETE /api/CustomUrl/FormTemplate/{recordId}`. So read the record before deleting the form
+  (afterwards nothing ties it to a live form) and delete it once the form delete succeeds.
+  `form-delete` does exactly this and reports `custom_url_deleted`, the removed `custom_url`, and
+  `custom_url_reason` when nothing was removed. A form with no link answers that GET with 200 and
+  an EMPTY body, not 404, so an empty read is a no-op, while a failed read is reported as such
+  (with a `warning` that the slug may stay reserved) rather than taken for "no link". This
+  matters most for throwaway forms made by tests and agents: without the cleanup each one keeps
+  its slug reserved for good.
 - **Query-param pre-fill (VALIDATED live, undocumented by PROCESIO):** the public form
   reads URL query parameters and pre-fills any control whose **binding `name`** equals
   the query key. Open `…/{tinyUrl}?<controlName>=<value>` and the control renders with
@@ -378,6 +430,12 @@ Applies to EVERY field reference: visibility toggles, submit-button hide/show, f
   **Also works on a PRIVATE form** (one with an approval control) opened by a signed-in user: measured
   2026-10, six `?name=value` params pre-filled their inputs with no console or network errors. Use it
   to hand an approver a link that carries the record's data when the triggering action cannot.
+  Two more rules from form-runtime v1.34.0 (source, prod 2026-11-16): a query in the HASH
+  (`…/forms/{id}#{workspace}?a=1`) wins over the URL query, and everything after its first `?` is
+  kept, so a value may contain `?`; and the URL query never pre-fills a field named after an embed
+  parameter (`embed`, `embedId`, `embedOrigin`, `embedHeader`, `embedTheme`, `embedAutoHeight`):
+  give such a field another name. (v1.35.0-rc.1 reads the raw hash, so `&` and `+` in a hash value
+  also survive there.)
 
 ## How it builds (template-merge)
 

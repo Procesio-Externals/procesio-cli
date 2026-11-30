@@ -129,6 +129,34 @@ Diagnose by elimination, in this order (cheapest first):
    has no platform-side password to submit; the redirect-based SSO flow is not
    implemented here, so use an api-key profile instead.
 
+### Connecting an SSO (Google / GitHub / Microsoft) account
+
+The tool has exactly two sign-in methods, API key and username/password, and an
+SSO account can use only the first. The key has to be minted from a browser
+session, because the API cannot mint the first key (see the gating note in
+`PROCESIO-API-NOTES.md`):
+
+1. Sign in to the environment's app host (`app_base`) in a browser with the SSO
+   button. An agent may drive the browser, but the person does the IdP sign-in.
+2. Menu **Automation > API Key** (route `/admin/api`; `/admin/api-keys` just
+   redirects to the dashboard). **Create API Key**, give it a name.
+3. The new row shows the handle (permanent, not secret) and the **value in clear
+   text in the KEY VALUE column until the page is left**. After that it shows only
+   asterisks. No modal opens, so "a dialog never appeared" does not mean it failed.
+   An agent driving the page must not read that row's text or screenshot it. Check
+   that the key exists by testing for the key name, with long tokens masked.
+4. The person stores it with the value prompted, never on the command line, bound to
+   the environment:
+   `add-credential --name <profile> --type apikey --key <handle> --environment <env>`
+   (with `AAT_RUNNER_DIRECT=1`, see below).
+5. `check-auth --profile <profile>` then `list-processes --profile <profile>`. A key
+   created in a personal workspace needs no `--workspace-id`; `list-workspaces` shows
+   that workspace with `id: null` and type `Personal`, and processes come back with
+   `workspaceId` all zeros.
+
+Calls reach the environment through the profile's binding (`--profile <profile>`),
+without changing the stored default environment.
+
 Rule of thumb for any gateway that returns one opaque message for every auth
 failure: probe it once with a knowingly invalid identity. If the response matches
 what the user is getting, the message carries no information and the fault must be

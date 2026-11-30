@@ -301,6 +301,10 @@ next session doesn't re-derive it.
 - `GET  /api/Schedules` - list. Supports `pageNumber` / `pageItemCount` /
   `searchName` query params. (Schedule.Read)
 - `GET  /api/Schedules/{scheduleId}` - get one (rich read DTO). (Schedule.Read)
+  ⚠ Only this read links a schedule to its process (`targetProcess`). The list row carries
+  `processName` (the title, not unique) and no process id, so "which schedules start process X"
+  is: page the list, keep the rows whose `processName` is X's title, read each, compare
+  `targetProcess` (`process-callers` does this; checked live 2026-11-30).
 - `POST /api/Schedules` - create (body). (Schedule.Write)
 - `PUT  /api/Schedules` - update (body, includes `id`). (Schedule.Update)
 - `DELETE /api/Schedules/{scheduleId}` - delete; returns a plain string
@@ -530,8 +534,8 @@ wrong.** MySQL landed natively as a **credential property, not a new action**: t
 `DbClientType`, and the enum gained `MYSQL = 2` beside `MSSQL = 1` (`CustomMySQLClient` over the `MySqlConnector`
 driver, in the Web-Api credential-test and Process-Execution runtime stacks). Consequences worth keeping:
 
-- **Same actions, same credential shape.** `Execute Query` / `Execute Command` (current: **Execute Query V3** /
-  **Execute Command V2**) run against a MySQL-typed credential **unchanged** - pick `Server Type = MySQL`
+- **Same actions, same credential shape.** `Execute Query` / `Execute Command` (the unversioned names are the
+  current ones; the live catalog has no `Execute Query V3`, and a config naming it is refused as an unknown action) run against a MySQL-typed credential **unchanged** - pick `Server Type = MySQL`
   (option guid `40404040-0001-0001-0002-cccccccccccc`, `be_value=MYSQL`; MSSQL is `…-0001-…`). No new action, no
   new tool code - the builder resolves the option name to its guid like any other select. Property labels on the
   `SQL` type: Server Type, Protocol Type, Server Name, Port Number, Database Name, Encrypt, Pooling, Trust Server
@@ -1332,7 +1336,8 @@ Property labels: `Select REST API credentials` (`{"credential": <gid>}`), `Verb`
   `GET /api/Actions?getFullAction=true`, which is why this looked undiscoverable until the
   CREDENTIALS route was tried. Name-to-guid resolution has nothing to resolve against there. Sending the word `"GET"`
   passes FE validation, passes BE validation, saves, and then dies at RUNTIME with
-  `Http verb is invalid.` on the action - a save-time-clean / run-time-fatal class, so it
+  `Http verb is invalid.` on the action (since Process-Execution v3.2.0, PRC-5966: `Property 'Verb':
+  expected a verb id (GUID), received a 3-character string.`) - a save-time-clean / run-time-fatal class, so it
   survives every pre-flight check. Since 2026-09-21 the process builder maps the five words above to
   their guids itself (`_ensure_call_api_properties`), so a config may say `"Verb": "GET"`.
 - **`Response Status` must bind an `integer` variable** (`...121212121211`). A
@@ -1366,6 +1371,10 @@ variable,error}`; `status 50` = finished) or read the instance in the UI. Bind a
 `Error` output variable on every scripting node so failures surface in `variable`.
 
 ### Node scripting can do outbound HTTPS + crypto
+> **No longer true on prod (measured 2026-11-22):** the Node engine has no DNS (`EAI_AGAIN` for every
+> host) and Python V2 refuses `socket`. Outbound calls go through `Call API`; see
+> [PROCESIO-NODE-MODULE-WHITELIST.md](PROCESIO-NODE-MODULE-WHITELIST.md) for the probe and the
+> per-request-header pattern. The paragraph below is the earlier record.
 (Module availability table: [PROCESIO-NODE-MODULE-WHITELIST.md](PROCESIO-NODE-MODULE-WHITELIST.md). The two files disagreed until 31/08/2026;
 that file carried the narrower rule and has been corrected.)
 Proven live: `require('crypto')` (sha1) and `require('https')` both work, and an
@@ -1735,11 +1744,31 @@ Live example: `social_media/Set Decision`'s `editedCopy` (multi-line captions wi
 
 ## Call API - absolute URLs, response outputs, LinkedIn recipe (2026-08-10)
 
-- **An absolute URL in `Endpoint` does NOT bypass the credential base** - the base is prepended and
-  the call goes to the wrong host (seen as a 405 from the base host). To call a DIFFERENT host than
+- **How a Call API on a REST credential builds its URL (Process-Execution v3.2.0, prod since
+  2026-11-16, measured 2026-11-30 on a credential whose base URL has a path):**
+  - a relative `Endpoint` is appended to the base URL, path included
+    (base `https://host/a/base` + `/rel?x=1` -> `https://host/a/base/rel?x=1`);
+  - an absolute `Endpoint` on the base URL's origin (same scheme, host and port) is sent as written,
+    with its own path; the base path is dropped (`https://host/get?x=1` -> `https://host/get?x=1`);
+  - an absolute `Endpoint` on any other origin is refused before anything is sent. The action fails
+    on its error port with "The endpoint is an absolute URL whose scheme, host or port differs from
+    the base URL. Use a relative endpoint or an absolute URL on the base URL's origin." (a synchronous
+    run still ends with status 50 when the error port is wired, the message in `error[].errorMessage`).
+  Before that release (source of v3.1.0) an absolute endpoint never left the credential's host: one
+  whose text contained the base scheme and host was ignored and the call went to the bare base URL
+  (its path lost), and any other was appended to the base path (seen as a 405 from the base host).
+  ⚠ **A REST credential with NO base URL** (allowed since Web-Api v3.3.0) is the other way round:
+  the endpoint must then be an absolute http(s) URL and is sent as the whole URL, so the credential's
+  key or token goes to whatever host the endpoint names. A relative one fails with `Invalid URL:
+  <endpoint>`, an empty one with `Missing request URL.`; a connector or custom action gets "The
+  credential has no base URL, so the endpoint must be an absolute http or https URL." Keep a base URL
+  on any credential that carries a secret, so an endpoint built from data cannot send it elsewhere.
+  The rule stands with a base URL: one credential reaches one origin. To call a DIFFERENT host than
   the credential's base (e.g. a pre-signed upload URL), create a SECOND credential whose base IS that
-  host and pass only the PATH+QUERY as the endpoint. Endpoint-with-query is safe when the credential
-  injects its key as a HEADER (the double-`?` clash only exists with query-param key injection).
+  host and pass only the PATH+QUERY as the endpoint (or an absolute URL on that origin).
+  Endpoint-with-query is safe when the credential injects its key as a HEADER (the double-`?` clash
+  only exists with query-param key injection). The same release resets the request headers for each
+  call (PRC-5968), so a header no longer carries over from one Call API request to the next.
 - **`Response Status` binds an INTEGER variable** (config var type `integer`) - binding a text var
   fails BE validation with "data type mismatch" (statusCode 142). `Response Headers` binds a text/json
   var and is the ONLY place some APIs return the created id (LinkedIn `/rest/posts` → `x-restli-id`
@@ -2779,6 +2808,11 @@ of the day instead of the 13 real slots (the handler that narrows it ran before 
 and a settings page whose fields "populated one by one" (three async loads each painting when it
 happened to return). `syncRun: true` fixes both. Use async only when nothing reads the result.
 
+(2026-11-30: on form-runtime 1.34 the same chain did NOT race. An async RUN_PROCESS followed by a MAP and
+a script in the same chain ran them only after the result arrived, and both saw it (FORM-DEV-GUIDE/06
+§1). The race above was seen on an earlier runtime, or with the reader in another trigger's chain; a
+handler in a DIFFERENT event still runs whenever its own trigger fires, so it can still read too early.)
+
 ## Forms: `ProcesioForm.data.fields` keys are re-derived in LOWER CASE by a designer save
 
 (2026-10-05: this happens only to a form without `dataModelAttributeFormatVersion: "1"`, which the
@@ -3174,8 +3208,10 @@ whose template has no `Method` property fails with
 verb to use. A `select` with a single `GET` option is enough.
 
 **`isTest: true` keeps a property out of the RUNTIME config - it is not a cosmetic
-flag.** `CredentialsApiBuilder.SetBaseUrl` reads `CredentialApiKeys.Path` (labelled
-"Test endpoint" in the UI) and **appends it to the base URL**:
+flag.** The credential TEST probe on the server (Web-Api's private
+`CredentialsApiBuilder.SetBaseUrl`, not the Action-Core 2.2 `SetBaseUrl` a connector calls
+to change its host) reads `CredentialApiKeys.Path` (labelled "Test endpoint" in the UI) and
+**appends it to the base URL**:
 
 ```csharp
 credentialKeys.TryGetValue(CredentialApiKeys.Path, out var path);
@@ -4115,6 +4151,21 @@ it before the PUT and read the flow back to confirm `active:true`.
 
 ## ⚠⚠ Sub-workspace create/delete on a capped Business plan is lossy - reconcile from the ledger
 
+> **A second ceiling since Authentication-Proxy v3.2.0 / Web-Api v3.3.0 (prod 2026-11-16).**
+> `GET /api/Workspace/{parentId}/subworkspaces/limit` (MasterWorkspace.Read) answers
+> `{maximumSubWorkspaces, subWorkspaceCount}`; the master is full when the count reaches the
+> maximum (there is no verdict field). The maximum is ONE installation setting
+> (`Keycloak:MaximumSubWorkspaces`), not the plan; the count is the master's Keycloak child groups.
+> Measured 2026-11-30 on prod: maximum 22, and a master whose subworkspaces list showed 24 rows (21
+> active, 3 removed) reported a count of 26, so the count is neither the list's rows nor its active
+> ones, and it can already exceed the maximum. By the source, a create at or over the maximum is now
+> refused with 400 "There are too many subworkspaces in the selected master workspace." (not
+> measured: it would need a create on a full master). The read is scoped: `parentId` must be the
+> active workspace or its master (the `workspaceid` header of a sub-workspace reads its own master;
+> another master answers 403 `"Unauthorized"`, measured), and an Authentication-Proxy failure comes
+> back as 500 code 100. The plan-cap behaviour below was measured before this release and still
+> applies to the billing limits.
+
 `POST /api/Workspace` (`CreateWorkspaceDto`) documents only `canExceedPaidTime`
 required, but in practice needs a **real `defaultWorkspaceConfiguration`**
 (`{UserTypeId, Roles}` taken from `get-userpermissions-usertypes`). Omit it and
@@ -4736,7 +4787,13 @@ no other template parents anything.
 `ActionTemplateName: null`** and only 66 carry `"For Each"`. `ActionName` is free
 text (observed in production: `"concatEmails"`, `"Check Top Pagex"`).
 **A name-keyed census of the corpus misses 52% of them.** Key every census on
-`TemplateId`.
+`TemplateId`. `tools/procesio/flowmodel/templates.py` does it once for every reader
+(`template_name`, `family`, `is_template`, through the bundled action catalog): the
+`audit` / census and `process-callers` use it. Keyed on names, the same corpus showed
+two thirds of its Call Subprocess calls as mere mentions, missed half the Decisionals,
+counted nameless Start/Stop nodes as work, and found no SFTP action at all (their
+templates are named "Upload File", "Move File v1"...; only the id and the `icon-sftp`
+icon say SFTP).
 
 ⚠ **`For Each` is not the only loop.** **60 corpus flows contain a directed cycle
 in their port graph with no `For Each` node in it** - a hand-rolled loop that
@@ -5053,6 +5110,18 @@ every mapping already on the form, silently.
 
 A duplicate control NAME is refused: the designer resolves a field path back to a name, so two
 controls sharing one make every reference to it ambiguous.
+
+### A new control's events resolve against the live form (2026-11-30)
+The builder turns a field NAME in an event map into its value path only for the controls it builds
+in the same call. On a splice that left every map row naming an EXISTING control as the bare name:
+the API accepts the row, the designer shows it, and the event sends the name as text or fills
+nothing. A RUN_PROCESS row also kept the process variable's name on the left, where the backend
+needs its id. `form-add-element` now runs the resolvers `form-set-element-event` uses over the new
+controls' events, against the form as it will be saved (existing and new controls): Data Store maps
+(inputs resolved or reported as typed values, `rows` into a table's dynamic row or a dropdown's
+source, outputs to fields) and both sides of a RUN_PROCESS map (which reads the process's
+variables). A name that matches nothing fails before the PUT. A QUERY event finds the form's saved
+queries in the live template, at the TOP level of the GET (`form["queries"]`), not inside `Data`.
 
 ### Designer forms carry EMPTY map rows, and they are not harmless
 A hand-built form's RUN_PROCESS config routinely contains a row like
@@ -6563,7 +6632,8 @@ as UNCONNECTED) can be re-stamped valid after the edit rather than left marked b
 ## `Call API` with REST credentials, binary downloads, Decisional port rules (measured 2026-09-21)
 
 - **A `Call API` bound to a REST credential appends its `Endpoint` to the credential's base URL**; a query string in
-  the endpoint passes through. One credential reaches ONE host, so a flow that must call two hosts with the same
+  the endpoint passes through (since Process-Execution v3.2.0 an absolute endpoint on the base URL's own origin is
+  sent as written and one on another origin is refused: see "Call API - absolute URLs" above). One credential reaches ONE host, so a flow that must call two hosts with the same
   secret (an API that answers with a download URL on another domain is the usual case) needs one credential per host.
   A `Call API` with no credential accepts an absolute URL in `Endpoint` but then needs its auth header inline, which
   is how secrets end up in node parameters.
@@ -7751,10 +7821,66 @@ decompiled agent and action code.
   is on every installation, cloud or self-hosted (product owner, 2026-10-29).
 - Changing a value in the designer's Data retention panel is NOT stored until the process is
   saved (Run greys out meanwhile); `PATCH /api/Projects/{id}/dataRetention` stores it at once.
-- With delete-on-success = At end of runtime (1), a successful run's data is gone as soon as
-  it ends: `get-instance-status` on it answers 400 "Database requested information not
-  found", and `get-instance-output` 500. The synchronous run response still carried the
-  outputs.
+- With delete-on-success = At end of runtime (1), a successful run's variable values are
+  deleted as soon as it ends. On 2026-10-29 `get-instance-status` on such a run answered 400
+  "Database requested information not found" and `get-instance-output` 500; on 2026-11-22
+  both answered 200 with status 50 and null values (the instance record survives, the values
+  go). The synchronous run response usually comes back with null outputs too (measured
+  below): the deletion races the caller's read, so setting 1 is unsafe on any process whose
+  outputs a synchronous caller reads (a form, an API client, a gateway process behind a
+  form). A Call Subprocess parent is NOT hurt by its child's setting 1 (below). At move to
+  history (2) keeps the outputs for the caller and still deletes the run data a few minutes
+  later (measured: still readable at 241 s, gone at 301 s).
+
+### Reproduction on a minimal pair, and why (2026-11-22)
+
+Measured on prod with a child that returns a constant from a Node action and a parent that
+runs it with Call Subprocess and maps its output, plus a slow variant of each (the child
+busy-waits 3 s; `await` on a timer is not awaited by the Node action, it returns null). 25
+synchronous runs (`POST /api/Projects/{id}/run?runSynchronous=true`) per cell, in a pass of
+20 and a repeat of 5. "x / y" is the setting on the process run / on its child; "lost" means
+the run answered `{"status": 50, "variable": {"value": null}, "error": []}` (finished, no
+error, null outputs).
+
+- **1 on the process run: 99 of 100 lost** (child alone 25/25, parent 1 / 1 24/25, both slow
+  variants 25/25). Afterwards `get-instance-status` shows the output's `defaultValue` null and
+  `get-instance-output` answers `"variable": {"value": null}`, both 200 with status 50, even
+  for a run whose synchronous answer did carry the value. AUTO variables survive (the
+  parent's `<action>_ChildInstanceId` still holds the child's id), as the source says.
+- **Parent 0, child 1: 0 of 50 lost.** Call Subprocess maps first and deletes after: a child
+  started by Call Subprocess skips its own end-of-runtime delete (`AffectsParentFlow()`), and
+  the parent's output mapping deletes the child's data once it has read it
+  (`ApplySubProcessDataRetentionRules`). So the "parent lost the child's output" seen in the
+  gateway case above was the PARENT's own delete, seen by its synchronous caller.
+- **Parent 1, child 0: 18 of 25 lost (25 of 25 with the slow child).** The race:
+  Process-Execution writes FINISH to the instance cache and only then deletes the values
+  (`BaseRunningStatusHandler.SetFinish`, then `FinalizeFlowInstance.FinalizeFlow`), while
+  Web-Api's `WaitForInstanceStatus` polls Process-Monitor until it sees FINISH and answers
+  from that poll. Nothing orders the two; the runs that keep their output are the ones whose
+  poll got there first.
+- **2 and 0: 0 of 100 lost each**, and status / output read `child-ok` afterwards.
+- **A delay does not help**: a slower child loses as often, and a later read of the status
+  finds the values already deleted.
+- **Form RUN_PROCESS** (`POST /api/FormProcess/{form}/{process}/publish`,
+  `.../{instance}/launch?runSynchronous=true`, then `GET .../{form}/{process}/{instance}/variables`),
+  20 runs each: on 1, 20/20 lost for the child and 20/20 for the parent (launch `value: null`,
+  `/variables` `defaultValue` null); on 2 and 0, 0 of 40 lost. The form launch uses the same
+  wait (`FormProcessManager`).
+- **`get-instance-output` answers in the run-response shape** (`{"instance": {"instanceId",
+  "status", "variable": {<name>: <value>}, "error"}}`), not a `variables` list; `get-instance-status`
+  carries each value in the variable's `defaultValue`. A reader that looks for `value` in the
+  status list sees null for every run.
+- **"Secure output retrieval"** (the 2025 notes' description of HIPAA mode) does not exist as an
+  endpoint or mechanism in the source: HIPAA appears only in a comment, a tooltip and a
+  migration file name, and `GET /api/Projects/{id}/instances/{instanceId}/customResponse`
+  rebuilds from the deleted values. The only result written before the delete is a webhook
+  custom response, for webhook-started runs (read in the source, not measured).
+- **Rule:** never put 1 on a process whose outputs a synchronous caller reads; use 2. A child
+  that only a Call Subprocess parent reads may use 1, as long as the parent is on 2 whenever
+  something reads the parent synchronously.
+- Reported to PROCESIO engineering as Ryver topic **4793013** in the PRC - Engineering team
+  ("Data retention "At end of runtime" returns empty outputs to synchronous callers"), with the
+  suggested fix: deliver the outputs to the synchronous caller (and the parent) before the delete.
 
 ## For Each frame layout and the loop's instance view (2026-10-29)
 
@@ -8109,6 +8235,7 @@ UI facts of the Form Designer (`/admin/forms/designer`), measured by driving it,
 - **Duplicate** (row menu) makes "<name> (Copy)" as a disabled draft (`status 0`, `state false`). Delete asks for confirmation ("Delete "<name>" form?").
 - **Heading and Paragraph text are Monaco editors** in the element settings (a 1-px hidden textarea): click `.monaco-editor .view-lines`, then select all and type. A heading's text field is not an `<input>`.
 - **Drop slot rule:** dropping a toolbar element over an existing element inserts it BEFORE that element. To append at the end, drop just under the last top-level element (in the gap above the button row); dropping on the button row itself does nothing. Drag from the element's preview card in the toolbar, not from its label text.
+- **Save and Publish in the topbar** (read in user-playground `modules/Form/components/Topbar` and `Builder`, confirmed by driving them on 2026-11-30): both send `PUT /api/FormTemplate` with the definition rebuilt from the designer's own state: `dataModel` re-read from the data type of the form's first variable, the saved queries no event uses dropped, `code` AES-encrypted again. Publish is the same save with the published status, and it stays disabled until the form counts as saved. The buttons are `.pup-form-builder-topbar button.pds-c-button`; their text content holds more than the visible word, so match "Save" / "Publish" as a substring (an anchored regex matched nothing). `procesio form-designer-save` presses them and confirms each by the PUT's answer.
 - **Columns** starts with four columns; the settings list them with a delete icon each. A field dropped on `#column1` lands inside it.
 - **Select input > Data Source**: Source type is Static list, JSON or URL; a static list is a Label/Value table that adds an empty row after each filled one (`input[placeholder='Insert label']`, `'Insert value'`).
 - **Button** default Action is Submit; a published form's submit shows the Personalize messages text "Upon submission (no approval pending)" and lands in Submissions with one column per field.
@@ -8201,9 +8328,10 @@ design-system 1.37.0). The tool was aligned on 2026-11-03 (previous alignment: t
   the last page, and COMPLETED with a signed PDF once placed. In the runtime: click to place, then the
   Sign dialog. Upstream's element reference (ai-ready `FE/.features/forms/document-signing.md`)
   describes this, and its other facts are in the recipe.
-- ⚠ A FILLER with no spot and `setupEditable: false` on a public form is stuck (measured on v1.33.0): no
-  Sign button, a click on the PDF does nothing, and the submit stays blocked. The designer's warning for
-  an incomplete locked setup went with 1.47.0; `formlint.lint_document_signing` reports it.
+- A FILLER with no spot and `setupEditable: false` on a public form was stuck on v1.33.0 (no Sign
+  button, the submit blocked). Fixed in form-runtime v1.34.0 (ui-builder 1.49, PRC-5954, prod
+  2026-11-16): measured 2026-11-30, the filler clicks the PDF to place the block, signs, and gets Place
+  again. The lint warning for it was removed then (see the v3.3.0 wave section).
 
 ### Data Store collation (measured 2026-11-03)
 - Data-Store v3.1.0 creates databases and tables in `utf8mb4_0900_ai_ci`, the driver's session
@@ -8517,3 +8645,224 @@ So a client that builds its PUT from a fixed key list silently drops every field
 list. The surgical form saves echo `queries` through `_OPTIONAL_PUT_KEYS` in
 `handlers/form_code.py`, only when the GET returns it (older builds have no such field).
 When the platform adds a new top-level template field, add it there too.
+
+## Call API endpoints and synchronous runs: two traps (measured 2026-11-23)
+
+- **A Call API endpoint keeps only one of a repeated query parameter.** An endpoint such as
+  `/gmail/v1/users/me/threads/{id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject` reached
+  Gmail with the list collapsed, and Gmail returned no header at all. Ask without the repeated filter and
+  filter the answer in a Node step, or pass the values in a form the API accepts as one parameter.
+  The cause, in Process-Execution's source (`ExtractQueryParametersIfAny`, unchanged in v3.2.0): the
+  query of a RELATIVE endpoint is parsed into a dictionary and a repeated key is joined with commas into
+  one pair (`metadataHeaders=From,Subject`); an ABSOLUTE endpoint on the credential's origin with a
+  repeated key fails outright with .NET's duplicate-key message.
+- **A process with a Custom response, run synchronously, answered an empty body.** The Custom response was
+  bound to an output string variable; `run-process --synchronous` (`POST /api/Projects/{id}/run?runSynchronous=true`)
+  came back as `{"raw_text": ""}`. Without a Custom response the same run answers
+  `{instanceId, status, variable: {<outputs>}, error}`, and a caller reads `variable.<output>`. The cause was
+  not investigated; a caller that needs the outputs should not set one.
+
+
+## Readers, runs, schedules and the save gate: what a test campaign changed (2026-11-25)
+
+Learned when agents with only this tool built the same resources an AI assistant was asked to build,
+and every result was verified independently. Each item names the rule, not the case.
+
+- **A process GET wraps the flow.** `GET /api/Projects/{id}` answers `{"flow": {...}}`, and the tool's
+  own saved answer adds `{"result": ...}` around it. A reader that takes the wrapper for the flow finds
+  no actions and reports an empty graph or zero nodes with exit 0. Every reader now unwraps first and
+  refuses input that has neither `actions` nor `flows`; `read-flow-graph`, `inspect-flow`, `layout-flow`
+  and `verify-layout` accept a live process id.
+- **Canvas areas and For Each frames are different things.** Areas are rectangles with a title in
+  `canvasData.shapes`, and an action belongs to one by geometry. `area`-type actions are For Each frames,
+  and their children are parented to them. `verify-layout` reports them apart (`areas`, `containers`,
+  `area_titles`, `area_shapes`, `notes`).
+- **Data Store column types are platform GUIDs** (boolean ...210, integer ...211, float ...212, double ...213,
+  string ...214, datetime ...218, json ...220, object ...221, guid ...222, all `0317bfee-b2f5-4bde-bfe8-121212121xxx`;
+  a data model id also works). A create or update with columns needs at least one `isPrimaryKey: true`,
+  otherwise 400 / statusCode 502 / target `Columns`; a create with no columns needs none. `datastore-create`
+  accepts type names and refuses a keyless column list before any request.
+- **One action template's labels can be read cheaply.** `GET /api/Actions/{id}`, or
+  `GET /api/Actions?actionFilter=<text>&getFullAction=true` (case-insensitive contains), return only the
+  matching templates in full, instead of the ~280 KB catalog. Custom connector actions come from
+  `GET /api/Actions/node?getFullAction=true&isCustom=true`. Setting `direction`: 1 input, 2 read and
+  rewritten, 3 output; settings of type `ignore` / `auto` are written by the engine. Template names
+  are not unique (list "Add" and number "Add"), so bind by `actionId`. `list-actions-catalog --template`
+  returns one template's labels.
+- **Runs leave the run list within minutes.** `GET /api/Projects/{id}/instances` holds live runs only;
+  finished ones are under `/history`. `list-instances` now reads both, live first (the platform writes the
+  history row before deleting the live one, so a run moving during the read is seen twice, not missed),
+  merges newest first and tags each row's `source`; `--live-only` keeps the old read. `run-process`
+  without `--synchronous` only starts the run and returns `{instanceId}`; the tool adds a `next` hint.
+  Details: `PROCESIO-INSTANCE-HISTORY-NOTES.md`.
+- **Run records do not describe the process.** On a run, `isValid` is false, `description` null and
+  `active` false even for a valid, documented, active process; `get-instance-status` leaves the first two
+  out (`omitted_fields`). Read them from the process.
+- **Schedules.** `PATCH /api/Schedules/{id}/status?enable=true|false` answers 200 with an empty body.
+  `GET /api/Schedules/{id}` has `status` but no next run time; only the list rows
+  (`GET /api/Schedules?searchName=`) carry `nextDate`, `previousDate`, `endDate`, `processName`, `recurrence`
+  and `recurrenceType` (UTC, no zone suffix). `nextDate` is null while a schedule is inactive.
+  `set-schedule-status` reads both back. A create still ignores `"status": false` (the schedule comes
+  back active), so disable it right after creating it.
+- **The save gate on surgical writers.** `node-*`, `variable-*` and `process-rename` refuse a save that
+  ADDS a blocking finding (runtime-validator rejection, a new designer error such as CODE_ERROR_SCOPE,
+  a new leftover customData placeholder): `validation_failed`, exit 2, nothing written, the report in
+  `details`. `--force` saves it stamped invalid. Findings the stored process already had do not block.
+  A dry run reports `blocked` / `blocked_reasons` / `would_save`. `process-create` and `process-edit`
+  (also `--dry-run`) return the gate report as `validation`, and a preview's `forced` reflects the flag.
+  `sql-parameterize`, `sql-convert`, `rename-actions` and `relayout-process` share the same gate
+  (`fevalidate.gate_save`); `rename-actions` compares findings without the node label (a rename changes
+  only labels) and its one `--force` also skips the optimistic-concurrency check; `--no-validate` on
+  rename/relayout skips only the runtime validator.
+- **Decisional operators need their full runtime names.** `GREATER_THAN_OR_EQUAL` (no `_TO`) fails back-end
+  validation with "Decisional action: ... Exception was thrown" (status 100), and the designer check does
+  not catch it. Numeric `LESS_THAN` / `GREATER_THAN_OR_EQUAL_TO` on Integer operands validate and route
+  correctly (measured 2026-11-25).
+- **Setting a variable in a built process** uses the config's `mapData` (`{dest: source}` or
+  `[{to, from}]` for an attribute), not a string action used as a setter. The `<actionId>_error` variable
+  that `onError` creates can be referenced by other actions of the same config, including `.message`.
+- **A form's public link is its own record, not part of the form save.**
+  `POST /api/CustomUrl/FormTemplate {workspaceId, entityId: <form id>, entityType: 1, type: 3, url: <slug>}`
+  returns the record with `tinyUrl`; the form POST and PUT ignore the form's own `CustomUrl` field. A personal
+  workspace cannot hold one (400 `[{"statusCode": 1008, "value": "Not working on workspace."}]`), and a slug
+  is unique per workspace (400 "Duplicate Entry. Please provide unique data."). Two addresses reach a
+  public form: `<forms host>/<tinyUrl>` and `<forms host>/forms/<form id>#<workspace id>` (all zeros for a
+  personal workspace); the slug alone or a bare form id shows "Form not found". The forms host answers
+  HTTP 200 for every path, so prove a tiny URL with `GET <web api>/<tinyUrl>` instead: 200 with the form,
+  404 unknown, 400 draft or disabled, 401 private. `form-create` / `form-edit` do all of this with
+  `publicUrl` in the config and return it as `public_url`. `GET /api/CustomUrl/FormTemplate/{id}` for a
+  form without a link answers 200 with an empty body.
+- **Form submit maps.** RUN_PROCESS `inputMap` / `outputMap` sides are objects `{value, isList, path}`
+  (`path: {}` on the process side, `null` on the form side); the designer writes `MAP_FORM_DATA` and
+  Data Store maps as bare strings. A form's messages (thank-you text and title) are `Data.messages`, set
+  with the config key `messages`. FormProcess calls are scoped by `formTemplateWorkspaceId`, which must be
+  the form's own workspace (all zeros for a personal one).
+
+## Data Store rows over REST and Query Store functions (measured 2026-11-29)
+
+- `datastore-add-rows`: a DateTime value with a trailing `Z` (`2026-11-29T12:00:00Z`) is refused with 400 code 502 "One or more values are incompatible with the column type"; `2026-11-29T12:00:00` (UTC, no zone) is accepted. A Json column refuses a bare string ("Value for column '<c>' must be a valid JSON value."): send JSON TEXT (`json.dumps(value)`), which stores the value; objects and arrays are accepted as such. A duplicate key answers 409 code 1006 "A row with the specified key already exists." Composite primary keys are accepted on `datastore-create` and enforced on the whole tuple.
+- Query Store and saved form queries accept `RANDOM_BYTES(n)` (OpenSSL random), so a session token can be drawn in SQL: `LOWER(HEX(RANDOM_BYTES(32)))` (64 hex characters, not guid-shaped) and stored as `SHA2(token, 256)`. A multi-statement Query Store that reads the page payload with `JSON_EXTRACT(@r, ...)`, draws the token, writes the session and returns one row ran in one call (status 50).
+- Tool usage: `credential-create`, `process-create` and the other DTO actions take `--config-file <path>` (not `@path` in `--config`); `form-run-saved-statement` takes `--params '<json>'`.
+
+## Credential labels on prod (Web-Api v3.3.0, measured 2026-11-30)
+
+A credential instance carries `label`: the connector type it is labelled for. A custom action
+whose credential component names a connector type (Action-Core 2.2 `CredentialDefaults`) lists
+only credentials with that label, through `GET /api/Credentials/list/{typeId}?label=...` (and
+`/count`, `/restricted`). Measured in the test workspace on a `zzz_` REST API credential:
+
+- `label` on create is stored (trimmed) and read back on `GET /api/Credentials/{id}`; the list
+  filter returns only labelled rows, and a label nothing has returns no rows (7 rows without the
+  filter, 0 with an unknown label, so the filter is really applied, unlike v3.2.0, which ignored
+  it).
+- **A PUT without `label` wipes it**: the server stores an absent or empty label as null
+  (`CredentialsInstanceService.NormalizeLabel`). `credential-edit` is desired state over
+  `PUT /api/Credentials`, so it now reads the current label and sends it back unless the config
+  names one (`null` or `""` clears it); `credential-copy` carries it. A label has at most 50
+  characters (the column is `VARCHAR(50)`): 51 is refused with 400 code 131 "The credential label
+  can have at most 50 characters." (target `Label`), 50 is stored whole (measured 2026-11-30). The
+  config schema refuses a longer one before any request.
+- The REST API template's `URL` is no longer required (`validations.isRequired: false`); options
+  carry `be_value` and top-level fields `be_id` (the keys `CredentialDefaults` match on).
+- `credentialDefaults` exists on action properties in v3.3.0 (`TabPropertyDto`), omitted when
+  null, so the live catalog shows none until a connector declares it. Upload refusals 270-273
+  (defaults on a non-credential property, malformed, unknown `be_id`, a secret field) get a hint
+  from the tool's error mapping; they were not triggered live (no 2.2 connector built yet).
+
+## v3.3.0 production wave (2026-11-16 / 17): the Call API origin rule, credential labels, saved queries in forms, the sub-workspace ceiling
+
+Aligned 2026-11-30 (the previous alignment ran to 2026-11-15, `todo/done/procesio-2026-11-15-release-alignment.md`).
+Prod runs Web-Api v3.3.0 (`procesio-release prod-build`). Spec: `todo/done/procesio-2026-11-16-release-alignment.md`.
+
+**Released (Releases PROD posts).** 2026-11-16: Web-Api v3.3.0; Process-Execution, Action-Execution v3.2.0 and
+Test-Action v2.2.0, all on Action-Core 2.2.0; Authentication-Proxy, Process-Monitor, Data-Store, Webhook-Service
+v3.2.0; Process-History v3.4.0 (v3.3.0 on 2026-11-12); Scheduler, System-Notifications, Resource-Tracking v3.1.0;
+user-playground v1.117.0. 2026-11-17: user-playground v1.118.0. Libraries: ui-builder 0.199-0.203 and 1.50-1.52,
+procesio-design-system 0.161.0 / 1.39.0. **Not announced:** form-runtime v1.34.0 (2026-11-16, the public form
+host, as every time) and External-Adapters v2.2.0 (2026-11-19; S3 / MinIO uploads of a stream of unknown length,
+used by no prod service yet). **Pending pre-releases:** Web-Api v3.4.0-rc.3, Process-Execution v3.3.0-rc.4,
+Process-History v3.5.0-rc.1, Process-Monitor v3.3.0-rc.1, Authentication-Proxy v3.3.0-rc.1, user-playground
+v1.119.0-rc.3, form-runtime v1.35.0-rc.1, node-engine v1.12.0-rc.1.
+
+**Checks (2026-11-30).** The designer (user-playground v1.118.0) pins ui-builder 0.201.0 and the runtime
+(form-runtime v1.34.0) 1.51.0; the tool's mock, goldens and shell theme match both. `core-pins`: `can_move`
+(the connector builder still pins 2.1.0, which loads). Upload namespace lists: no drift against Web-Api v3.3.0
+(37 / 70). The form-code passphrase is unchanged on Main-PROD, QA and DEV. Swagger v1.19: 298 operations, the
+index in step; against the 2026-11-02 baseline the wave adds `GET /api/Workspace/{parentId}/subworkspaces/limit`,
+`POST /api/Form/dataStore/query/{queryId}`, `query:label` on the three credential list routes, typed answers
+on the two sub-workspace reads, `label` on CredentialsDto and `queries` on FormTemplateDto (baseline re-saved).
+Live action catalog: nothing new. All four feature modules on; 36 credential types. `refresh-endpoints`,
+`ui-builder-sync` and `api-docs-sync` (ai-ready 2026-11-27) wrote nothing new: the same-day credential-label work
+had already run them.
+
+**Measured on prod in this alignment** (throwaway `zzz_` resources in the test workspace, deleted after):
+- Call API on a REST credential (Process-Execution v3.2.0, PRC-5962/5963): relative endpoint appended to the base
+  URL with its path; absolute on the base origin sent as written; absolute on another origin refused before sending.
+  Written into "Call API - absolute URLs" above, with the no-base-URL case (the endpoint is then the whole URL and
+  the credential's secret goes to it) and the cause of the repeated-query-key collapse.
+- Credential `label`: at most 50 characters (51 refused, 400 code 131; 50 stored). The tool said 255; the config
+  schema and the error hint now say 50.
+- Sub-workspace ceiling: `subworkspaces/limit` answers `{maximumSubWorkspaces: 22, subWorkspaceCount: <n>}`; the
+  count can exceed the maximum and is not the list's row count. See the note at the top of the sub-workspace cap
+  section.
+- Document signing: a public form's FILLER with no spot and `setupEditable: false` now places their own block and
+  signs (form-runtime v1.34.0, ui-builder 1.49, PRC-5954); `formlint` no longer warns about it.
+- Deleting a form leaves its CustomUrl record: `GET /api/CustomUrl/FormTemplate/{formId}` still returns it, the slug
+  stays taken and `GET <web api>/<tinyUrl>` answers 400 (not 404) until
+  `DELETE /api/CustomUrl/FormTemplate/{recordId}` removes it (then 404). Clean up a throwaway form's link that way.
+- `/status` with `isArchived=true` on a same-day run: 400 code 450; the plain read with `getVariables=true` carries
+  the values (corrected in `PROCESIO-INSTANCE-HISTORY-NOTES.md`).
+
+**Read in the source, not measured:**
+- Web-Api v3.3.0: a predefined OAuth2 credential's URL is always required (400 code 113 "Required credentials
+  fields should not be empty.", target the URL field); a present base URL must be absolute http(s) (code 112, now
+  "The base URL must be an absolute http or https URL."); a test connection with no base URL needs an absolute test
+  endpoint (code 128 "This credential has no base URL. Enter an absolute test endpoint to test it."). Credential
+  refusals that used to come back with an empty message now carry one: 116 "The credential configuration is not
+  valid.", 149 "The value is not in the expected format.", 201 "File size exceeds the allowed limit!", 203 "File
+  extension is not permitted!", 204 "File name is invalid.", 209 "File not found. Please check if any files were
+  uploaded.", 210 "File upload to bucket failed!", 450 "Database requested information not found." (the tool
+  prints the server's text, so no mapping was needed).
+- `POST /api/Form/dataStore/query/{queryId}` (anonymous, behind the Data Store and Forms flags) runs a form's saved
+  query; a template save validates every query (400 code 502, target `queries[i] '<name>': <problem>`). Already in
+  `PROCESIO-FORM-QUERIES-NOTES.md` and `form-run-saved-statement`.
+- Sub-workspace reads are scoped (403 `"Unauthorized"` outside the active workspace and its master; measured for
+  `limit`); a failed MASTER-workspace create is now rolled back, and the owner lookup says "User doesn't exist as a
+  Procesio user.".
+- Process-Execution v3.2.0: headers are reset for every request (PRC-5968); a Verb that is not a guid now fails with
+  "Property 'Verb': expected a verb id (GUID), received <shape>." (PRC-5966); a redelivered Delay wake-up or
+  custom-action result inside a Call Subprocess child is acked under the instance that holds the launch message, so
+  the child's current action no longer risks running twice (PRC-6039/6040/6054).
+- Action-Execution v3.2.0 runs the same HTTP client as Process-Execution (custom actions follow the Call API rules;
+  date-like strings in an object body are sent as written). Recorded in `PROCESIO-CUSTOM-ACTION-NOTES.md`.
+- Process-History v3.3.0: a file whose original is gone reuses its cleanup copy, so the move to history stops
+  failing. Process-Monitor v3.2.0 turns the archive off on on-prem too (archive reads answer 403 "Archive storage
+  not enabled." where it is off). Scheduler / Resource-Tracking read Redis readiness live. The rest is deployment
+  (secrets, Vault overlays, storage placeholder names).
+- Database scripts (DataBase-Update): the three v3.3 scripts (form template `Queries`, credential `Label` and
+  property `CredentialDefaults`, the REST URL made optional) and PRC-6024 (the documentation URL of 66 platform
+  actions, applied on QA only) are in the per-environment folders; one client installation still had the v3.3
+  scripts pending at the end of November. An installation that has not run them answers without `label` /
+  `queries` and still requires the REST URL.
+- Front ends: see FORM-DEV-GUIDE 06 (Data Store events lock the form), 08 (condition GROUPS in an event's
+  conditions are dropped by form-runtime v1.34.0, so a group-only guard always runs, PRC-6000, fixed in
+  v1.35.0-rc.1; the `#procesio-splash` overlay; large integers), 09 (the stylesheet's inline `onload` needs
+  `'unsafe-inline'` under a CSP), 11 (signing) and 12 (the designer's "Copy trigger ID" only from ui-builder
+  0.202; `submit()` needs a footer submit button), and the prefill rules in `dto/form/description.md`. The
+  designer refuses a carousel inside a carousel; `formlint` now flags one. user-playground also prefills a new
+  credential from an action's `credentialDefaults`, filters the dropdown by label and selects the credential it
+  created; no change to the process JSON, canvas data or the designer's save checks was found.
+
+**Coming (pre-releases):** Web-Api v3.4.0-rc.3 adds an audit log API (`api/AuditLog`, `/export`, `/settings`,
+`/users`, and `.../audit-history` on about twelve resource types) and AAT integration routes behind an `Aat`
+feature flag; process versions are in the code but `ProcessVersionController` is `[NonController]`, so no
+version route exists yet (`todo/procesio-process-versioning.md`). Process-Execution v3.3.0-rc.4: an Execute Query
+to File action (XLSX / CSV, streamed), streamed exports, and a run whose action crashes its host three times within
+6 h ends in error without taking the error port. node-engine v1.12.0-rc.1 restores DNS in the Node sandbox
+(PRC-6084), so "no scripting step can reach the network" (`PROCESIO-NODE-MODULE-WHITELIST.md`) goes stale when it
+ships: re-measure then. form-runtime v1.35.0-rc.1 / ui-builder 1.52: page requests for embedded forms (set values,
+validate, focus, submit, run a trigger) and the condition-group fix.
+
+**What the tool changed:** the credential label limit (schema, hint, tests); `formlint` drops the signing dead-end
+warning and adds the nested-carousel rule (tests); the Call API, Verb, repeated-query, sub-workspace, instance
+status, custom-action and signing notes; the advisor roadmap; the process-versioning and Action-Core 2.2 specs.

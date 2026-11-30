@@ -222,7 +222,7 @@ def test_set_status_maps_active_to_enable_query():
     sess = FakeSession(queue=[FakeResp(200, {})])
     main.dispatch("set-schedule-status", ["--id", "S1", "--active", "false"],
                   client_builder=_builder(APIKEY, sess))
-    c = _last(sess)
+    c = sess.calls[0]                            # the PATCH; the read-back follows it
     assert c["method"] == "PATCH"
     assert c["url"].endswith("/api/Schedules/S1/status")
     assert c["params"] == {"enable": "false"}   # API param is `enable`
@@ -233,7 +233,73 @@ def test_set_status_active_true():
     sess = FakeSession(queue=[FakeResp(200, {})])
     main.dispatch("set-schedule-status", ["--id", "S1", "--active", "true"],
                   client_builder=_builder(APIKEY, sess))
-    assert _last(sess)["params"] == {"enable": "true"}
+    assert sess.calls[0]["params"] == {"enable": "true"}
+
+
+def _status_platform(status_after, rows=None, get_status=200):
+    """PATCH answers an empty body (as the platform does); GET by id answers the
+    definition WITHOUT nextDate; the list answers rows that carry it."""
+    def responder(method, url, kw):
+        if method == "PATCH":
+            return FakeResp(200, None, text="")
+        if url.endswith("/api/Schedules/S1"):
+            if get_status != 200:
+                return FakeResp(get_status, {"message": "nope"})
+            return FakeResp(200, {"id": "S1", "name": "nightly", "status": status_after,
+                                  "recurrence": {"recurrence": 8}})
+        if url.endswith("/api/Schedules"):
+            items = rows if rows is not None else [
+                {"id": "OTHER", "name": "nightly", "nextDate": "2030-01-01T00:00:00"},
+                {"id": "S1", "name": "nightly", "processName": "P", "status": status_after,
+                 "nextDate": "2026-11-26T07:00:00" if status_after else None,
+                 "previousDate": None, "endDate": None, "recurrence": "At 09:00"}]
+            return FakeResp(200, {"totalItemCount": len(items), "pageItems": items})
+        raise AssertionError(url)
+    return responder
+
+
+def test_set_status_reads_the_schedule_back_instead_of_an_empty_body():
+    sess = FakeSession(responder=_status_platform(True))
+    out = main.dispatch("set-schedule-status", ["--id", "S1", "--active", "true"],
+                        client_builder=_builder(APIKEY, sess))
+    res = out["result"]
+    assert res["active"] is True and res["requested"] is True and res["applied"] is True
+    assert res["nextDate"] == "2026-11-26T07:00:00"     # from S1's row, not OTHER's
+    assert res["name"] == "nightly" and res["processName"] == "P"
+    assert "raw_text" not in res and "patch_response" not in out and "warning" not in out
+    assert [c["method"] for c in sess.calls] == ["PATCH", "GET", "GET"]
+    assert sess.calls[2]["params"]["searchName"] == "nightly"
+
+
+def test_set_status_inactive_reads_back_no_next_date():
+    sess = FakeSession(responder=_status_platform(False))
+    res = main.dispatch("set-schedule-status", ["--id", "S1", "--active", "false"],
+                        client_builder=_builder(APIKEY, sess))["result"]
+    assert res["active"] is False and res["applied"] is True and res["nextDate"] is None
+
+
+def test_set_status_warns_when_the_read_back_disagrees():
+    sess = FakeSession(responder=_status_platform(False))
+    out = main.dispatch("set-schedule-status", ["--id", "S1", "--active", "true"],
+                        client_builder=_builder(APIKEY, sess))
+    assert out["result"]["applied"] is False
+    assert "did not land" in out["warning"]
+
+
+def test_set_status_survives_a_failed_read_back():
+    sess = FakeSession(responder=_status_platform(True, get_status=400))
+    out = main.dispatch("set-schedule-status", ["--id", "S1", "--active", "true"],
+                        client_builder=_builder(APIKEY, sess))
+    assert out["result"]["active"] is None and out["result"]["applied"] is None
+    assert "get-schedule --id S1" in out["warning"]
+
+
+def test_set_status_says_when_the_list_row_is_missing():
+    sess = FakeSession(responder=_status_platform(True, rows=[]))
+    out = main.dispatch("set-schedule-status", ["--id", "S1", "--active", "true"],
+                        client_builder=_builder(APIKEY, sess))
+    assert out["result"]["applied"] is True and out["result"]["nextDate"] is None
+    assert "nextDate is unknown" in out["warning"]
 
 
 def test_set_status_rejects_non_bool_active():

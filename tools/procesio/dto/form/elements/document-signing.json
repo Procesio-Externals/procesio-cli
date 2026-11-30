@@ -105,7 +105,7 @@
    "id": "340eb56c-8aa7-565e-91da-a693a42ee9e6",
    "key": "setupEditable",
    "label": "Preparer can set up signing",
-   "tooltip": "Off: the attached document goes out with exactly the signers and signatures set here - the person filling the form cannot change them, and signs their own right away. A PDF dropped while filling is always set up by whoever drops it",
+   "tooltip": "Off: the attached document goes out with exactly the signers and signatures set here - the person filling the form cannot change them, and signs their own right away. On a public form, they place their own signature when none is placed here. A PDF dropped while filling is always set up by whoever drops it",
    "category": "content",
    "subCategory": "general",
    "type": "toggle",

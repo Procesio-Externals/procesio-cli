@@ -50,6 +50,123 @@ def sql_parameters(sql: str) -> list[str]:
     return out
 
 
+# The user variables a script assigns itself. A saved query must not declare one of them as a
+# parameter: the server binds the parameter in its place and `SET @x = ...` becomes a syntax
+# error at every run (PROCESIO-FORM-QUERIES-NOTES.md, "What surprises").
+_SET_KEYWORD = re.compile(r"\bSET\b", re.I)
+_SET_TARGET = re.compile(r"\s*(@[A-Za-z_][A-Za-z0-9_]*)\s*:?=(?!=)")
+_INTO_LIST = re.compile(r"\bINTO\s+(@[A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*@[A-Za-z_][A-Za-z0-9_]*)*)",
+                        re.I)
+_WALRUS = re.compile(r"(?<![@\w])(@[A-Za-z_][A-Za-z0-9_]*)\s*:=")
+_STATEMENT_END = re.compile(r";|\b(?:WHERE|FROM|ORDER|LIMIT|GROUP|HAVING|UNION)\b", re.I)
+
+
+def _set_items(code: str, start: int) -> list[tuple[int, str]]:
+    """The comma-separated assignment items of the SET list starting at `start`, split only
+    at commas outside parentheses, each with its offset. The list ends at `;` or at the
+    clause keywords an UPDATE ... SET list can be followed by. The last item ends where the
+    list does (`offset + len(item)`)."""
+    items, depth, begin, i = [], 0, start, start
+    while i < len(code):
+        ch = code[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0:
+            if ch == ",":
+                items.append((begin, code[begin:i]))
+                begin = i + 1
+            elif ch == ";" or (_STATEMENT_END.match(code, i)
+                               and (i == 0 or not (code[i - 1].isalnum() or code[i - 1] == "_"))):
+                break
+        i += 1
+    items.append((begin, code[begin:i]))
+    return items
+
+
+def _assignments(code: str, with_end: bool = False) -> list[tuple]:
+    """(offset, @name) of every place the script assigns a user variable; with `with_end`,
+    (offset, @name, effective) where `effective` is where the new value becomes visible: the
+    end of the whole SET list (measured: in `SET @u = 40, @v = @u + 1` the second item read
+    @u as NULL), the end of an INTO list, the end of an `@a :=`."""
+    found = []
+    for m in _SET_KEYWORD.finditer(code):
+        items = _set_items(code, m.end())
+        end = items[-1][0] + len(items[-1][1]) if items else m.end()
+        for offset, item in items:
+            target = _SET_TARGET.match(item)
+            if target:
+                found.append((offset + target.start(1), target.group(1), end))
+    for m in _INTO_LIST.finditer(code):
+        for name in re.finditer(r"@[A-Za-z_][A-Za-z0-9_]*", m.group(1)):
+            found.append((m.start(1) + name.start(), name.group(0), m.end(1)))
+    for m in _WALRUS.finditer(code):
+        found.append((m.start(1), m.group(1), m.end()))
+    found.sort()
+    return found if with_end else [(o, n) for o, n, _ in found]
+
+
+def script_variables(sql: str) -> list[str]:
+    """The user variables the statement assigns itself (`SET @a = 1, @b = 2`,
+    `SELECT ... INTO @a, @b`, `@a := ...`), in order of first assignment, each once, read
+    outside literals and comments. MySQL user variable names are case-insensitive."""
+    out: list[str] = []
+    seen: set = set()
+    for _, name in _assignments(code_only(sql)):
+        if name.lower() not in seen:
+            seen.add(name.lower())
+            out.append(name)
+    return out
+
+
+def declared_parameters(sql: str) -> list[str]:
+    """The parameters to declare for a statement: the `@name`s it uses minus the variables it
+    assigns itself, in order of first appearance."""
+    own = {v.lower() for v in script_variables(sql)}
+    return [p for p in sql_parameters(sql) if p.lower() not in own]
+
+
+def read_before_assigned(sql: str) -> list[str]:
+    """Script variables the statement reads before its first assignment of them has taken
+    effect: before it, or later in the same SET list (`SET @u = 40, @v = @u + 1`, and the
+    self-reference `SET @n = @n + 1`). They are not parameters, so there they hold NULL (a
+    pooled connection is reset between calls)."""
+    code = code_only(sql)
+    visible: dict = {}
+    targets: set = set()
+    for offset, name, effective in _assignments(code, with_end=True):
+        visible.setdefault(name.lower(), effective)
+        targets.add(offset)
+    out = []
+    for m in _AT_NAME.finditer(code):
+        key = m.group(0).lower()
+        if (key in visible and m.start() not in targets and m.start() < visible[key]
+                and m.group(0) not in out):
+            out.append(m.group(0))
+    return out
+
+
+def assigned_parameters(query: dict) -> list[str]:
+    """Declared parameters the query's own statement assigns: each one breaks the run."""
+    own = {v.lower() for v in script_variables(query.get("value") or "")}
+    return [p for p in query.get("parameters") or []
+            if isinstance(p, str) and ("@" + p.lstrip("@")).lower() in own]
+
+
+def refuse_assigned_parameters(query: dict) -> None:
+    clash = assigned_parameters(query)
+    if clash:
+        raise UsageError(
+            f"query {query.get('name')!r} declares {', '.join(map(repr, clash))} as "
+            f"parameter(s), but its statement assigns {'it' if len(clash) == 1 else 'them'} "
+            f"itself (SET / INTO / :=). Declared as a parameter, `SET {clash[0]} = ...` becomes "
+            f"a syntax error at every run. Leave {'it' if len(clash) == 1 else 'them'} out of "
+            f"the parameters (or omit --parameters to derive them).")
+
+
 def bindings(raw) -> list[dict]:
     """Tag bindings in the shape the designer saves, with the two keys it leaves null."""
     out = []
@@ -62,19 +179,24 @@ def bindings(raw) -> list[dict]:
 
 def from_config(spec: dict, new_id=None) -> dict:
     """One `queries` config entry -> the wire query. `sql` / `bindings` are the authoring
-    names for `value` / `variable`; `parameters` left out is derived from the statement."""
+    names for `value` / `variable`; `parameters` left out is derived from the statement,
+    without the variables the script assigns itself. Explicit parameters that name one of
+    those are refused."""
     if not isinstance(spec, dict):
         raise UsageError(f"each query must be an object, got {spec!r}")
     sql = spec.get("sql", spec.get("value"))
     parameters = spec.get("parameters")
-    return {
+    query = {
         "id": spec.get("id") or (new_id or (lambda: str(uuid.uuid4())))(),
         "name": spec.get("name"),
         "value": sql,
         "variable": bindings(spec.get("bindings", spec.get("variable"))),
-        "parameters": sql_parameters(sql) if parameters is None else list(parameters),
+        "parameters": declared_parameters(sql) if parameters is None else list(parameters),
         "timeoutSeconds": spec.get("timeoutSeconds"),
     }
+    if parameters is not None and isinstance(sql, str):
+        refuse_assigned_parameters(query)
+    return query
 
 
 def _kind(value):
@@ -382,6 +504,28 @@ def dialect_warnings(queries: list) -> list[str]:
     return out
 
 
+def script_variable_warnings(queries: list) -> list[str]:
+    """A stored query that declares one of its own script variables fails at every run; one
+    that reads a script variable before setting it reads NULL there."""
+    out = []
+    for q in queries or []:
+        if not isinstance(q, dict):
+            continue
+        clash = assigned_parameters(q)
+        if clash:
+            out.append(f"query {q.get('name')!r} declares {', '.join(map(repr, clash))} as "
+                       f"parameter(s) but assigns them itself: every run fails with a syntax "
+                       f"error. Save it again without them (form-set-saved-statement with "
+                       f"--sql and no --parameters).")
+        early = read_before_assigned(q.get("value") or "")
+        if early:
+            out.append(f"query {q.get('name')!r} reads {', '.join(map(repr, early))} before "
+                       f"setting it: a script variable is NULL until the script assigns it "
+                       f"(it is not a parameter, and variables do not survive between calls).")
+    return out
+
+
 def warnings(queries: list, elements: list, form_events: list | None = None) -> list[str]:
     return (unreferenced_warnings(queries, elements, form_events) + audit_warnings(queries)
-            + spelling_warnings(queries) + dialect_warnings(queries))
+            + spelling_warnings(queries) + dialect_warnings(queries)
+            + script_variable_warnings(queries))

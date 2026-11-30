@@ -32,3 +32,7 @@ What an external app, script or Swagger session meets when it starts a process o
 - TypeScript: base URL `https://api.procesio.app` with ports 4532 (auth) and 4321 (calls), and the request helper hardcodes `:4321`, so pointing `serverName` at `webapi.procesio.app` still fails (connection time-out on 4321). Sign-in sends `realm`. Sends a `workspace` header, not `workspaceId`. The README's npm package `@procesio/procesio-sdk-typescript` is not on the npm registry (404).
 - .NET: `ServerUri` / `AuthenticationUri` are configurable, but sign-in requires `realm` and `grant_type` (the old flow) and every call sends the workspace NAME in a `workspace` header. The current API ignores that header, so a workspace-scoped key answers 403 (verified by replaying the SDK's headers).
 - Net: until they are updated, an external caller should call the REST API directly (or use procesio-cli).
+
+## Required inputs (measured 2026-11-29)
+
+- An empty string for a required process input counts as missing: the launch answers 400 code 373, the code a missing `payload` wrapper also gets. Send a real value, or make the input optional and handle the blank inside the flow.

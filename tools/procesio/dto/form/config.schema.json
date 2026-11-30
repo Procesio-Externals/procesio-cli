@@ -13,6 +13,8 @@
     "enabled": {"type": "boolean", "default": true, "description": "State on/off"},
     "browserTitle": {"type": "string"},
     "hideBranding": {"type": "boolean", "default": false},
+    "messages": {"oneOf": [{"type": "object", "additionalProperties": {"oneOf": [{"type": "string"}, {"type": "object", "additionalProperties": false, "properties": {"text": {"type": "string"}, "title": {"type": "string"}}}]}}, {"type": "array", "items": {"type": "object", "required": ["type"]}}], "description": "the texts the form shows after a submit or an approval (Data.messages): {type: text} or {type: {text, title}} (title = the line above the text, an emoji by default). Types: SUBMIT_SUCCESS (the thank-you after a submit), SUBMIT_FOR_APPROVAL_SUCCESS, APPROVE_SUCCESS, REJECT_SUCCESS, SUBMIT_FAILED, FILES_UPLOAD_FAILED, NOT_AUTHORIZED; case, '-' and camelCase are accepted. Listed = those types take the given text and every other type the platform default; omitted = form-create saves the defaults and form-edit keeps the live messages"},
+    "publicUrl": {"oneOf": [{"type": "boolean"}, {"type": "string", "minLength": 1}], "description": "opt-in: after the save, create the form's public link (a custom URL record, POST /api/CustomUrl/FormTemplate) unless it has one. true = a slug made from the form name, a string = that slug. The reachable link is the server's tinyUrl on the environment's forms host; the report is under validation.after_save (link, tiny, by_id, resolves) and the read-back's customUrl. A personal workspace cannot hold a custom URL: its link is <forms host>/forms/<form id>#00000000-0000-0000-0000-000000000000"},
     "assignees": {"type": "array"},
     "theme": {"type": "object", "description": "form-wide theme {cssVariable: value} overrides, e.g. {\"--c-primary\":\"#0039e3\",\"--p-form\":\"24px\"}. Container elements also accept alignment vars in their per-control style: --fd/--jc/--ai-<section|list-item|column|step|tab|side-panel>"},
     "dark": {"type": "boolean", "description": "kept for older configs: the default theme (the designer's own) already gives the Colors group a {light,dark} palette on every form"},
@@ -93,7 +95,7 @@
       "type": "object",
       "required": ["on", "do"],
       "properties": {
-        "on": {"type": "string", "enum": ["click", "input", "change", "focus", "blur", "hover", "ready", "open", "close", "tabchange", "rowadded", "rowdeleted", "paginated", "stepchange", "nextstep", "previousstep", "beforeapprove", "afterapprove", "beforereject", "afterreject", "beforeapprovalsubmit", "afterapprovalsubmit", "messagesfetch", "messagesent", "signed", "declined", "completed"]},
+        "on": {"type": "string", "enum": ["click", "input", "change", "focus", "blur", "hover", "ready", "open", "close", "tabchange", "rowadded", "rowdeleted", "paginated", "stepchange", "nextstep", "previousstep", "beforeapprove", "afterapprove", "beforereject", "afterreject", "beforeapprovalsubmit", "afterapprovalsubmit", "messagesfetch", "messagesent", "signed", "declined", "completed", "slidechange"]},
         "do": {"type": "string", "enum": ["map", "process", "js", "form", "datastore"]},
         "processId": {"type": "string"}, "formId": {"type": "string"},
         "dataStoreId": {"type": "string", "description": "datastore trigger: target data store id"},

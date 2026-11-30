@@ -71,7 +71,7 @@ class FakeSession:
         self.queue = list(queue or [])
 
     def request(self, method, url, params=None, json=None, data=None,
-                headers=None, timeout=None, files=None):
+                headers=None, timeout=None, files=None, **extra):
         self.calls.append({"method": method, "url": url, "params": params,
                            "json": json, "data": data, "headers": headers,
                            "timeout": timeout, "files": files})

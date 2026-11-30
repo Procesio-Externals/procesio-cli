@@ -199,7 +199,7 @@ def test_form_edit_without_events_keeps_the_live_form_events():
 
 
 def test_form_edit_with_events_replaces_them():
-    cfg = {"name": "Stock", "events": [], "queries": [],
+    cfg = {"name": "Stock", "events": [], "queries": [], "messages": {},
            "elements": [{"type": "input", "name": "a"}]}
     s = FakeSession(queue=[FakeResp(200, {}), FakeResp(200, _live([]))])
     _call("form-edit", ["--id", "F1", "--config", json.dumps(cfg)], s)

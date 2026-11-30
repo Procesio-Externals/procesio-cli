@@ -124,6 +124,22 @@ To draw a list safely:
    row, skip the paint when it matches, and put the focus back after a repaint.
 7. **While loading, show dashes, never zeros.** A zero reads as a result.
 
+**A list that fills the window, with its filters and column head in view while the rows scroll** (measured
+2026-11-30 in Chromium at 1920 and 1366 wide):
+
+- **A sticky `thead th` sticks to its nearest scrolling ancestor.** A wrapper with `overflow-x: auto` is a scroll
+  container on both axes (the other one computes to `auto`), so a table whose own wrapper has it, inside a card that
+  scrolls, loses its fixed head. Give the inner wrapper `overflow: visible` and let the outer card scroll both ways.
+  In a drawer, make the body a full-height grid whose columns scroll on their own, and give the table its own
+  `overflow: auto` area: the head then sticks under a search bar that stays put.
+- **A long header over short values takes the spare width** of an auto-layout table, because its max-content is the
+  whole header on one line. Give such a header a fixed width (an inline-block span inside the `th`) and let it wrap;
+  the spare width then goes to the name columns.
+- **Row actions that show on hover need no column.** A zero-width last cell with `position: sticky; right: 0`,
+  holding an absolutely positioned action group, overlays the end of the row, also while the table scrolls sideways.
+- **A native `<select>` is as wide as its longest option,** so one long option (a category path) pushes the rest of
+  a filter bar onto a second line. Cap its width.
+
 ## 7. A visitor's text is hostile in an agent's browser
 
 Forms are often public, and agent pages show what the public typed. That text reaches a logged-in
@@ -156,7 +172,9 @@ reports `already_applied`. That turns "did it land?" into a check.
 
 **The order with new controls:** `form-add-element` → `form-set-element-event` → labels with
 `form-set-element-config` → build with the real ids → `form-set-code`. The CSS that hides a new
-control needs its id, and the id exists only after the first step.
+control needs its id, and the id exists only after the first step. A new control's own events
+(a process, a Data Store operation or one of the form's saved queries) can ride on the
+`form-add-element` spec instead: they are resolved against the live form in the same save.
 
 **Before the first write:** a fresh GET, and compare `updatedOn` with your backup. Someone may have
 saved in the designer.

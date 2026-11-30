@@ -10,6 +10,7 @@ One pair per registered component (dto/registry.py). Each:
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 
 from tools.procesio.actiondef import ActionDef
@@ -105,21 +106,37 @@ def _add_gate_args(p: argparse.ArgumentParser) -> None:
                    help="skip the advisory data-type-mismatch (warning) layer in the gate")
 
 
-def _create_args(p: argparse.ArgumentParser) -> None:
+def _config_doc(name: str) -> str:
+    """Where a component's config format is written down. Stated in --config's help and in the
+    action description, because neither argparse nor the generated manual can show the
+    schema itself, and a caller that only sees those reverse-engineers the shape from
+    validation errors one layer at a time."""
+    if not name:
+        return ""
+    return (f"Format: tools/procesio/dto/{name}/description.md (the reference, with examples); "
+            f"JSON Schema: tools/procesio/dto/{name}/config.schema.json")
+
+
+def _config_args(p: argparse.ArgumentParser, name: str, what: str) -> None:
+    doc = _config_doc(name)
+    p.add_argument("--config", help=f"{what} as a JSON object." + (f" {doc}" if doc else ""))
+    p.add_argument("--config-file", dest="config_file",
+                   help="path to a UTF-8 JSON file holding the same config as --config")
+
+
+def _create_args(p: argparse.ArgumentParser, name: str = "") -> None:
     add_profile_arg(p)
-    p.add_argument("--config", help="resource config as a JSON object")
-    p.add_argument("--config-file", dest="config_file", help="path to a JSON config file")
+    _config_args(p, name, f"the {name or 'resource'} config")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
                    help="build + validate the DTO and return it without creating")
     p.add_argument("--brief", action="store_true", help=_BRIEF_HELP)
     _add_gate_args(p)
 
 
-def _edit_args(p: argparse.ArgumentParser) -> None:
+def _edit_args(p: argparse.ArgumentParser, name: str = "") -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="id of the resource to edit")
-    p.add_argument("--config", help="desired-state config as a JSON object")
-    p.add_argument("--config-file", dest="config_file", help="path to a JSON config file")
+    _config_args(p, name, f"the desired-state {name or 'resource'} config (the WHOLE definition)")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
                    help="build the DTO and return it without editing")
     p.add_argument("--brief", action="store_true", help=_BRIEF_HELP)
@@ -138,7 +155,7 @@ _UNDOC_HELP = ("save even when the process does not document itself (no process 
 
 
 def _process_create_args(p: argparse.ArgumentParser) -> None:
-    _create_args(p)
+    _create_args(p, "process")
     p.add_argument("--allow-undocumented", dest="allow_undocumented", action="store_true",
                    help=_UNDOC_HELP)
 
@@ -149,6 +166,15 @@ def _doc_report(component, ctx, *, enforce: bool):
     if not component.doc_gate:
         return None
     return component.doc_gate(ctx if enforce else {**ctx, "_allow_undocumented": True})
+
+
+def _gate(component, client, dto, ctx, *, preview: bool):
+    """The component's pre-save gate report (process: FE designer + BE validation), or the
+    validate@source oracle for a component without one. `preview` reports blocking errors
+    instead of raising them, for a dry run."""
+    if component.save_gate:
+        return component.save_gate(client, dto, {**ctx, "_preview": True} if preview else ctx)
+    return framework.run_validate(component, client, dto, ctx)
 
 
 def _make_create(component):
@@ -165,13 +191,10 @@ def _make_create(component):
         # validation round trip. A dry-run reports the gaps instead of stopping on them.
         documentation = _doc_report(component, ctx, enforce=not args.dry_run)
         # Pre-save gate (process): FE designer + BE validation. Raises ValidationBlocked
-        # on blocking errors unless --force. For --dry-run we force it open so the report
-        # is shown without aborting. Components without a save_gate fall back to the oracle.
-        if component.save_gate:
-            gate_ctx = {**ctx, "_force": True} if args.dry_run else ctx
-            oracle = component.save_gate(client, dto, gate_ctx)
-        else:
-            oracle = framework.run_validate(component, client, dto, ctx)
+        # on blocking errors unless --force. A --dry-run previews it: the report is shown
+        # instead of raised, and `forced` still says whether --force was passed. Components
+        # without a save_gate fall back to the oracle.
+        oracle = _gate(component, client, dto, ctx, preview=args.dry_run)
         # Non-blocking lint of what is about to be saved (for a form: field names a
         # designer save would rename, phantom parents, ...). Reported, never enforced.
         warnings = (component.lint(dto) if component.lint else []) + ctx["_build_warnings"]
@@ -192,6 +215,8 @@ def _make_create(component):
                **_shown("result", verified if verified is not None else resp, args)}
         if isinstance(resp, dict) and resp.get("_capture"):   # AUTO webhook listen+capture log
             out["capture"] = resp["_capture"]
+        if ctx.get("_public_url"):   # forms with publicUrl: the link record and whether it resolves
+            out["public_url"] = ctx["_public_url"]
         if documentation is not None:
             out["documentation"] = documentation
         if component.persist_check and verified is not None:
@@ -203,7 +228,7 @@ def _make_create(component):
 
 
 def _process_edit_args(p: argparse.ArgumentParser) -> None:
-    _edit_args(p)
+    _edit_args(p, "process")
     p.add_argument("--keep-layout", dest="keep_layout", action="store_true",
                    help="keep the current canvas positions and place only new actions "
                         "(default: re-arrange the whole canvas, classic engine + clustering, "
@@ -224,11 +249,14 @@ def _make_edit(component):
         ctx["_allow_undocumented"] = getattr(args, "allow_undocumented", False)
         ctx["_doc"] = {}
         ctx["_build_warnings"] = []   # created before any copy of ctx, so builders share it
+        ctx["_gate_report"] = {}      # the save gate's report, filled by the component's edit
         if args.dry_run:
             # Build it the way the EDIT would, so the preview shows the ids the edit would keep.
             dto = framework.build_edit_dto(component, client, args.id, config, ctx)
             out = {"dry_run": True, "edit": True, "component": component.name,
-                   "id": args.id, **_shown("dto", dto, args)}
+                   "id": args.id, **_shown("dto", dto, args),
+                   # the same gate the edit runs, previewed: the same block a create returns
+                   "validation": _gate(component, client, dto, ctx, preview=True)}
             documentation = _doc_report(component, ctx, enforce=False)
             if documentation is not None:
                 out["documentation"] = documentation
@@ -248,6 +276,10 @@ def _make_edit(component):
             component.after_save(resp)
         out = {"edited": True, "component": component.name, "id": args.id,
                **_shown("result", resp, args)}
+        if ctx["_gate_report"]:
+            out["validation"] = ctx["_gate_report"]
+        if ctx.get("_public_url"):   # forms with publicUrl: the link record and whether it resolves
+            out["public_url"] = ctx["_public_url"]
         documentation = _doc_report(component, ctx, enforce=False)
         if documentation is not None:
             out["documentation"] = documentation
@@ -323,11 +355,14 @@ def build_actions() -> dict[str, ActionDef]:
 
         out[f"{name}-create"] = ActionDef(
             func=_make_create(comp),
-            add_args=_process_create_args if name == "process" else _create_args,
+            add_args=(_process_create_args if name == "process"
+                      else functools.partial(_create_args, name=name)),
             needs_client=True,
             description=(
-                f"Create a PROCESIO {name} from a validated config "
-                f"(build->validate->POST->re-GET). --config carries the WHOLE definition "
+                # the format pointer first: the generated manual keeps ~160 characters
+                f"Create a PROCESIO {name} from --config (format: "
+                f"tools/procesio/dto/{name}/description.md; schema: config.schema.json beside "
+                f"it). build->validate->POST->re-GET. --config carries the WHOLE definition "
                 f"in ONE call - not a skeleton to fill in later"
                 + (f": put all of {listed} in it up front" if lists else "")
                 + ". There is no separate add/insert step afterwards. "
@@ -344,10 +379,13 @@ def build_actions() -> dict[str, ActionDef]:
         # the first sentence, and the search that goes looking for "add node" lands on
         # this action and reads the answer.
         out[f"{name}-edit"] = ActionDef(
-            func=_make_edit(comp), add_args=_process_edit_args if name == "process" else _edit_args, needs_client=True,
+            func=_make_edit(comp),
+            add_args=(_process_edit_args if name == "process"
+                      else functools.partial(_edit_args, name=name)),
+            needs_client=True,
             description=(
-                f"Edit a PROCESIO {name} (--id required). DESIRED STATE: the --config you "
-                f"send REPLACES the whole definition"
+                f"Edit a PROCESIO {name} (--id; format: tools/procesio/dto/{name}/description.md)"
+                f". DESIRED STATE: the --config you send REPLACES the whole definition"
                 + ((f". To ADD one item WITHOUT restating the rest, use {adder}; "
                     f"otherwise GET the {name}, append yours to the matching list "
                     f"({listed}), and send the WHOLE config back. Batch freely: N items "

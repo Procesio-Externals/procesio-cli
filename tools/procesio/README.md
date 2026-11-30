@@ -173,7 +173,11 @@ Config shapes (full schemas in `dto/<component>/config.schema.json`):
 procesio list-processes        --profile personal [--search inv] [--page 1 --page-size 20]
 procesio process-docs          --profile personal --id <pid>     # documented intent: purpose, action purposes, areas, gaps
 procesio workspace-docs        --profile personal [--details | --purpose-only]   # the same for every process
+procesio process-callers       --profile personal --id <pid> [--in <dump>]   # forms, subprocesses, schedules, webhooks that start it
+procesio form-replica          --in form.json --mocks mocks.json [--port 8765] [--dry-run]   # a form's real chains, offline, behind any login gate
+procesio workspace-dump        --profile personal --out <dir>   # every process/form as raw JSON + schedule targets (census input)
 procesio process-screenshot    --profile personal --id <pid> --out canvas.png   # the Process Designer view (headless, framed)
+procesio form-designer-save    --profile <userpass> --id <form> [--confirm --publish]   # press the Form Designer's Save / Publish; which Data keys changed
 procesio get-process           --profile personal --id <pid>
 procesio get-process-payload   --profile personal --id <pid>   # input shape for run
 procesio run-process           --profile personal --id <pid> --payload '{"x":1}' [--dry-run]
