@@ -179,7 +179,7 @@ def test_login_confirms_bearer_without_a_network_call():
     assert TOKEN not in json.dumps(out)
 
 
-def test_logout_on_bearer_calls_nothing():
+def test_logout_on_bearer_calls_nothing(store):      # logout reads the token cache: never the real one
     sess = FakeSession()
     out = auth_actions.logout(_action_client(sess), None)
     assert sess.calls == []
