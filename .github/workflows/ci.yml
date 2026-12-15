@@ -48,14 +48,14 @@ jobs:
         run: uv run python scripts/check-plugin.py plugin
       - name: both MCP surfaces start, including the release the plugin README names
         # The plugin declares no server (see above); its README tells people to add
-        # `uvx procesio-cli==0.1.6` themselves, so that exact command is
+        # `uvx procesio-cli==0.2.0` themselves, so that exact command is
         # what this launches. The full registry surface is the one anybody can configure.
         if: runner.os == 'Linux'
         run: |
           python - <<'PY'
           import json, os, subprocess
 
-          plugin_argv = ["uvx", "procesio-cli==0.1.6"]
+          plugin_argv = ["uvx", "procesio-cli==0.2.0"]
           plugin_env = {**os.environ, "UV_PYTHON_PREFERENCE": "system"}
           request = '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n'
 
