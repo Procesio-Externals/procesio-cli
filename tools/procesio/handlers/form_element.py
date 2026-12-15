@@ -33,6 +33,7 @@ import argparse
 import copy
 import json
 
+from tools._lib import fileroot
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.dto.form.builder import reconcile_assignees
 from tools.procesio.errors import UsageError
@@ -176,7 +177,7 @@ def _set_args(p: argparse.ArgumentParser) -> None:
                         "when it parses, otherwise stored as a plain string. A value that "
                         "LOOKS like JSON (true/42/[..]) is stored as that type — for a "
                         "literal string that looks like JSON, use --set-file (always a string)")
-    p.add_argument("--set-file", dest="set_file", action="append",
+    p.add_argument("--set-file", type=fileroot.keyed_arg, dest="set_file", action="append",
                    help="key=path to write a config's value from a file (repeatable) — "
                         "for long HTML labels")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",

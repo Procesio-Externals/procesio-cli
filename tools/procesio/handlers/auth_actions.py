@@ -16,8 +16,21 @@ _PROBE_PATH = "/api/Workspaces"
 
 
 def login(client, _args) -> dict:
-    """Force-acquire (userpass) or confirm (apikey) authentication."""
+    """Force-acquire (userpass) or confirm (apikey, bearer) authentication."""
     kind = client.profile.get("type")
+    if kind == "bearer":
+        # Nothing to acquire: the host handed the token in. Confirm its shape only.
+        headers = auth.auth_headers(client.name, client.profile, client._session)
+        return {
+            "authenticated": True,
+            "mode": "bearer",
+            "profile": client.name,
+            "environment": client.env.get("name"),
+            "sends_workspaceid": "workspaceid" in headers,
+            "web_base": config.web_base(client.profile),
+            "note": ("a bearer token is supplied by the host and validated per request; "
+                     "run check-auth to hit a live endpoint"),
+        }
     if kind == "userpass":
         session = auth.force_login(client.name, client.profile, client._session)
         cookies = session.get("cookies", {})
@@ -148,7 +161,8 @@ def logout(client, _args) -> dict:
 ACTIONS = {
     "login": ActionDef(
         func=login, add_args=add_profile_arg, needs_client=True,
-        description="Acquire (userpass) or confirm (apikey) authentication; caches the token.",
+        description=("Acquire (userpass) or confirm (apikey, bearer) authentication; caches "
+                     "the userpass session."),
     ),
     "check-auth": ActionDef(
         func=check_auth, add_args=add_profile_arg, needs_client=True,
@@ -169,6 +183,6 @@ ACTIONS = {
     ),
     "logout": ActionDef(
         func=logout, add_args=add_profile_arg, needs_client=True,
-        description="Clear the cached Bearer token for a userpass profile.",
+        description="Clear the cached session cookies of a userpass profile.",
     ),
 }

@@ -147,3 +147,18 @@ def test_the_compact_view_points_at_template():
 def test_template_view_is_pure_and_takes_a_type_table():
     v = catalog.template_view(UTC, names={})
     assert v["outputs"][0]["dataType"] == DATETIME      # unknown id is shown as the id
+
+
+def test_brief_lists_names_and_descriptions_only():
+    out, _ = _run(["--brief"], _catalog([UTC, CALL_API, _t("Zzz Unknown Action", [])]))
+    rows = [row for family in out["result"]["families"].values() for row in family]
+    assert {row["name"] for row in rows} == {"UTC Now", "Call API", "Zzz Unknown Action"}
+    assert all(set(row) <= {"name", "desc"} for row in rows)          # no icon, no shape
+    assert all(row.get("desc") for row in rows if "desc" in row)      # no empty description
+    assert "template" in out["result"]["hint"] and "--" not in out["result"]["hint"]
+
+
+def test_brief_does_not_change_a_template_answer():
+    brief, _ = _run(["--brief", "--template", "UTC Now"], _catalog([UTC]))
+    plain, _ = _run(["--template", "UTC Now"], _catalog([UTC]))
+    assert brief == plain

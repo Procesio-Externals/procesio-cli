@@ -107,6 +107,10 @@ form can be missing both while looking completely wired in the designer:
 - **`syncRun: false`** - the launch does not wait, but on form-runtime 1.34 the rest of the chain does:
   the next event runs after the result arrives and the form stays locked meanwhile (measured
   2026-11-30, FORM-DEV-GUIDE/06 §1). It is not fire-and-forget.
+  After-submit events: in form-runtime v1.35.0 (production) they fire when the thank-you message shows, without
+  waiting; **coming with form-runtime v1.36 (not on production yet, read in source)**, the runtime waits for them and
+  shows the message, and posts the embed `submit` event, afterwards (FORM-DEV-GUIDE/06). Pinned versions today: public
+  host ui-builder 1.52.0, designer preview 0.203.0.
 - **`outputMap: []`** - even a synchronous run maps nothing back, so the process's output variables
   stay inside the process.
 
@@ -175,6 +179,10 @@ mouse events are unavailable:
    all. That is what makes a hidden-token page (a cancel link) work, and it also lets a test skip
    custom pickers (dropdown, date, slot list) that need trusted events: pass their values on the
    query string instead.
+
+   A prefill value is percent-encoded on the URL: write `&` as `%26` and `+` as `%2B`. From form-runtime v1.35.0
+   (public host since 2026-12-10) such a value arrives whole; on v1.34.0 it was cut at the `&` and a `+` became a
+   space (read in source).
 
 So: navigate with the fields on the query string, `.click()` the button, then read
 `document.body.innerText`. That is a genuine test of the deployed form, not a stub.

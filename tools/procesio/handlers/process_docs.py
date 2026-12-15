@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 
+from tools.procesio import processread
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.errors import ProcesioAPIError, UsageError
 from tools.procesio.flowmodel import docs
@@ -17,7 +18,7 @@ from tools.procesio.handlers.common import add_profile_arg
 
 
 def _flow(client, pid: str) -> dict:
-    resp = client.get(f"/api/Projects/{pid}")
+    resp = processread.read_draft(client, pid)
     return docs._flow(resp)
 
 

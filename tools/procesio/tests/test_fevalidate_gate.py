@@ -102,3 +102,12 @@ def test_flowlint_extras_folded_into_gate():
         "variables": [{"id": "e1", "name": "err_x", "type": 20, "isError": True}]}
     rep = fevalidate.run_fe_validation(_FakeClient(be_valid=True), flow, include_types=False)
     assert any(e["code"] == "CODE_ERROR_SCOPE" for e in rep["errors"])
+
+
+def test_a_back_end_refusal_given_as_one_text_counts_as_one_error(monkeypatch):
+    # "Duplicate connection port! ..." comes back as a string: it was reported as 124 errors
+    text = "Duplicate connection port! SourceId:a, DestinationId:b"
+    monkeypatch.setattr(fevalidate, "run_be_validation", lambda c, d: {"valid": False, "errors": text})
+    with pytest.raises(ValidationBlocked, match=r"1 back-end error\(s\)") as ei:
+        fevalidate.pre_save_validate(_FakeClient(be_valid=False), _valid_dto(), force=False)
+    assert ei.value.report["be"]["errors"] == text

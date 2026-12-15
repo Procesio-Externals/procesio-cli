@@ -2,7 +2,7 @@
 "source": "webapi.procesio.app/swagger/v1.19",
 "openapi": "3.0.4",
 "version": "v1.19",
-"count": 298,
+"count": 336,
 "endpoints": [
 {
 "method": "GET",
@@ -176,6 +176,22 @@
 "body": false
 },
 {
+"method": "GET",
+"path": "/api/Actions/audit-history",
+"tag": "Actions",
+"summary": "Get one page of the audit history of the custom actions: the changes recorded for every custom action of the workspace",
+"params": [
+"pageNumber",
+"pageItemCount",
+"userId",
+"operation",
+"dateFrom",
+"dateTo",
+"targetWorkspace"
+],
+"body": false
+},
+{
 "method": "DELETE",
 "path": "/api/ApiKey",
 "tag": "ApiKey",
@@ -216,6 +232,22 @@
 "summary": "Permission required: ApiKey.Update",
 "params": [
 "id"
+],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/ApiKey/audit-history",
+"tag": "ApiKey",
+"summary": "Get one page of the audit history of the API keys: the changes recorded for every API key of the workspace",
+"params": [
+"pageNumber",
+"pageItemCount",
+"userId",
+"operation",
+"dateFrom",
+"dateTo",
+"targetWorkspace"
 ],
 "body": false
 },
@@ -446,6 +478,22 @@
 "summary": "Permission required: ProcessInstance.Read",
 "params": [
 "id"
+],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/Credentials/{id}/audit-history",
+"tag": "Credentials",
+"summary": "Get one page of the audit history of a credential: the changes recorded for it in the workspace",
+"params": [
+"id",
+"pageNumber",
+"pageItemCount",
+"operation",
+"dateFrom",
+"dateTo",
+"targetWorkspace"
 ],
 "body": false
 },
@@ -850,6 +898,22 @@
 },
 {
 "method": "GET",
+"path": "/api/DataStore/{id}/audit-history",
+"tag": "DataStore",
+"summary": "Get one page of the audit history of a data store: the changes recorded for it in the workspace",
+"params": [
+"id",
+"pageNumber",
+"pageItemCount",
+"operation",
+"dateFrom",
+"dateTo",
+"targetWorkspace"
+],
+"body": false
+},
+{
+"method": "GET",
 "path": "/api/DataTypes",
 "tag": "DataTypes",
 "summary": "Permission required: DataModels.Read",
@@ -1043,6 +1107,22 @@
 "body": false
 },
 {
+"method": "GET",
+"path": "/api/DataTypes/{id}/audit-history",
+"tag": "DataTypes",
+"summary": "Get one page of the audit history of a data model: the changes recorded for it in the workspace",
+"params": [
+"id",
+"pageNumber",
+"pageItemCount",
+"operation",
+"dateFrom",
+"dateTo",
+"targetWorkspace"
+],
+"body": false
+},
+{
 "method": "POST",
 "path": "/api/Debugger/instances/{id}/operation",
 "tag": "Debugger",
@@ -1128,6 +1208,22 @@
 "summary": "Permission required: ProcessInstance.Read",
 "params": [
 "id"
+],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/DocumentTemplate/{id}/audit-history",
+"tag": "DocumentTemplate",
+"summary": "Get one page of the audit history of a document template: the changes recorded for it in the workspace",
+"params": [
+"id",
+"pageNumber",
+"pageItemCount",
+"operation",
+"dateFrom",
+"dateTo",
+"targetWorkspace"
 ],
 "body": false
 },
@@ -1386,6 +1482,22 @@
 "params": [
 "id",
 "state"
+],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/FormApplication/{id}/audit-history",
+"tag": "FormApplication",
+"summary": "Get one page of the audit history of a form application: the changes recorded for it in the workspace",
+"params": [
+"id",
+"pageNumber",
+"pageItemCount",
+"operation",
+"dateFrom",
+"dateTo",
+"targetWorkspace"
 ],
 "body": false
 },
@@ -1849,6 +1961,22 @@
 },
 {
 "method": "GET",
+"path": "/api/FormTemplate/{id}/audit-history",
+"tag": "FormTemplate",
+"summary": "Get one page of the audit history of a form template: the changes recorded for it in the workspace",
+"params": [
+"id",
+"pageNumber",
+"pageItemCount",
+"operation",
+"dateFrom",
+"dateTo",
+"targetWorkspace"
+],
+"body": false
+},
+{
+"method": "GET",
 "path": "/api/Notifications",
 "tag": "Notifications",
 "summary": "Permission required: None",
@@ -1990,7 +2118,8 @@
 "tag": "ProcessInstance",
 "summary": "Permission required: ProcessInstance.Read",
 "params": [
-"id"
+"id",
+"versionId"
 ],
 "body": false
 },
@@ -2003,6 +2132,17 @@
 "id",
 "runSynchronous",
 "secondsTimeOut"
+],
+"body": true
+},
+{
+"method": "POST",
+"path": "/api/Projects/{processTemplateId}/instances/publish/{versionId}",
+"tag": "ProcessInstance",
+"summary": "Publish a chosen version of the process to new runtime instance.\nThe process id as the version id publishes the draft.",
+"params": [
+"processTemplateId",
+"versionId"
 ],
 "body": true
 },
@@ -2096,7 +2236,8 @@
 "summary": "Permission required: ProcessDesigner.Read",
 "params": [
 "id",
-"variablesOnly"
+"variablesOnly",
+"draft"
 ],
 "body": false
 },
@@ -2116,7 +2257,8 @@
 "tag": "ProcessTemplate",
 "summary": "Permission required: ProcessDesigner.Write",
 "params": [
-"id"
+"id",
+"versionId"
 ],
 "body": false
 },
@@ -2157,6 +2299,22 @@
 "summary": "Permission required: ProcessDesigner.Read",
 "params": [
 "id"
+],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/Projects/{id}/audit-history",
+"tag": "ProcessTemplate",
+"summary": "Get one page of the audit history of a process: the changes recorded for it in the workspace",
+"params": [
+"id",
+"pageNumber",
+"pageItemCount",
+"operation",
+"dateFrom",
+"dateTo",
+"targetWorkspace"
 ],
 "body": false
 },
@@ -2342,6 +2500,22 @@
 "params": [
 "scheduleId",
 "enable"
+],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/Schedules/{id}/audit-history",
+"tag": "Schedules",
+"summary": "Get one page of the audit history of a schedule: the changes recorded for it in the workspace",
+"params": [
+"id",
+"pageNumber",
+"pageItemCount",
+"operation",
+"dateFrom",
+"dateTo",
+"targetWorkspace"
 ],
 "body": false
 },
@@ -2782,6 +2956,22 @@
 "body": false
 },
 {
+"method": "GET",
+"path": "/api/Webhooks/{id}/audit-history",
+"tag": "Webhooks",
+"summary": "Get one page of the audit history of a webhook: the changes recorded for it in the workspace",
+"params": [
+"id",
+"pageNumber",
+"pageItemCount",
+"operation",
+"dateFrom",
+"dateTo",
+"targetWorkspace"
+],
+"body": false
+},
+{
 "method": "POST",
 "path": "/api/Workspace",
 "tag": "Workspace",
@@ -2926,6 +3116,273 @@
 "tag": "Features",
 "summary": "Get which optional features are active",
 "params": [],
+"body": false
+},
+{
+"method": "POST",
+"path": "/api/aat/messages",
+"tag": "AatMessages",
+"summary": "Send one chat turn to the assistant. Returns immediately with the message id to poll.",
+"params": [],
+"body": true
+},
+{
+"method": "GET",
+"path": "/api/aat/messages/{messageId}",
+"tag": "AatMessages",
+"summary": "Status + result of one message — the console polls this while the AI works.",
+"params": [
+"messageId"
+],
+"body": false
+},
+{
+"method": "POST",
+"path": "/api/aat/messages/{messageId}/cancel",
+"tag": "AatMessages",
+"summary": "Stop a turn that is running.",
+"params": [
+"messageId"
+],
+"body": true
+},
+{
+"method": "POST",
+"path": "/api/aat/runs",
+"tag": "AatRuns",
+"summary": "Start an autonomous run. Returns immediately with the run id to poll.",
+"params": [],
+"body": true
+},
+{
+"method": "GET",
+"path": "/api/aat/runs/{runId}",
+"tag": "AatRuns",
+"summary": "Progress of one run — status, current step, notes so far.",
+"params": [
+"runId"
+],
+"body": false
+},
+{
+"method": "POST",
+"path": "/api/aat/runs/{runId}/cancel",
+"tag": "AatRuns",
+"summary": "Stop a run: it closes so no further step is dispatched, and the step in flight is stopped.",
+"params": [
+"runId"
+],
+"body": true
+},
+{
+"method": "GET",
+"path": "/api/aat/sessions",
+"tag": "AatSessions",
+"summary": "One page of this tenant's sessions, most recently updated first.",
+"params": [
+"limit",
+"cursor"
+],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/aat/sessions/{sessionId}/messages",
+"tag": "AatSessions",
+"summary": "One page of a conversation's chat lines, oldest first.",
+"params": [
+"sessionId",
+"limit",
+"cursor"
+],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/aat/settings/api-key",
+"tag": "AatSettings",
+"summary": "The calling user's AI assistant API key: its name, never its value.",
+"params": [],
+"body": false
+},
+{
+"method": "POST",
+"path": "/api/aat/settings/api-key",
+"tag": "AatSettings",
+"summary": "Generate the calling user's AI assistant API key. It appears in the API keys list like any other\nkey; its value is kept by Web-Api and never returned. A key generated before is revoked.",
+"params": [],
+"body": false
+},
+{
+"method": "DELETE",
+"path": "/api/aat/settings/api-key",
+"tag": "AatSettings",
+"summary": "Revoke the calling user's AI assistant API key; it is deleted from the API keys list too.",
+"params": [],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/aat/settings/ai-credential",
+"tag": "AatSettings",
+"summary": "The workspace's AI credential: which credential, never its secret.",
+"params": [],
+"body": false
+},
+{
+"method": "PUT",
+"path": "/api/aat/settings/ai-credential",
+"tag": "AatSettings",
+"summary": "Choose the workspace's AI credential (an AI OpenAI Compatible credential of this workspace).",
+"params": [],
+"body": true
+},
+{
+"method": "DELETE",
+"path": "/api/aat/settings/ai-credential",
+"tag": "AatSettings",
+"summary": "Remove the workspace's AI credential: the assistant stops working until another is chosen.",
+"params": [],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/aat/tool-credentials/{templateId}",
+"tag": "AatToolCredentials",
+"summary": "The caller's credentials of one template (its id or its parent's), with their secrets, as\n`{be_id: value}`. host keeps only those whose URL is on that host\n(`api.github.com`, or `*.atlassian.net` for any subdomain).",
+"params": [
+"templateId",
+"host"
+],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/AuditLog",
+"tag": "EntityAudit",
+"summary": "Get one page of the workspace audit log, newest first.",
+"params": [
+"pageNumber",
+"pageItemCount",
+"entityType",
+"correlationId",
+"userId",
+"operation",
+"dateFrom",
+"dateTo",
+"targetWorkspace"
+],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/AuditLog/settings",
+"tag": "EntityAudit",
+"summary": "Get the retention of the audit log and the export limits.",
+"params": [
+"targetWorkspace"
+],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/AuditLog/users",
+"tag": "EntityAudit",
+"summary": "Get the users who have events in the workspace audit log.",
+"params": [
+"targetWorkspace"
+],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/AuditLog/export",
+"tag": "EntityAudit",
+"summary": "Export a period of the workspace audit log as a CSV file.",
+"params": [
+"entityType",
+"correlationId",
+"userId",
+"operation",
+"dateFrom",
+"dateTo",
+"targetWorkspace"
+],
+"body": false
+},
+{
+"method": "GET",
+"path": "/api/Projects/{processTemplateId}/versions",
+"tag": "ProcessVersion",
+"summary": "Permission required: None",
+"params": [
+"processTemplateId"
+],
+"body": false
+},
+{
+"method": "POST",
+"path": "/api/Projects/{processTemplateId}/versions",
+"tag": "ProcessVersion",
+"summary": "Permission required: ProcessDesigner.Update",
+"params": [
+"processTemplateId"
+],
+"body": true
+},
+{
+"method": "GET",
+"path": "/api/Projects/{processTemplateId}/versions/{versionId}",
+"tag": "ProcessVersion",
+"summary": "Permission required: ProcessDesigner.Read",
+"params": [
+"processTemplateId",
+"versionId"
+],
+"body": false
+},
+{
+"method": "PATCH",
+"path": "/api/Projects/{processTemplateId}/versions/{versionId}",
+"tag": "ProcessVersion",
+"summary": "Permission required: ProcessDesigner.Update",
+"params": [
+"processTemplateId",
+"versionId"
+],
+"body": true
+},
+{
+"method": "DELETE",
+"path": "/api/Projects/{processTemplateId}/versions/{versionId}",
+"tag": "ProcessVersion",
+"summary": "Permission required: ProcessDesigner.Delete",
+"params": [
+"processTemplateId",
+"versionId"
+],
+"body": false
+},
+{
+"method": "POST",
+"path": "/api/Projects/{processTemplateId}/versions/{versionId}/restore",
+"tag": "ProcessVersion",
+"summary": "Permission required: ProcessDesigner.Update",
+"params": [
+"processTemplateId",
+"versionId"
+],
+"body": false
+},
+{
+"method": "POST",
+"path": "/api/Projects/{processTemplateId}/versions/{versionId}/set-active",
+"tag": "ProcessVersion",
+"summary": "Permission required: ProcessDesigner.Update",
+"params": [
+"processTemplateId",
+"versionId"
+],
 "body": false
 }
 ]

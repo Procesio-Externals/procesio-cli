@@ -9,7 +9,34 @@ there, not here.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
 ### Added
+- Process versions (Web-Api v3.4.0). `process-version-list`, `-save`, `-activate`, `-rename`,
+  `-restore` and `-delete` manage them, `get-process`, `read-flow-graph`, `flow-digest`,
+  `duplicate-process` and the run actions take `--version`, and `export --process-versions`
+  carries them between workspaces. `PROCESIO-PROCESS-VERSIONS.md` has the rules as measured.
+- The audit log: `audit-log` (who changed what, filtered by user, entity or date), `audit-history`
+  (one resource), `audit-export`, `audit-users` and `audit-settings`.
+- Execute Query to File (SQL to CSV or XLSX, with a row cap) is authored and checked like the
+  other SQL actions, with native parameters.
+- `model-router` picks the model a sub-agent should run on: the cheapest one that does the work
+  well and never above the main model. It knows Claude, OpenAI, Gemini, Mistral and open-weight
+  families, keeps a local server on its one loaded model, and takes your own models and levels
+  from a config file. In Claude Code, a checkout of this repository applies it by itself: a hook
+  (`.claude/settings.json`) sets the model of a sub-agent started without one, and lowers a
+  choice above the main model. Delete the file to turn it off.
+- Every write answers with a `link` to what it touched: the resource, its page in the app and,
+  when the profile names the app's host, the full address. A form's create and edit answers give
+  the address people fill it in at as `form_link`.
+- `ui-screenshot` saves any page of the app (Document Designer, Form Designer, a list) as a PNG,
+  headless and signed in with the profile's own credentials.
+- `add-credential` reads a secret from the clipboard (`--password-from-clipboard`,
+  `--value-from-clipboard`) and refuses a Ctrl+V pasted into the hidden prompt.
+- The tool and the agent can be imported as a library without starting a process, and a host that
+  runs them for somebody else can confine the paths a caller names to one folder (`AAT_FILE_ROOT`).
+- `web save-session --plain-chrome` captures a sign-in that stays blank in an automated browser.
+- The MCP server sends a large result one value per line and caps results by bytes.
 - PROCESIO AI from the command line: `aat-ask`, `aat-goal`, `aat-status`, `aat-cancel`,
   `aat-sessions` and `aat-settings` send a chat turn or an autonomous goal to PROCESIO AI, wait
   for it, and return the answer with its status changes and timing. `PROCESIO-AAT-NOTES.md`
@@ -134,6 +161,14 @@ there, not here.
   prod offers.
 
 ### Changed
+- Every action that edits a process reads and writes its draft. With an active version the server
+  answers the active one to a plain read, so an edit started from it would have replaced the
+  draft. The edit's answer says when a version other than the draft is the one running, and the
+  client refuses to save a definition read from a version over the draft.
+- `verify --run` runs the draft it has just checked.
+- Notes cover the production releases of 2026-11-18 to 2026-12-15 (Web-Api v3.4.0 and v3.5.0):
+  what a Node action can reach from its sandbox, how the XLSX and CSV exports write dates and
+  booleans, and the requests a page can send to an embedded form.
 - The process audit counts error-port edges per action family (Call API, SFTP, SQL) instead of
   searching the flow for the word "error", and keys actions on their template id, since half the
   actions of an export have no template name. New findings: inline SQL, disabled nodes, a
@@ -155,8 +190,8 @@ there, not here.
   origin is refused), the sub-workspace limit, and the form guide's new pitfalls.
 - The Claude Code plugin is now skills only. The plugin directory refuses a local MCP server,
   scripts and package files from an organization it has not Verified, so `plugin/` no longer
-  starts the server: its README gives the one command that adds it
-  (`uvx procesio-cli==0.1.6`). The skills keep only `name` and a one-line `description` in
+  starts the server: its README gives the one command that adds it.
+  The skills keep only `name` and a one-line `description` in
   their frontmatter, the SQL helpers ship as Markdown, and the capacity calculator stays in
   the repository. CI checks `plugin/` against these rules (`scripts/check-plugin.py`).
 - The bundled API reference has PROCESIO's signing corrections. `OrderMode` is gone, a

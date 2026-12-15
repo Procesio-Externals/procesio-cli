@@ -14,7 +14,13 @@ Create or change one PROCESIO process and prove both its saved design and repres
 
 1. Read agent guidance for the current build/test doctrine.
 2. Read the documented intent before the parameters: the process purpose, each action's purpose and the areas on the canvas (`process-docs`; for a workspace, `workspace-docs`). Treat a gap there as part of the work, not as noise. To see the canvas as a person does (areas, labels, connectors), `process-screenshot --id <pid> --out <png>` saves the Process Designer view as a PNG.
-3. Fetch the existing process and input payload shape when editing or running.
+3. Fetch the existing process and input payload shape when editing or running. Since Web-Api v3.4.0 a process may
+   have an active version: a plain read answers that version and `?draft=true` answers the draft, so read the draft
+   before an edit and write the draft back, never the active design (a `PUT` always writes the draft). Triggers and
+   a plain run use the active version, so a check of an edit must run the draft, and a result must say which
+   version ran. A version is saved, activated, restored (onto the draft) and deleted through the version routes
+   (at most 20 per process, a name of at most 50 characters, the active one cannot be deleted); setting one active
+   changes what live callers run, so ask first.
 4. Inspect dependencies: data models, credentials, child processes, documents, webhooks, schedules, forms, and custom actions.
 5. Record activation state and a compact before-state.
 6. Before editing a process used by a form, webhook, schedule, or child process, snapshot its public variable IDs, types/directions, custom-response contract, and every dependent mapping. A seemingly additive output or response change can orphan callers.

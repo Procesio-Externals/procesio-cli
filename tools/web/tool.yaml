@@ -36,7 +36,12 @@ actions:
       tools/web/sessions/<name>.json. Run once per site. By default it BLOCKS
       until ENTER is pressed on stdin; an AGENT must instead pass --wait-seconds,
       because agent stdin is EOF and the ENTER wait would return instantly and
-      save a half-authenticated profile.
+      save a half-authenticated profile. --plain-chrome is for sites whose "Sign in
+      with Google" stays blank in an automated browser: it opens the installed Chrome
+      with nothing automated attached (a throwaway profile and a DevTools port), waits
+      until the person is back on --url's host after signing in elsewhere, then
+      attaches once, saves the storageState (session cookies included), closes Chrome
+      and deletes that profile.
     args:
       - {name: name, type: string, required: true, description: "Session name (letters/digits/._-); how you reference it later"}
       - {name: url, type: string, required: true, description: Login URL to open in the headed browser}
@@ -44,7 +49,8 @@ actions:
       - {name: persistent, type: boolean, description: "Save a PERSISTENT browser profile (user-data-dir) instead of a storageState snapshot; required for IndexedDB-auth sites like WhatsApp Web"}
       - {name: wait-seconds, type: integer, description: "Wait this long for the login instead of blocking on ENTER; required when an agent launches the flow"}
       - {name: wait-until-url-excludes, type: string, description: "With --wait-seconds, finish as soon as the address bar leaves this host (e.g. accounts.google.com)"}
-    output_schema: '{ "session": "...", "path": "tools/web/sessions/<name>.json", "url": "...", "waited_for": "enter|timer|url", "login_detected": true }'
+      - {name: plain-chrome, type: boolean, description: "Log in through an ordinary Chrome window (Google sign-in that stays blank in an automated browser); saves a storageState; --wait-seconds defaults to 600"}
+    output_schema: '{ "session": "...", "path": "tools/web/sessions/<name>.json", "url": "...", "waited_for": "enter|timer|url", "login_detected": true, "plain_chrome": "with --plain-chrome: true, plus final_url, cookies_saved, cookie_domains, login_profile_removed" }'
 
   - name: list-sessions
     description: List saved sessions (names + metadata only, never contents).

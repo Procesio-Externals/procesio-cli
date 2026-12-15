@@ -38,6 +38,10 @@
         "id": {
           "type": "string",
           "description": "The process id."
+        },
+        "version": {
+          "type": "string",
+          "description": "draft (default), active, or a saved version's number or name."
         }
       },
       "required": [
@@ -94,6 +98,10 @@
         "compact": {
           "type": "boolean",
           "description": "Return the structural summary instead of the full definition."
+        },
+        "version": {
+          "type": "string",
+          "description": "draft (default), active, or a saved version's number or name."
         }
       },
       "required": [
@@ -130,6 +138,66 @@
     },
     "annotations": {
       "title": "Validate a process",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_verify_process",
+    "title": "Run the self-test gate on a process",
+    "description": "Run the self-test gate on one process: the platform's validation, the check that designer and runtime agree on each action's configuration, and the documentation check. With run true it also runs the process once, for real, and reads the instance status: ask the user first when the process sends or changes something outside PROCESIO. Returns a verdict (pass, warn, fail), every check, and the manual checks it cannot run. A build is done when this passes with run true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "process_id": {
+          "type": "string",
+          "description": "The process id."
+        },
+        "run": {
+          "type": "boolean",
+          "description": "Also run the process once."
+        },
+        "payload": {
+          "type": "object",
+          "description": "The input variables for the run, by name."
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "description": "Seconds the run may take. Keep it under 150."
+        }
+      },
+      "required": [
+        "process_id"
+      ]
+    },
+    "annotations": {
+      "title": "Run the self-test gate on a process",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_audit_process",
+    "title": "Audit a process against the best practices",
+    "description": "Check one process against the build best practices without running it: slow actions, unhandled error ports, inline SQL, disabled actions, a Decisional without a Default, missing descriptions, a value that looks like a secret. Returns the findings with their severity.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "process_id": {
+          "type": "string",
+          "description": "The process id."
+        }
+      },
+      "required": [
+        "process_id"
+      ]
+    },
+    "annotations": {
+      "title": "Audit a process against the best practices",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -349,7 +417,7 @@
   {
     "name": "procesio_list_action_types",
     "title": "List the action types a process can use",
-    "description": "List the action types (node templates) of the platform, grouped by family, in a compact view. Pass family to get one family's actions.",
+    "description": "List the action types (node templates) a process can use, by family. Pass family for one family. Pass template for ONE action's input and output properties: their labels, types and which are required. A process config binds properties by those labels: read them here before you write the config, do not guess one.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -360,6 +428,10 @@
         "filter": {
           "type": "string",
           "description": "The platform's own action filter value."
+        },
+        "template": {
+          "type": "string",
+          "description": "An action's name (any case) or actionId, or several separated by commas: return their property labels instead of the list."
         }
       }
     },
@@ -599,7 +671,7 @@
   {
     "name": "procesio_run_process_and_wait",
     "title": "Run a process and wait for its result",
-    "description": "Run a process and wait until it ends. Returns the instance id, the final status and the output variables in one call, so no status polling is needed. Use it to test a process. For a run that takes longer than the timeout, use procesio_run_process and read the status later.",
+    "description": "Run a process and wait until it ends. Returns the instance id, the final status and the output variables in one call, so no status polling is needed. Use it to test a process. After an edit on a process that has an active version, pass version draft: without it the active version runs, which does not have the edit. For a run that takes longer than the timeout, use procesio_run_process and read the status later.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -614,6 +686,10 @@
         "timeout_seconds": {
           "type": "integer",
           "description": "How long to wait, in seconds. Keep it under 150."
+        },
+        "version": {
+          "type": "string",
+          "description": "active (default), draft, or a saved version's number or name."
         }
       },
       "required": [
@@ -642,6 +718,10 @@
         "payload": {
           "type": "object",
           "description": "The input variables, by name."
+        },
+        "version": {
+          "type": "string",
+          "description": "active (default), draft, or a saved version's number or name."
         }
       },
       "required": [
@@ -1339,7 +1419,7 @@
   {
     "name": "procesio_list_data_stores",
     "title": "List Data Stores",
-    "description": "List the Data Stores of the workspace. Use it to find the id of a Data Store.",
+    "description": "List the Data Stores of the workspace: id, name, column names and key columns. The column types are in procesio_get_data_store_model.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1550,6 +1630,738 @@
     }
   },
   {
+    "name": "procesio_duplicate_process",
+    "title": "Duplicate a process",
+    "description": "Make a copy of a process in the same workspace. Returns the id of the copy. The copy is inactive and is named after the original: rename it with procesio_rename_process.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The id of the process to copy."
+        },
+        "version": {
+          "type": "string",
+          "description": "draft (default), active, or a saved version's number or name."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "annotations": {
+      "title": "Duplicate a process",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_rename_process",
+    "title": "Rename a process",
+    "description": "Change the title of a process. Nothing else changes: actions and callers refer to a process by its id.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The process id."
+        },
+        "title": {
+          "type": "string",
+          "description": "The new title."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "Validate; save nothing."
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "annotations": {
+      "title": "Rename a process",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_stop_instance",
+    "title": "Stop a running instance",
+    "description": "Stop one running instance of a process. A stopped instance cannot be resumed, and what it already did stays done: ask the user before you stop an instance you did not start in this conversation.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "instance_id": {
+          "type": "string",
+          "description": "The instance id."
+        },
+        "process_id": {
+          "type": "string",
+          "description": "The id of the process the instance belongs to."
+        }
+      },
+      "required": [
+        "instance_id",
+        "process_id"
+      ]
+    },
+    "annotations": {
+      "title": "Stop a running instance",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_list_process_versions",
+    "title": "List the versions of a process",
+    "description": "List the saved versions of a process and which one is active. Forms, webhooks, schedules, parent processes and plain runs use the active version, or the draft while none is active. An edit changes the draft only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The process id."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "annotations": {
+      "title": "List the versions of a process",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_save_process_version",
+    "title": "Save a process version",
+    "description": "Save the valid draft of a process as a new version. What callers run changes only with procesio_activate_process_version.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The process id."
+        },
+        "name": {
+          "type": "string",
+          "description": "What this version is, at most 50 characters."
+        },
+        "description": {
+          "type": "string",
+          "description": "What changed in it."
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "annotations": {
+      "title": "Save a process version",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_activate_process_version",
+    "title": "Make a process version active",
+    "description": "Make a saved version the one that every caller of the process runs, at once: ask the user before you call this. The answer names the version that was active before; activating that one takes the change back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The process id."
+        },
+        "version": {
+          "type": "string",
+          "description": "The saved version: its number, name or id."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "Say what would change; change nothing."
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ]
+    },
+    "annotations": {
+      "title": "Make a process version active",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_list_schedules",
+    "title": "List schedules",
+    "description": "List the schedules of the workspace: each runs one process on a recurrence. Use it to find the id of a schedule.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "search": {
+          "type": "string",
+          "description": "Only schedules whose name contains this text."
+        },
+        "page": {
+          "type": "integer",
+          "description": "1-based page number."
+        },
+        "page_size": {
+          "type": "integer",
+          "description": "Schedules per page."
+        }
+      }
+    },
+    "annotations": {
+      "title": "List schedules",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_get_schedule",
+    "title": "Get a schedule",
+    "description": "Get one schedule whole: its process, the input values of each run, the recurrence and the notifications. An update sends this object back with the changes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The schedule id."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "annotations": {
+      "title": "Get a schedule",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_create_schedule",
+    "title": "Create a schedule",
+    "description": "Schedule a process to run on its own. The schedule is ACTIVE as soon as it is created and keeps starting runs until it is turned off with procesio_set_schedule_status: ask the user before you create one. For a crontab recurrence pass cron and timezone and leave recurrence out of payload. For any other recurrence, read an existing schedule of that kind with procesio_get_schedule and keep the shape of its recurrence block exactly.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "payload": {
+          "type": "object",
+          "description": "The schedule: {\"name\", \"description\"?, \"targetProcess\": \"<process id>\", \"processInputs\": [], \"notification\": {\"emailList\": \"a@example.com;b@example.com\", \"isEnabled\", \"onSuccess\", \"onFail\"}, \"recurrence\"?}."
+        },
+        "cron": {
+          "type": "string",
+          "description": "A 5-field crontab expression (minute hour day month weekday). It replaces payload.recurrence."
+        },
+        "timezone": {
+          "type": "string",
+          "description": "The IANA time zone the recurrence runs in, for example Europe/Bucharest. The default is UTC."
+        }
+      },
+      "required": [
+        "payload"
+      ]
+    },
+    "annotations": {
+      "title": "Create a schedule",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_update_schedule",
+    "title": "Update a schedule",
+    "description": "Replace a schedule. Send the object that procesio_get_schedule returns, with your changes: a field you leave out is lost. Pass cron and timezone to set a crontab recurrence. To turn a schedule on or off, use procesio_set_schedule_status.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "payload": {
+          "type": "object",
+          "description": "The whole schedule, as procesio_get_schedule returns it, with its id and your changes."
+        },
+        "cron": {
+          "type": "string",
+          "description": "A 5-field crontab expression. It replaces payload.recurrence."
+        },
+        "timezone": {
+          "type": "string",
+          "description": "The IANA time zone the recurrence runs in."
+        }
+      },
+      "required": [
+        "payload"
+      ]
+    },
+    "annotations": {
+      "title": "Update a schedule",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_set_schedule_status",
+    "title": "Turn a schedule on or off",
+    "description": "Turn one schedule on or off, and read it back: the answer says whether it is active and when it runs next. Turning one on starts runs: ask the user first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The schedule id."
+        },
+        "active": {
+          "type": "string",
+          "description": "true turns the schedule on, false turns it off.",
+          "enum": [
+            "true",
+            "false"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "active"
+      ]
+    },
+    "annotations": {
+      "title": "Turn a schedule on or off",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_get_webhook",
+    "title": "Get a webhook",
+    "description": "Get one webhook: its address, its type and the data model of what it receives. What it returns is the platform's object, NOT a config for procesio_edit_webhook.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The webhook id."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "annotations": {
+      "title": "Get a webhook",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_create_webhook",
+    "title": "Create a webhook",
+    "description": "Create a webhook: an address that receives a call from outside PROCESIO and can start a process. The data model of what it receives is built from a sample. The shape of config is not in this tool list: load the guidance topic webhook-config with procesio_get_guidance before your first use. Anyone who has the address can call it: ask the user before you create one.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "type": "object",
+          "description": "The webhook definition, in the shape of the guidance topic webhook-config."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "Build and validate; create nothing."
+        }
+      },
+      "required": [
+        "config"
+      ]
+    },
+    "annotations": {
+      "title": "Create a webhook",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_edit_webhook",
+    "title": "Replace a webhook definition",
+    "description": "Replace the definition of an existing webhook. The config is the DESIRED STATE and replaces everything. It has the shape of the guidance topic webhook-config: load it with procesio_get_guidance before your first use. A process that reads a field you remove from the sample stops finding it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The webhook id."
+        },
+        "config": {
+          "type": "object",
+          "description": "The whole desired definition, in the shape of the guidance topic webhook-config."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "Build and report; change nothing."
+        },
+        "allow_remove": {
+          "type": "boolean",
+          "description": "Permit this edit to remove what the webhook has."
+        }
+      },
+      "required": [
+        "id",
+        "config"
+      ]
+    },
+    "annotations": {
+      "title": "Replace a webhook definition",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_get_data_model",
+    "title": "Get a data model",
+    "description": "Get one data model (a custom data type) with its attributes and their types. Find its id with procesio_list_data_types. What it returns is the platform's object, NOT a config for procesio_edit_data_model.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The data model id."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "annotations": {
+      "title": "Get a data model",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_create_data_model",
+    "title": "Create a data model",
+    "description": "Create a data model: a custom data type with named attributes, for a variable or a Data Store column that holds an object. It can be built from a JSON sample. The shape of config is not in this tool list: load the guidance topic datatype-config with procesio_get_guidance before your first use.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "type": "object",
+          "description": "The data model definition, in the shape of the guidance topic datatype-config."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "Build and validate; create nothing."
+        }
+      },
+      "required": [
+        "config"
+      ]
+    },
+    "annotations": {
+      "title": "Create a data model",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_edit_data_model",
+    "title": "Replace a data model definition",
+    "description": "Replace the definition of an existing data model. The config is the DESIRED STATE and replaces everything: an attribute you leave out is removed, and that is refused unless allow_remove is set. It has the shape of the guidance topic datatype-config: load it with procesio_get_guidance before your first use. Processes, forms and Data Stores that use the model see the change.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The data model id."
+        },
+        "config": {
+          "type": "object",
+          "description": "The whole desired definition, in the shape of the guidance topic datatype-config."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "Build and report; change nothing."
+        },
+        "allow_remove": {
+          "type": "boolean",
+          "description": "Permit this edit to remove attributes the model has."
+        }
+      },
+      "required": [
+        "id",
+        "config"
+      ]
+    },
+    "annotations": {
+      "title": "Replace a data model definition",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_update_data_store_rows",
+    "title": "Update rows of a Data Store",
+    "description": "Set column values on every row of one Data Store that matches the conditions. At least one condition is needed. Read the rows first with procesio_get_data_store_rows and the same conditions, to see what will change.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The Data Store id."
+        },
+        "values": {
+          "type": "object",
+          "description": "The columns to set, by column name: {\"Status\": \"Done\"}."
+        },
+        "filters": {
+          "type": "array",
+          "description": "Which rows: conditions, each {\"column\", \"operator\", \"value\"}. Operators include equals, contains, startsWith.",
+          "items": {
+            "type": "object"
+          }
+        },
+        "logic": {
+          "type": "string",
+          "description": "How the conditions combine. The default is and.",
+          "enum": [
+            "and",
+            "or"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "values",
+        "filters"
+      ]
+    },
+    "annotations": {
+      "title": "Update rows of a Data Store",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_modify_data_store_column",
+    "title": "Change a column of a Data Store",
+    "description": "Change one column of a Data Store: its name, its type or whether it is required. Read the columns first with procesio_get_data_store_model. Processes and forms that use the column by its old name stop finding it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The Data Store id."
+        },
+        "payload": {
+          "type": "object",
+          "description": "The change: {\"originalColumn\": {the column as it is now}, \"updatedColumn\": {the same column with your changes}}. A column is {\"name\", \"dataTypeId\", \"isList\"?, \"isPrimaryKey\"?, \"isRequired\"?}; dataTypeId is a data type id or a name such as string, integer, double, boolean, datetime."
+        }
+      },
+      "required": [
+        "id",
+        "payload"
+      ]
+    },
+    "annotations": {
+      "title": "Change a column of a Data Store",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_list_document_templates",
+    "title": "List document templates",
+    "description": "List the document templates of the workspace. A Generate Document action fills one with values and produces a file. Use it to find the id of a template.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "title": "List document templates",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_get_document_template",
+    "title": "Get a document template",
+    "description": "Get one document template: its HTML body and its variables. What it returns is the platform's object, NOT a config for procesio_edit_document_template.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The document template id."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "annotations": {
+      "title": "Get a document template",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_create_document_template",
+    "title": "Create a document template",
+    "description": "Create a document template: an HTML body with placeholders, and the variables that fill them. The shape of config is not in this tool list: load the guidance topic document-config with procesio_get_guidance before your first use.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "type": "object",
+          "description": "The template definition, in the shape of the guidance topic document-config."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "Build and validate; create nothing."
+        }
+      },
+      "required": [
+        "config"
+      ]
+    },
+    "annotations": {
+      "title": "Create a document template",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_edit_document_template",
+    "title": "Replace a document template definition",
+    "description": "Replace the definition of an existing document template. The config is the DESIRED STATE and replaces everything: a variable you leave out is removed, and that is refused unless allow_remove is set. It has the shape of the guidance topic document-config: load it with procesio_get_guidance before your first use.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The document template id."
+        },
+        "config": {
+          "type": "object",
+          "description": "The whole desired definition, in the shape of the guidance topic document-config."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "Build and report; change nothing."
+        },
+        "allow_remove": {
+          "type": "boolean",
+          "description": "Permit this edit to remove variables the template has."
+        }
+      },
+      "required": [
+        "id",
+        "config"
+      ]
+    },
+    "annotations": {
+      "title": "Replace a document template definition",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_list_credentials",
+    "title": "List credentials",
+    "description": "List the credentials of the workspace: the id, name and type of each. An action that connects to another system takes the id of one. Nothing a credential holds is returned, and no tool here reads, tests, creates or changes one: the user does that in PROCESIO.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "search": {
+          "type": "string",
+          "description": "Only credentials whose name contains this text (3 characters or more)."
+        },
+        "page": {
+          "type": "integer",
+          "description": "1-based page number."
+        },
+        "page_size": {
+          "type": "integer",
+          "description": "Credentials per page."
+        }
+      }
+    },
+    "annotations": {
+      "title": "List credentials",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_list_credential_types",
+    "title": "List credential types",
+    "description": "List the kinds of credential PROCESIO has (REST API, a database, a mail server, a named service): the id, name and type of each. Use it to tell the user which kind of credential an action needs.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "title": "List credential types",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "procesio_list_workspaces",
     "title": "List workspaces",
     "description": "List the workspaces the current user can reach.",
@@ -1568,13 +2380,21 @@
   {
     "name": "procesio_get_guidance",
     "title": "Read the PROCESIO build guidance",
-    "description": "Read one topic of the guidance on how to build and test in PROCESIO: the method, the recipes and the known pitfalls. Load the topic that fits the task before you build. Start with playbook for a process and forms for a form. Before you create or replace a whole definition, also load the shape of its config: process-config or form-config.",
+    "description": "Read one topic of the guidance on how to build and test in PROCESIO: the method, the recipes and the known pitfalls. Load the topic that fits the task before you build. Start with playbook for a process and forms for a form. Before you create or replace a whole definition, also load the shape of its config: process-config, form-config, webhook-config, document-config or datatype-config. A large topic can be read in parts: outline, then section.",
     "inputSchema": {
       "type": "object",
       "properties": {
+        "section": {
+          "type": "string",
+          "description": "Read only these sections: numbers from the outline (3, or 3.2), several separated by commas, or a piece of one heading."
+        },
+        "outline": {
+          "type": "boolean",
+          "description": "Return the topic's sections (number, title, size) in place of its content."
+        },
         "topic": {
           "type": "string",
-          "description": "Config shapes (JSON Schema and a working example): process-config, form-config. Processes: playbook, best-practices, visual-organization, datastore, scheduling, environments, reliability, boundary. Forms: forms (the index), forms-anatomy, forms-process, forms-interaction, forms-code, forms-dom, forms-motion, forms-deploy, forms-redesign, forms-pitfalls. House style: patterns (the index), patterns-processes, patterns-forms, patterns-integrations, patterns-database, patterns-optimizing."
+          "description": "Config shapes (JSON Schema and a working example): process-config, form-config, webhook-config, document-config, datatype-config. Processes: playbook, best-practices, visual-organization, datastore, scheduling, environments, reliability, boundary. Forms: forms (the index), forms-anatomy, forms-process, forms-interaction, forms-code, forms-dom, forms-motion, forms-deploy, forms-redesign, forms-pitfalls. House style: patterns (the index), patterns-processes, patterns-forms, patterns-integrations, patterns-database, patterns-optimizing."
         }
       },
       "required": [

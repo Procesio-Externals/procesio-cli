@@ -33,11 +33,19 @@ letters only and for a mix of '-', '_', digits and capitals): a longer one answe
 or modified."}`, words that do not mention the length. So a slug made from the form name is
 cut at a word boundary to fit, and a slug the caller chose that is too long is refused before
 the form is saved.
+
+A slug made from the form name keeps the letters of a name written with diacritics: they are
+folded to their base letter ("Înscriere" -> "inscriere", "Straße" -> "strasse"), never dropped.
+It also never equals one of the Web API's route names (`_RESERVED`): a name that would give
+one gets "-form" appended. That rule is the tool's own, the same one an explicit slug meets:
+the form's CustomUrl endpoint itself accepts those words (measured on production 2026-11-30),
+but the anonymous launch routes take every first path segment except them.
 """
 from __future__ import annotations
 
 import json
 import re
+import unicodedata
 
 from tools.procesio.errors import ProcesioAPIError, UsageError
 
@@ -46,6 +54,10 @@ ENTITY_FORM = 1        # CustomUrlEntityType.Form
 TYPE_ENTITY = 3        # CustomUrlType.Entity
 # The Web API's anonymous launch routes take every first segment except these
 _RESERVED = {"api", "internal", "health"}
+# Latin letters that Unicode does not decompose into a base letter and a mark
+_FOLD = str.maketrans({"ß": "ss", "ẞ": "SS", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE",
+                       "ø": "o", "Ø": "O", "đ": "d", "Đ": "D", "ł": "l", "Ł": "L", "þ": "th",
+                       "Þ": "TH", "ð": "d", "Ð": "D", "ı": "i", "ħ": "h", "Ħ": "H"})
 _SLUG_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 # The longest slug the server takes; one character more is refused with INVALID_WORDS
 MAX_SLUG = 32
@@ -70,11 +82,21 @@ def trim(text: str, limit: int = MAX_SLUG) -> str:
     return head.rstrip("-_")
 
 
+def fold(text: str) -> str:
+    """`text` with every accented Latin letter replaced by its base letter(s): the marks are
+    split off (NFKD) and dropped, and the letters that do not split (ß, æ, ø, ł, ...) are
+    spelled out. Romanian ș / ț come out as s / t, with a comma below or a cedilla alike."""
+    split = unicodedata.normalize("NFKD", str(text or "").translate(_FOLD))
+    return "".join(c for c in split if not unicodedata.combining(c))
+
+
 def slug(text: str) -> str:
-    """A URL slug from a form name: lowercase words joined by hyphens, at most MAX_SLUG
-    characters (cut at a word boundary)."""
-    out = re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-")
-    return trim(out) or "form"
+    """A URL slug from a form name: its words, diacritics folded to the base letter, in
+    lowercase and joined by hyphens, at most MAX_SLUG characters (cut at a word boundary),
+    and never one of the Web API's route names ("api" becomes "api-form")."""
+    out = re.sub(r"[^a-z0-9]+", "-", fold(text).lower()).strip("-")
+    out = trim(out) or "form"
+    return f"{out}-form" if out in _RESERVED else out
 
 
 def fallback_slug(base: str, form_id) -> str:

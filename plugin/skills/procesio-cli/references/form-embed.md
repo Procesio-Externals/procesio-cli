@@ -13,7 +13,7 @@ Put a PROCESIO form inside a web page or application that is not PROCESIO (a por
 ## Inspect
 
 1. Run `procesio form-embed --id <form id>` for the form's environment. It reports whether the form can be embedded and why not, what the environment's form runtime supports, the field names the page can prefill, the trigger ids the page can run, where the SDK comes from today, and a ready snippet (`--framework html | module | react`).
-2. Read the runtime support it reports. A runtime can embed and report events while not yet answering the page's requests (`setValues`, `validate`, `focus`, `submit`, `runTrigger`): on such a runtime, prefill with `values` at mount and do not depend on requests.
+2. Read the runtime support it reports. A runtime can embed and report events while not yet answering the page's requests (`setValues`, `validate`, `focus`, `submit`, `runTrigger`): on such a runtime, prefill with `values` at mount and do not depend on requests. form-runtime v1.35.0 (the public host since 2026-12-10) answers all five (measured on production 2026-12-15, a page on `http://127.0.0.1` is accepted as the embedding origin); the form's request error codes are `not-found`, `busy`, `not-allowed` and `failed`, and requests need the page's origin (`embedOrigin`, else the referrer). A `runTrigger` whose JavaScript throws is never answered, so give it a timeout.
 3. Read the SDK source it reports. While the package is not on the public npm registry, build its browser bundle from the SDK repository and host it with the page, or install it from the organisation's package registry.
 
 ## Prepare the form

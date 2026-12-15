@@ -1,8 +1,9 @@
 """A declared tool surface: what every server that publishes one has in common.
 
 A declaration is a YAML file that lists named tools, each mapped to one registered action,
-with the arguments it exposes. Two servers publish one: chat_server.py for a general chat
-client and platform_server.py for the PROCESIO assistant. They differ in which tools they
+with the arguments it exposes. Three servers publish one: chat_server.py for a general chat
+client over stdio, platform_server.py for the PROCESIO assistant, and public_server.py for the
+hosted instance (its declaration is derived from the platform's). They differ in which tools they
 list, to whom, and what they do when a call fails. Turning a declaration into the tool
 list a client receives, mapping a caller's arguments back to flags, and holding a result
 to a size are the same for both, and that is all this module does.
@@ -107,16 +108,28 @@ def narrowing_hint(spec: dict) -> str:
 
 def cap(payload: dict, spec: dict, default_limit: int) -> dict:
     """Hold a result to the declared size. A tool result lands directly in a model's
-    context, so an unbounded one spends context that the task needed."""
+    context, so an unbounded one spends context that the task needed.
+
+    The size is UTF-8 bytes of the compact JSON, because a client measures what it receives
+    in bytes, and text with diacritics is longer in bytes than in characters. It does not
+    count the indentation a large result is sent with (protocol.result_text): the cap says
+    how much data a tool may return, not how it is laid out.
+
+    The link to what the call created or changed (tools/procesio/links.py) survives the cut:
+    the answer names it, and the preview may not reach it."""
     limit = int(spec.get("max_response_bytes") or default_limit)
     text = json.dumps(payload, ensure_ascii=False)
-    if len(text) <= limit:
+    size = len(text.encode("utf-8"))
+    if size <= limit:
         return payload
+    data = payload.get("data")
+    link = payload.get("link") or (data.get("link") if isinstance(data, dict) else None)
     return {
+        **({"link": link} if isinstance(link, dict) else {}),
         "truncated": True,
-        "bytes": len(text),
+        "bytes": size,
         "max_response_bytes": limit,
-        "hint": f"The result was {len(text)} bytes, over the {limit}-byte cap for this "
+        "hint": f"The result was {size} bytes, over the {limit}-byte cap for this "
                 f"surface, so it is not returned in full. {narrowing_hint(spec)}",
         "preview": text[:2000],
     }

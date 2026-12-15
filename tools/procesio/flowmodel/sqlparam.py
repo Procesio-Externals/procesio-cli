@@ -44,6 +44,23 @@ EC_PID_BIND = "0acb249e-8b21-4bfd-946c-1e65e26baa68"     # 'Parameters config ta
 EC_PID_TIMEOUT = "2be309c6-9144-4b27-a722-fbc9c89735c2"  # 'Time Out' (number, required, 60..1800)
 EC_PID_OUTPUT = "e6ffaa2d-2c32-412d-a9d4-b1038ece9d38"   # 'Output' (number, required)
 
+# 'Execute Query to File' is a THIRD family (platform action, v3.3): it streams the FIRST result set to
+# an XLSX/CSV file instead of into a variable. It shares the credential template and the @param model
+# of Execute Query but has its OWN ids, no Output result set (it has `Output file` + `Row count`) and
+# NO 60..1800 Time Out range (0 = no limit, below 60 runs as 60, no upper clamp). Its name starts with
+# "Execute Query", so every label test in this module must test for it FIRST: matching it as an
+# Execute Query would migrate or convert a file action onto a result-set one.
+EQF_TEMPLATE = "Execute Query to File"
+EQF_TEMPLATE_ID = "9e9e9e9e-0000-0000-0000-aaaaaaaaaaaa"
+EQF_PID_CRED = "9e9e9e9e-0001-0001-0000-bbbbbbbbbbbb"      # 'Select Database Server' (credentials)
+EQF_PID_SIDEPANEL = "9e9e9e9e-0001-0002-0000-bbbbbbbbbbbb"
+EQF_PID_QUERY = "9e9e9e9e-0001-0003-0000-bbbbbbbbbbbb"     # 'Query' (code-editor, sql)
+EQF_PID_BIND = "9e9e9e9e-0001-0004-0000-bbbbbbbbbbbb"      # 'Parameters config tab' (map-parameters)
+EQF_PID_TIMEOUT = "9e9e9e9e-0001-0005-0000-bbbbbbbbbbbb"   # 'Time Out' (number, 0 = none)
+EQF_PID_FILE_FORMAT = "9e9e9e9e-0001-0006-0000-bbbbbbbbbbbb"  # 'File format' (select XLSX | CSV)
+EQF_PID_OUTPUT_FILE = "9e9e9e9e-0001-000b-0000-bbbbbbbbbbbb"  # 'Output file' (File, required)
+EQF_FILE_FORMATS = ("XLSX", "CSV")
+
 # role -> property id, per CURRENT template. `timeout_default` fills a required Time Out that a
 # migrated legacy node never had, so the migration cannot leave the designer with an empty required field.
 _CURRENT = {
@@ -60,6 +77,14 @@ _CURRENT = {
                   "labels": {EC_PID_CRED: "Select Database Server", EC_PID_SIDEPANEL: "Execute Command",
                              EC_PID_COMMAND: "Command", EC_PID_TIMEOUT: "Time Out",
                              EC_PID_OUTPUT: "Output"}},
+    # Parameterizes and rebinds its file output in place; convert_family() refuses it both ways.
+    EQF_TEMPLATE: {"templateId": EQF_TEMPLATE_ID, "cred": EQF_PID_CRED, "sidepanel": EQF_PID_SIDEPANEL,
+                   "sql": EQF_PID_QUERY, "bind": EQF_PID_BIND, "timeout": EQF_PID_TIMEOUT,
+                   "output": EQF_PID_OUTPUT_FILE, "timeout_default": None, "output_type": "file",
+                   "description": "Execute a SQL Query and write the first result set to an XLSX or CSV file.",
+                   "labels": {EQF_PID_CRED: "Select Database Server", EQF_PID_SIDEPANEL: EQF_TEMPLATE,
+                              EQF_PID_QUERY: "Query", EQF_PID_TIMEOUT: "Time Out",
+                              EQF_PID_OUTPUT_FILE: "Output file"}},
 }
 
 # The property roles a family remap has to move. Order is irrelevant; completeness is not — a role
@@ -104,6 +129,8 @@ def family_of(node: dict) -> tuple[str, dict | None]:
         if tid == spec["templateId"]:
             return fam, None
     label = node.get("actionTemplateName") or ""
+    if EQF_TEMPLATE in label:       # before the Execute Query test: it starts with that name
+        return EQF_TEMPLATE, None
     return (EC_TEMPLATE if EC_TEMPLATE in label else EQ_TEMPLATE), None
 
 
@@ -262,13 +289,16 @@ def convert_family(node: dict, target: str) -> tuple[bool, str]:
     deprecated template is refused rather than half-converted: run `sql-parameterize` first, which
     migrates it onto its family's current template. Returns (changed, message).
     """
-    if target not in _CURRENT:
+    if target not in _CURRENT or target == EQF_TEMPLATE:
         raise ValueError("unknown SQL action family: %s (expected %r or %r)"
                          % (target, EQ_TEMPLATE, EC_TEMPLATE))
     if not is_sql_node(node):
         return False, "not a SQL Server action (Execute Query / Execute Command)"
 
     source, legacy = family_of(node)
+    if source == EQF_TEMPLATE:
+        return False, ("Execute Query to File writes a file, not a result set: it has no Output "
+                       "variable to convert; use Execute Query for a result set")
     if legacy:
         return False, ("node is on a deprecated template (%s) - run sql-parameterize first to "
                        "migrate it onto its family's current template" % node.get("templateId"))

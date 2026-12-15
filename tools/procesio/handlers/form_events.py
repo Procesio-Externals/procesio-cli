@@ -26,6 +26,8 @@ import copy
 import json
 import uuid
 
+from tools._lib import fileroot
+from tools.procesio import processread
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.client import VARIABLES_ONLY
 from tools.procesio.errors import UsageError
@@ -182,7 +184,7 @@ def _find_element(elements: list, ref: str) -> dict:
 def _process_vars(client, process_id: str) -> dict:
     """{variable name: the variable DTO}. The whole DTO, not just the id, because a map row also
     has to know whether the variable is a LIST - see _is_list_of."""
-    body = client.get(f"/api/Projects/{process_id}", VARIABLES_ONLY)
+    body = processread.read_as_caller(client, process_id, VARIABLES_ONLY)   # what the form starts
     if isinstance(body, dict) and "flow" not in body and isinstance(body.get("result"), dict):
         body = body["result"]
     flow = body.get("flow") if isinstance(body, dict) else None
@@ -590,7 +592,7 @@ def _set_args(p: argparse.ArgumentParser) -> None:
                    help="RUN_DATA_STORE_OPERATION: READ | ADD | UPDATE | DELETE, or QUERY to "
                         "run one of the form's saved queries (--config then carries queryId, "
                         "or query = its name, and no data store)")
-    p.add_argument("--config-file", dest="config_file", help="path to a JSON config file")
+    p.add_argument("--config-file", type=fileroot.arg, dest="config_file", help="path to a JSON config file")
     p.add_argument("--type", help="override the event type (default follows the trigger)")
     p.add_argument("--replace", action="store_true",
                    help="replace ALL of this trigger's events instead of appending "

@@ -25,3 +25,6 @@ class ActionDef:
     #   examples:    whole configs that are known to work - the fixtures the tests use.
     arg_schemas: dict = field(default_factory=dict)
     examples: list = field(default_factory=list)
+    # The Web-API endpoint an action generated from the spec calls, as (method, path template);
+    # None for a curated action. links.py tells by it which resource a write changed.
+    route: tuple[str, str] | None = None

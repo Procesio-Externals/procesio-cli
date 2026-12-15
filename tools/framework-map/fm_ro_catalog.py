@@ -15,6 +15,7 @@ CATS = {
 }
 
 TOOL_DESC = {
+    "model-router": "Alege modelul AI pe care să ruleze un sub-agent: cel mai ieftin care face bine treaba și niciodată peste modelul firului principal. Merge pentru modele Claude, OpenAI, Google, Mistral și open-weight, pentru un server local de modele, și spune clar când clientul (o aplicație conectată prin MCP, ca ChatGPT sau Live Intelligence) își rulează propriile modele. E determinist și offline: nu apelează niciun model. În Claude Code aceleași reguli se aplică singure, prin hook-ul din `.claude/settings.json`.",
     "connector-builder": "AI Connector Builder (connector-builder.procesio.app): transformă documentația unui API într-un connector .nupkg de Custom Action PROCESIO compilat, printr-un pipeline LLM în 8 etape (gather -> clarify -> plan -> generate -> validate -> compile -> fix -> deliver). Conduce tot ciclul de build, citește/scrie fișierele generate, descarcă artefactul .nupkg (de urcat în PROCESIO pentru testare live), inspectează logurile/telemetria și editează baza de cunoștințe a builder-ului (prompturi, module de spec, exemple, reguli de validare). Două moduri de auth, ambele -> token Bearer: o cheie API acb_, sau username/parolă via /auth/login.",
     "framework-map": "Regenerează harta framework-ului, interactivă și bilingvă (EN implicit / RO) - un singur fișier HTML autonom care vizualizează fiecare tool, agent, skill și acțiune din registrul viu (până la nivel de argument), plus bucla de orchestrare, diagrama cine-declanșează-ce, programările, memoria de context/stare/cunoștințe și exemple de utilizare. Făcut pentru a prezenta framework-ul Agents-and-Tools unei echipe.",
     "mysql": "Interogări MySQL/MariaDB read-only peste pymysql, cu profile de conexiune numite. Implicit doar SELECT (--write pentru a suprascrie); întoarce rânduri ca JSON; introspecție de schemă/tabele. MySQL nu are un intent de read-only, deci write-guard-ul e mecanismul de forțare.",
@@ -40,6 +41,11 @@ SKILL_DESC = {
 }
 
 TRIG = {
+    "which model should this sub-agent run on / pick a model for a subagent": "pe ce model să ruleze sub-agentul ăsta / alege un model pentru un sub-agent",
+    "use a cheaper model for simple subtasks / save tokens with sub-agents": "folosește un model mai ieftin pentru subtask-uri simple / economisește tokeni cu sub-agenți",
+    "choose between opus, sonnet and haiku (or gpt sol, terra, luna) for a task": "alege între opus, sonnet și haiku (sau gpt sol, terra, luna) pentru o sarcină",
+    "ce model folosesc pentru sub-agenți / alege modelul pentru un subtask": "ce model folosesc pentru sub-agenți / alege modelul pentru un subtask",
+    "which models does the sub-agent policy know / change the level of a model or a kind of work": "ce modele cunoaște politica de sub-agenți / schimbă nivelul unui model sau al unui tip de muncă",
     "send a PDF for signature to an outside signer (no PROCESIO account) / public signing envelope; void or read a public envelope": "trimite un PDF la semnat către un semnatar extern (fără cont PROCESIO) / plic public de semnare; anulează sau citește un plic public",
     "what is this process for / read a process's documented purpose, action purposes and canvas areas": "la ce folosește acest proces / citește scopul documentat al unui proces, scopul acțiunilor și zonele de pe canvas",
     "which processes in this workspace are undocumented / map a workspace I do not know": "ce procese din acest workspace nu sunt documentate / harta unui workspace pe care nu-l cunosc",

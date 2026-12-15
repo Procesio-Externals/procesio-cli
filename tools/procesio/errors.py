@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from tools._lib import fileroot
+
 
 class UsageError(Exception):
     """Bad/invalid arguments. Maps to 'invalid_argument', exit code 2."""
@@ -33,6 +35,13 @@ class ProcesioAPIError(Exception):
         super().__init__(message)
         self.status = status
         self.details = details or {}
+
+
+class BearerRejected(ProcesioAPIError):
+    """A 401 or 403 answered to a `bearer` profile. There is nothing to log in with, so
+    the tool does not retry: 401 maps to 'auth_expired' (the host gets a fresh token and
+    may retry once), 403 to 'forbidden'. Still a ProcesioAPIError, so every handler that
+    catches that keeps working."""
 
 
 class RemovalBlocked(Exception):
@@ -250,6 +259,21 @@ _CODE_HINTS = {
           "the property resolves to: use the template's field ids"),
     273: ("CredentialDefaults names a secret field (Password, Value, ClientSecret, "
           "CertificatePassword): secrets are never defaulted"),
+    146: "a name is too long (version, credential label or action node name: 50 characters): shorten it",
+    472: ("the entity limit is reached (a process holds at most 20 versions): delete one you "
+          "no longer need, then retry"),
+    473: ("the entity is in use and cannot be removed (a process version that is the active "
+          "one): set another version active first"),
+    474: "another change landed at the same moment: read the current state and retry",
+    1014: ("the audit log exists only in a team workspace: run it with --workspace-id of a "
+           "team workspace (the personal workspace writes no events)"),
+    1015: ("a filter was refused: the error target names the parameter; operation and "
+           "entityType take names, dates are ISO 8601, dateFrom must be before dateTo"),
+    1016: "an audit export needs both --date-from and --date-to",
+    1017: ("the export period is longer than the installation allows: read the limit with "
+           "audit-settings (exportMaxDays) and export in shorter periods"),
+    1018: ("the export would hold more rows than the installation allows (exportMaxRows, "
+           "see audit-settings): narrow the period or add a filter; nothing was written"),
 }
 
 
@@ -268,7 +292,31 @@ def _sign_in_refusal(exc: "ProcesioAPIError") -> tuple[str, str, dict, int]:
     return code, text or default_msg, out, 1
 
 
+_BEARER_CODES = {
+    401: ("auth_expired",
+          "the access token was rejected (expired or revoked)",
+          "the host that supplied the token must obtain a new one; signing in again here "
+          "does not apply to a bearer profile"),
+    403: ("forbidden",
+          "the access token is valid but not allowed to do this here",
+          "check the workspace and the account's permissions in it"),
+}
+
+
+def _bearer_refusal(exc: "BearerRejected") -> tuple[str, str, dict, int]:
+    code, msg, hint = _BEARER_CODES.get(exc.status, _BEARER_CODES[401])
+    reason = _reason_from_body(exc.details) or msg
+    # The body is the server's answer; the token is never part of an error.
+    return code, reason, {"status": exc.status, "body": exc.details, "hint": hint}, 1
+
+
 def classify(exc: Exception) -> tuple[str, str, dict, int]:
+    if isinstance(exc, fileroot.PathOutsideRoot):
+        # A host confined this call to one folder (AAT_FILE_ROOT) and the path leaves it. The
+        # details repeat what the caller wrote and nothing about where it would have led.
+        return fileroot.CODE, str(exc), {"path": exc.given}, 2
+    if isinstance(exc, BearerRejected):
+        return _bearer_refusal(exc)
     if isinstance(exc, AuthError):
         return "auth_required", str(exc), {}, 1
     if isinstance(exc, UsageError):

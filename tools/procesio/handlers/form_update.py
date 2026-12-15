@@ -24,6 +24,7 @@ import argparse
 import json
 from pathlib import Path
 
+from tools._lib import fileroot
 from tools.procesio import formlint
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.errors import UsageError
@@ -367,7 +368,7 @@ def _add_element_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="form template id")
     p.add_argument("--elements", help="one authoring-config element object, or a JSON list of them")
-    p.add_argument("--elements-file", dest="elements_file",
+    p.add_argument("--elements-file", type=fileroot.arg, dest="elements_file",
                    help="path to a JSON file with the element(s)")
     p.add_argument("--parent", help="place them inside this container, by element name or id")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
@@ -416,7 +417,7 @@ def _update_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="form template id")
     p.add_argument("--data", help="JSON object deep-merged into the form's Data (a merge patch)")
-    p.add_argument("--data-file", dest="data_file",
+    p.add_argument("--data-file", type=fileroot.arg, dest="data_file",
                    help="path to a JSON file with the Data merge patch")
     p.add_argument("--name", help="rename the form (top-level Name)")
     p.add_argument("--status", type=int, choices=[0, 1],

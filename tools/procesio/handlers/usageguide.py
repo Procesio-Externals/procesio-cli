@@ -25,6 +25,7 @@ import argparse
 import re
 from pathlib import Path
 
+from tools._lib import fileroot
 from tools.procesio.actiondef import ActionDef
 
 TOOL_DIR = Path(__file__).resolve().parents[1]
@@ -179,7 +180,8 @@ def render(items: list[dict], unmarked: list[str]) -> str:
 def usage_guide(args) -> dict:
     items, unmarked = collect()
     text = render(items, unmarked)
-    out = Path(args.out) if getattr(args, "out", None) else TOOL_DIR / GUIDE_NAME
+    out = (Path(args.out) if getattr(args, "out", None)
+           else (fileroot.root() or TOOL_DIR) / GUIDE_NAME)
     current = out.read_text(encoding="utf-8") if out.exists() else ""
     stale = current != text
     payload = {
@@ -207,7 +209,7 @@ def usage_guide(args) -> dict:
 def _args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--check", action="store_true",
                    help="Report whether the guide is out of date; write nothing.")
-    p.add_argument("--out", help="Write somewhere other than the tool folder.")
+    p.add_argument("--out", type=fileroot.arg, help="Write somewhere other than the tool folder.")
 
 
 ACTIONS = {

@@ -3,8 +3,9 @@
 name: procesio
 description: 'PROCESIO low-code automation platform (procesio.app/.com). Full 1:1 coverage of the Web
   API: every endpoint is an action (<method>-<path> names) plus ergonomic shortcuts, a generic `request`,
-  and an `export` (.procesio Transport). Dual auth (API key per-workspace, or username/password cookie
-  session) with a multi-credential profile store; --profile picks the account/key, --workspace-id sets
+  and an `export` (.procesio Transport). Auth by API key (per-workspace), username/password (cookie
+  session), or a bearer access token a host supplies through the environment credential backend, with a
+  multi-credential profile store; --profile picks the account/key, --workspace-id sets
   the active workspace. Multi-environment: named <Client>-<ENV> environments (Main-PROD/QA/DEV built in,
   client envs added at runtime) each carry their own host URLs and bound credentials; switch the default with
   set-environment or per-call with --environment (unbound credentials stay on Main-PROD).'
@@ -47,7 +48,8 @@ routing:
 secrets:
 - name: credentials
   description: JSON index of stored credential profiles. Profiles live under agents-and-tools:procesio:cred-<name>
-    (API keys and username/password accounts). Manage with add-credential / list-credentials.
+    (API keys and username/password accounts). Manage with add-credential / list-credentials. A
+    bearer profile is never stored here; a host passes it through the env/file credential backend.
 - name: form-code-key
   optional: true
   description: >-
@@ -102,6 +104,11 @@ procesio_credential:
   template: PROCESIO_API_KEY
   label: PROCESIO
   adapter: procesio-profile
+
+# The `link` an action puts first in its result when it created, changed or deleted a PROCESIO
+# resource (links.py): the platform's assistant reports these to the app, which offers to reload
+# the page that shows one. Kept ABOVE `actions:` for the same reason as procesio_credential.
+output_schema: 'One JSON object per action. An action that created, changed or deleted a PROCESIO resource puts "link" first: {"kind": "process | form | data-store | credential | data-model | document | webhook | schedule | custom-action", "id": "<GUID>", "change": "created | updated | deleted", "name"?: "...", "workspaceId"?: "<GUID>", "path"?: "/admin/... (a kind with a page of its own, never after a delete)", "url"?: "<front-end host><path>"}. No "link" on a dry run, a run, a read or a failed call, nor when the result does not name the resource id.'
 
 actions:
 - name: aat-ask
@@ -289,6 +296,10 @@ actions:
     type: string
     required: false
     description: 'apikey: the key VALUE header value (omit to be prompted without echoing)'
+  - name: value-from-clipboard
+    type: boolean
+    required: false
+    description: 'apikey: read the key VALUE from the clipboard (copy it first); the clipboard is cleared after the profile is saved'
   - name: workspace-id
     type: string
     required: false
@@ -305,6 +316,14 @@ actions:
     type: string
     required: false
     description: 'userpass: account password (omit to be prompted without echoing)'
+  - name: password-from-clipboard
+    type: boolean
+    required: false
+    description: 'userpass: read the password from the clipboard (copy it first); the clipboard is cleared after the profile is saved. Use it instead of pasting into the hidden prompt: on Windows Ctrl+V there inserts a control character, not the text'
+  - name: keep-clipboard
+    type: boolean
+    required: false
+    description: 'with a --...-from-clipboard option: leave the clipboard as it is, for a next profile that takes the same secret (the last one should clear it)'
   - name: realm
     type: string
     required: false
@@ -364,6 +383,193 @@ actions:
     type: boolean
     required: false
     description: switch the default environment to this one
+- name: audit-export
+  description: Team workspaces only (the personal workspace writes no events and answers 400 1014). Export the audit log as a CSV file (GET /api/AuditLog/export) for a required --date-from/--date-to; the server refuses a period over its limit (1017) or too many rows (1018). Returns path, bytes and rows, never the content. The export itself is logged as an event. Needs Workspace.Write.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: out
+    type: string
+    required: true
+    description: CSV file to write (a directory gets audit-log.csv)
+  - name: operation
+    type: string
+    required: false
+    description: 'one of: Create, Update, Toggle, Delete, Import, Export, Restore'
+  - name: date-from
+    type: string
+    required: true
+    description: ISO 8601, inclusive (2026-03-01 or 2026-03-01T08:30:00Z; no zone = UTC)
+  - name: date-to
+    type: string
+    required: true
+    description: ISO 8601, exclusive; must be after --date-from
+  - name: user-id
+    type: string
+    required: false
+    description: only events by this user (GUID; see audit-users)
+  - name: entity-type
+    type: string
+    required: false
+    description: 'one of: Process, Schedule, Webhook, FormTemplate, FormApplication, DocumentTemplate, Credential, DataModel, DataStore, CustomAction, Workspace, User, ApiKey, AuditLog'
+  - name: correlation-id
+    type: string
+    required: false
+    description: only the events one request wrote together (GUID)
+  - name: target-workspace
+    type: string
+    required: false
+    description: a direct sub-workspace GUID, read from an active master workspace
+- name: audit-history
+  description: Team workspaces only (the personal workspace writes no events and answers 400 1014). The audit history of one resource (--kind, --id), or of every custom action / API key (type-wide, no --id). Needs Read on that resource type. An id with no events answers an empty page. Events carry no values, only what changed where and by whom.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: kind
+    type: string
+    required: true
+    description: the resource type
+  - name: id
+    type: string
+    required: false
+    description: the resource id (not for custom-action and api-key, whose history is type-wide)
+  - name: page
+    type: integer
+    required: false
+    description: page number, from 1; past the end answers the last page
+  - name: page-size
+    type: integer
+    required: false
+    description: events per page, 1..100 (default and maximum 100)
+  - name: operation
+    type: string
+    required: false
+    description: 'one of: Create, Update, Toggle, Delete, Import, Export, Restore'
+  - name: date-from
+    type: string
+    required: false
+    description: ISO 8601, inclusive (2026-03-01 or 2026-03-01T08:30:00Z; no zone = UTC)
+  - name: date-to
+    type: string
+    required: false
+    description: ISO 8601, exclusive; must be after --date-from
+  - name: user-id
+    type: string
+    required: false
+    description: only events by this user (GUID; see audit-users)
+  - name: target-workspace
+    type: string
+    required: false
+    description: a direct sub-workspace GUID, read from an active master workspace
+- name: audit-log
+  description: Team workspaces only (the personal workspace writes no events and answers 400 1014). The workspace audit log, newest first (GET /api/AuditLog), paged, filtered by --entity-type, --operation, --user-id, --correlation-id and a date range. Needs Workspace.Write. Events carry no values, only what changed where and by whom.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: page
+    type: integer
+    required: false
+    description: page number, from 1; past the end answers the last page
+  - name: page-size
+    type: integer
+    required: false
+    description: events per page, 1..100 (default and maximum 100)
+  - name: operation
+    type: string
+    required: false
+    description: 'one of: Create, Update, Toggle, Delete, Import, Export, Restore'
+  - name: date-from
+    type: string
+    required: false
+    description: ISO 8601, inclusive (2026-03-01 or 2026-03-01T08:30:00Z; no zone = UTC)
+  - name: date-to
+    type: string
+    required: false
+    description: ISO 8601, exclusive; must be after --date-from
+  - name: user-id
+    type: string
+    required: false
+    description: only events by this user (GUID; see audit-users)
+  - name: entity-type
+    type: string
+    required: false
+    description: 'one of: Process, Schedule, Webhook, FormTemplate, FormApplication, DocumentTemplate, Credential, DataModel, DataStore, CustomAction, Workspace, User, ApiKey, AuditLog'
+  - name: correlation-id
+    type: string
+    required: false
+    description: only the events one request wrote together (GUID)
+  - name: target-workspace
+    type: string
+    required: false
+    description: a direct sub-workspace GUID, read from an active master workspace
+- name: audit-settings
+  description: 'Team workspaces only (the personal workspace writes no events and answers 400 1014). Audit retention and export limits of this installation: retentionDays, exportMaxDays, exportMaxRows. Needs Workspace.Write.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: target-workspace
+    type: string
+    required: false
+    description: a direct sub-workspace GUID, read from an active master workspace
+- name: audit-users
+  description: Team workspaces only (the personal workspace writes no events and answers 400 1014). The users that have events in this workspace's log (former members included), to feed --user-id. Needs Workspace.Write.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: target-workspace
+    type: string
+    required: false
+    description: a direct sub-workspace GUID, read from an active master workspace
 - name: check-auth
   description: Hit a live read endpoint to verify the profile authenticates.
   args:
@@ -1054,7 +1260,7 @@ actions:
     required: true
     description: local CSV file to import
 - name: datastore-list
-  description: List data stores (GET /api/DataStore).
+  description: List data stores (GET /api/DataStore). --brief for id, name and column names only.
   args:
   - name: profile
     type: string
@@ -1080,6 +1286,10 @@ actions:
     type: string
     required: false
     description: filter by name (searchName), if supported
+  - name: brief
+    type: boolean
+    required: false
+    description: each Data Store as id, name, description, its own column names and its key columns, instead of the full column definitions (ids, data types, system columns) and the audit fields. datastore-get-data-model gives one store's full columns
 - name: datastore-list-restricted
   description: List data stores the caller is restricted to (GET /api/DataStore/restricted).
   args:
@@ -1585,6 +1795,44 @@ actions:
     type: string
     required: true
     description: data model id
+- name: delete-aat-settings-ai-credential
+  description: 'DELETE /api/aat/settings/ai-credential  [AatSettings] - Remove the workspace''s AI credential: the assistant stops working until another is chosen.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: delete-aat-settings-api-key
+  description: DELETE /api/aat/settings/api-key  [AatSettings] - Revoke the calling user's AI assistant API key; it is deleted from the API keys list too.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
 - name: delete-actions-by-id
   description: 'DELETE /api/Actions/{id}  [Actions] - Permission required: CustomActions.Delete'
   args:
@@ -2215,6 +2463,33 @@ actions:
     type: boolean
     required: false
     description: compose and return the request without sending it
+- name: delete-projects-by-processtemplateid-versions-by-versionid
+  description: 'DELETE /api/Projects/{processTemplateId}/versions/{versionId}  [ProcessVersion] - Permission required: ProcessDesigner.Delete'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: processTemplateId
+    type: string
+    required: true
+    description: path segment {processTemplateId}
+  - name: versionId
+    type: string
+    required: true
+    description: path segment {versionId}
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
 - name: delete-projects-instances-by-id-dataretention
   description: 'DELETE /api/Projects/instances/{id}/dataRetention  [ProcessInstance] - Permission required: ProcessInstance.Delete'
   args:
@@ -2675,6 +2950,10 @@ actions:
     type: string
     required: true
     description: process (project) id to duplicate
+  - name: version
+    type: string
+    required: false
+    description: 'copy a saved version instead of the draft: its number, name or id, or `active`. The copy''s draft and its version 1 hold it'
 - name: export
   description: Export components to a .procesio file (Transport). Accepts names/ids/all per type; credentials excluded by default; --dry-run to preview the selection.
   args:
@@ -2698,6 +2977,10 @@ actions:
     type: string
     required: false
     description: process names (title)/ids/all (comma-separated)
+  - name: process-versions
+    type: string
+    required: false
+    description: 'saved versions to put in the file beside each process: `all`, or version ids (comma-separated). Without it the file holds the draft and the active version. `versions` in the result lists what went in'
   - name: documents
     type: string
     required: false
@@ -2811,6 +3094,10 @@ actions:
     type: string
     required: true
     description: a flow JSON / API envelope / .procesio bundle file, OR a directory of them (every *.json is read; subprocess targets resolve to titles across the set), OR the id (GUID) of a live process, read from the workspace
+  - name: version
+    type: string
+    required: false
+    description: 'with a process id: which definition to read: `draft` (default: what the designer edits), `active` (what every caller runs), or a saved version by number, name or id'
   - name: out
     type: string
     required: false
@@ -2956,7 +3243,7 @@ actions:
           - type: boolean
           - type: string
             minLength: 1
-          description: 'opt-in: after the save, create the form''s public link (a custom URL record, POST /api/CustomUrl/FormTemplate) unless it has one. true = a slug made from the form name (cut at a word boundary to the server''s 32-character limit; when the server still refuses it, one shorter slug ending in the form id''s first block is tried), a string = that slug, used as given and refused before the save when it is longer than 32 characters. The reachable link is the server''s tinyUrl on the environment''s forms host; the report is under validation.after_save (link, tiny, by_id, resolves) and the read-back''s customUrl. A personal workspace cannot hold a custom URL: its link is <forms host>/forms/<form id>#00000000-0000-0000-0000-000000000000'
+          description: 'opt-in: after the save, create the form''s public link (a custom URL record, POST /api/CustomUrl/FormTemplate) unless it has one. true = a slug made from the form name (diacritics folded to the base letter, a name that gives api / internal / health gets -form appended, cut at a word boundary to the server''s 32-character limit; when the server still refuses it, one shorter slug ending in the form id''s first block is tried), a string = that slug, used as given and refused before the save when it is longer than 32 characters. The reachable link is the server''s tinyUrl on the environment''s forms host; the report is under validation.after_save (link, tiny, by_id, resolves) and the read-back''s customUrl. A personal workspace cannot hold a custom URL: its link is <forms host>/forms/<form id>#00000000-0000-0000-0000-000000000000'
         assignees:
           type: array
         theme:
@@ -3276,6 +3563,10 @@ actions:
     type: boolean
     required: false
     description: skip the advisory data-type-mismatch (warning) layer in the gate
+  - name: default-private
+    type: boolean
+    required: false
+    description: 'when the config does not say isPrivate: build a NEW form private (only people signed in to its workspace can open it), and on an edit keep what the live form has. Without this flag a config that does not say isPrivate gives a form open to anyone. A config that says isPrivate is always obeyed'
   examples: &id008
   - name: Reg
     browserTitle: Register
@@ -3519,6 +3810,10 @@ actions:
     type: boolean
     required: false
     description: skip the advisory data-type-mismatch (warning) layer in the gate
+  - name: default-private
+    type: boolean
+    required: false
+    description: 'when the config does not say isPrivate: build a NEW form private (only people signed in to its workspace can open it), and on an edit keep what the live form has. Without this flag a config that does not say isPrivate gives a form open to anyone. A config that says isPrivate is always obeyed'
   examples: *id008
 - name: form-embed
   description: 'Embed a form in another web page with the PROCESIO form SDK: checks the form can be embedded (public, published, enabled) and what the environment''s form runtime supports (the embed bridge; the page''s requests), lists the field names for values/setValues and the trigger ids for runTrigger, and returns a ready snippet (html, module, react) or, with --out, a complete test page. Read-only.'
@@ -4305,6 +4600,179 @@ actions:
     type: boolean
     required: false
     description: overwrite even if the resource changed since it was read (skip the optimistic-concurrency check)
+- name: get-aat-messages-by-messageid
+  description: GET /api/aat/messages/{messageId}  [AatMessages] - Status + result of one message — the console polls this while the AI works.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: messageId
+    type: string
+    required: true
+    description: path segment {messageId}
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-aat-runs-by-runid
+  description: GET /api/aat/runs/{runId}  [AatRuns] - Progress of one run — status, current step, notes so far.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: runId
+    type: string
+    required: true
+    description: path segment {runId}
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-aat-sessions
+  description: GET /api/aat/sessions  [AatSessions] - One page of this tenant's sessions, most recently updated first.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: limit
+    type: string
+    required: false
+    description: query parameter
+  - name: cursor
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-aat-sessions-by-sessionid-messages
+  description: GET /api/aat/sessions/{sessionId}/messages  [AatSessions] - One page of a conversation's chat lines, oldest first.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: sessionId
+    type: string
+    required: true
+    description: path segment {sessionId}
+  - name: limit
+    type: string
+    required: false
+    description: query parameter
+  - name: cursor
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-aat-settings-ai-credential
+  description: 'GET /api/aat/settings/ai-credential  [AatSettings] - The workspace''s AI credential: which credential, never its secret.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-aat-settings-api-key
+  description: 'GET /api/aat/settings/api-key  [AatSettings] - The calling user''s AI assistant API key: its name, never its value.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-aat-tool-credentials-by-templateid
+  description: 'GET /api/aat/tool-credentials/{templateId}  [AatToolCredentials] - The caller''s credentials of one template (its id or its parent''s), with their secrets, as
+
+    `{be_id: value}`. host keeps only those whose URL is on that host
+
+    (`api.github.com`'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: templateId
+    type: string
+    required: true
+    description: path segment {templateId}
+  - name: host
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
 - name: get-actions
   description: 'GET /api/Actions  [Actions] - Permission required: ProcessDesigner.Read'
   args:
@@ -4325,6 +4793,53 @@ actions:
     required: false
     description: query parameter
   - name: getFullAction
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-actions-audit-history
+  description: 'GET /api/Actions/audit-history  [Actions] - Get one page of the audit history of the custom actions: the changes recorded for every custom action of the workspace'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: pageNumber
+    type: string
+    required: false
+    description: query parameter
+  - name: pageItemCount
+    type: string
+    required: false
+    description: query parameter
+  - name: userId
+    type: string
+    required: false
+    description: query parameter
+  - name: operation
+    type: string
+    required: false
+    description: query parameter
+  - name: dateFrom
+    type: string
+    required: false
+    description: query parameter
+  - name: dateTo
+    type: string
+    required: false
+    description: query parameter
+  - name: targetWorkspace
     type: string
     required: false
     description: query parameter
@@ -4628,6 +5143,53 @@ actions:
     type: boolean
     required: false
     description: compose and return the request without sending it
+- name: get-apikey-audit-history
+  description: 'GET /api/ApiKey/audit-history  [ApiKey] - Get one page of the audit history of the API keys: the changes recorded for every API key of the workspace'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: pageNumber
+    type: string
+    required: false
+    description: query parameter
+  - name: pageItemCount
+    type: string
+    required: false
+    description: query parameter
+  - name: userId
+    type: string
+    required: false
+    description: query parameter
+  - name: operation
+    type: string
+    required: false
+    description: query parameter
+  - name: dateFrom
+    type: string
+    required: false
+    description: query parameter
+  - name: dateTo
+    type: string
+    required: false
+    description: query parameter
+  - name: targetWorkspace
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
 - name: get-apikeymaster-by-subworkspaceid
   description: 'GET /api/ApiKeyMaster/{subWorkspaceId}  [ApiKeyMaster] - Permission required: MasterWorkspace.Read'
   args:
@@ -4647,6 +5209,154 @@ actions:
     type: string
     required: true
     description: path segment {subWorkspaceId}
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-auditlog
+  description: GET /api/AuditLog  [EntityAudit] - Get one page of the workspace audit log, newest first.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: pageNumber
+    type: string
+    required: false
+    description: query parameter
+  - name: pageItemCount
+    type: string
+    required: false
+    description: query parameter
+  - name: entityType
+    type: string
+    required: false
+    description: query parameter
+  - name: correlationId
+    type: string
+    required: false
+    description: query parameter
+  - name: userId
+    type: string
+    required: false
+    description: query parameter
+  - name: operation
+    type: string
+    required: false
+    description: query parameter
+  - name: dateFrom
+    type: string
+    required: false
+    description: query parameter
+  - name: dateTo
+    type: string
+    required: false
+    description: query parameter
+  - name: targetWorkspace
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-auditlog-export
+  description: GET /api/AuditLog/export  [EntityAudit] - Export a period of the workspace audit log as a CSV file.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: entityType
+    type: string
+    required: false
+    description: query parameter
+  - name: correlationId
+    type: string
+    required: false
+    description: query parameter
+  - name: userId
+    type: string
+    required: false
+    description: query parameter
+  - name: operation
+    type: string
+    required: false
+    description: query parameter
+  - name: dateFrom
+    type: string
+    required: false
+    description: query parameter
+  - name: dateTo
+    type: string
+    required: false
+    description: query parameter
+  - name: targetWorkspace
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-auditlog-settings
+  description: GET /api/AuditLog/settings  [EntityAudit] - Get the retention of the audit log and the export limits.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: targetWorkspace
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-auditlog-users
+  description: GET /api/AuditLog/users  [EntityAudit] - Get the users who have events in the workspace audit log.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: targetWorkspace
+    type: string
+    required: false
+    description: query parameter
   - name: dry-run
     type: boolean
     required: false
@@ -4794,6 +5504,53 @@ actions:
     type: string
     required: true
     description: path segment {id}
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-credentials-by-id-audit-history
+  description: 'GET /api/Credentials/{id}/audit-history  [Credentials] - Get one page of the audit history of a credential: the changes recorded for it in the workspace'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: path segment {id}
+  - name: pageNumber
+    type: string
+    required: false
+    description: query parameter
+  - name: pageItemCount
+    type: string
+    required: false
+    description: query parameter
+  - name: operation
+    type: string
+    required: false
+    description: query parameter
+  - name: dateFrom
+    type: string
+    required: false
+    description: query parameter
+  - name: dateTo
+    type: string
+    required: false
+    description: query parameter
+  - name: targetWorkspace
+    type: string
+    required: false
+    description: query parameter
   - name: dry-run
     type: boolean
     required: false
@@ -5236,6 +5993,53 @@ actions:
     type: boolean
     required: false
     description: compose and return the request without sending it
+- name: get-datastore-by-id-audit-history
+  description: 'GET /api/DataStore/{id}/audit-history  [DataStore] - Get one page of the audit history of a data store: the changes recorded for it in the workspace'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: path segment {id}
+  - name: pageNumber
+    type: string
+    required: false
+    description: query parameter
+  - name: pageItemCount
+    type: string
+    required: false
+    description: query parameter
+  - name: operation
+    type: string
+    required: false
+    description: query parameter
+  - name: dateFrom
+    type: string
+    required: false
+    description: query parameter
+  - name: dateTo
+    type: string
+    required: false
+    description: query parameter
+  - name: targetWorkspace
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
 - name: get-datastore-restricted
   description: 'GET /api/DataStore/restricted  [DataStore] - Get all restricted data stores with pagination.
 
@@ -5311,6 +6115,53 @@ actions:
     required: false
     description: query parameter
   - name: searchName
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-datatypes-by-id-audit-history
+  description: 'GET /api/DataTypes/{id}/audit-history  [DataTypes] - Get one page of the audit history of a data model: the changes recorded for it in the workspace'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: path segment {id}
+  - name: pageNumber
+    type: string
+    required: false
+    description: query parameter
+  - name: pageItemCount
+    type: string
+    required: false
+    description: query parameter
+  - name: operation
+    type: string
+    required: false
+    description: query parameter
+  - name: dateFrom
+    type: string
+    required: false
+    description: query parameter
+  - name: dateTo
+    type: string
+    required: false
+    description: query parameter
+  - name: targetWorkspace
     type: string
     required: false
     description: query parameter
@@ -5568,6 +6419,53 @@ actions:
     type: string
     required: true
     description: path segment {id}
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-documenttemplate-by-id-audit-history
+  description: 'GET /api/DocumentTemplate/{id}/audit-history  [DocumentTemplate] - Get one page of the audit history of a document template: the changes recorded for it in the workspace'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: path segment {id}
+  - name: pageNumber
+    type: string
+    required: false
+    description: query parameter
+  - name: pageItemCount
+    type: string
+    required: false
+    description: query parameter
+  - name: operation
+    type: string
+    required: false
+    description: query parameter
+  - name: dateFrom
+    type: string
+    required: false
+    description: query parameter
+  - name: dateTo
+    type: string
+    required: false
+    description: query parameter
+  - name: targetWorkspace
+    type: string
+    required: false
+    description: query parameter
   - name: dry-run
     type: boolean
     required: false
@@ -6220,6 +7118,53 @@ actions:
     type: boolean
     required: false
     description: compose and return the request without sending it
+- name: get-formapplication-by-id-audit-history
+  description: 'GET /api/FormApplication/{id}/audit-history  [FormApplication] - Get one page of the audit history of a form application: the changes recorded for it in the workspace'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: path segment {id}
+  - name: pageNumber
+    type: string
+    required: false
+    description: query parameter
+  - name: pageItemCount
+    type: string
+    required: false
+    description: query parameter
+  - name: operation
+    type: string
+    required: false
+    description: query parameter
+  - name: dateFrom
+    type: string
+    required: false
+    description: query parameter
+  - name: dateTo
+    type: string
+    required: false
+    description: query parameter
+  - name: targetWorkspace
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
 - name: get-formprocess-by-formtemplateid-by-processtemplateid
   description: 'GET /api/FormProcess/{formTemplateId}/{processTemplateId}  [FormProcess] - Permission required: None'
   args:
@@ -6370,6 +7315,53 @@ actions:
     type: boolean
     required: false
     description: compose and return the request without sending it
+- name: get-formtemplate-by-id-audit-history
+  description: 'GET /api/FormTemplate/{id}/audit-history  [FormTemplate] - Get one page of the audit history of a form template: the changes recorded for it in the workspace'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: path segment {id}
+  - name: pageNumber
+    type: string
+    required: false
+    description: query parameter
+  - name: pageItemCount
+    type: string
+    required: false
+    description: query parameter
+  - name: operation
+    type: string
+    required: false
+    description: query parameter
+  - name: dateFrom
+    type: string
+    required: false
+    description: query parameter
+  - name: dateTo
+    type: string
+    required: false
+    description: query parameter
+  - name: targetWorkspace
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
 - name: get-formtemplate-by-workspaceid-by-id
   description: 'GET /api/FormTemplate/{workspaceId}/{id}  [FormTemplate] - Permission required: None'
   args:
@@ -6513,7 +7505,7 @@ actions:
     required: false
     description: compose and return the request without sending it
 - name: get-process
-  description: Get one process by id (GET /api/Projects/{id}).
+  description: Get one process by id (GET /api/Projects/{id}). Answers the DRAFT, which is what an edit changes; --version active reads the version callers run, or a saved one by number or name. When a version is active the answer says so under `versions`.
   args:
   - name: profile
     type: string
@@ -6535,6 +7527,10 @@ actions:
     type: boolean
     required: false
     description: a structural summary (nodes, edges, variables) instead of the full flow DTO - the full DTO can be tens of KB and bloats a small context; use the default for editing/validation
+  - name: version
+    type: string
+    required: false
+    description: 'which definition to read: `draft` (default: what the designer edits), `active` (what every caller runs), or a saved version by number, name or id'
 - name: get-process-payload
   description: Get a process's input-variable payload shape for run-process.
   args:
@@ -6605,6 +7601,57 @@ actions:
     required: true
     description: path segment {id}
   - name: variablesOnly
+    type: string
+    required: false
+    description: query parameter
+  - name: draft
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-projects-by-id-audit-history
+  description: 'GET /api/Projects/{id}/audit-history  [ProcessTemplate] - Get one page of the audit history of a process: the changes recorded for it in the workspace'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: path segment {id}
+  - name: pageNumber
+    type: string
+    required: false
+    description: query parameter
+  - name: pageItemCount
+    type: string
+    required: false
+    description: query parameter
+  - name: operation
+    type: string
+    required: false
+    description: query parameter
+  - name: dateFrom
+    type: string
+    required: false
+    description: query parameter
+  - name: dateTo
+    type: string
+    required: false
+    description: query parameter
+  - name: targetWorkspace
     type: string
     required: false
     description: query parameter
@@ -6782,6 +7829,10 @@ actions:
     type: string
     required: true
     description: path segment {id}
+  - name: versionId
+    type: string
+    required: false
+    description: query parameter
   - name: dry-run
     type: boolean
     required: false
@@ -6828,6 +7879,56 @@ actions:
     type: string
     required: true
     description: path segment {id}
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-projects-by-processtemplateid-versions
+  description: 'GET /api/Projects/{processTemplateId}/versions  [ProcessVersion] - Permission required: None'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: processTemplateId
+    type: string
+    required: true
+    description: path segment {processTemplateId}
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-projects-by-processtemplateid-versions-by-versionid
+  description: 'GET /api/Projects/{processTemplateId}/versions/{versionId}  [ProcessVersion] - Permission required: ProcessDesigner.Read'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: processTemplateId
+    type: string
+    required: true
+    description: path segment {processTemplateId}
+  - name: versionId
+    type: string
+    required: true
+    description: path segment {versionId}
   - name: dry-run
     type: boolean
     required: false
@@ -7210,6 +8311,53 @@ actions:
     type: boolean
     required: false
     description: compose and return the request without sending it
+- name: get-schedules-by-id-audit-history
+  description: 'GET /api/Schedules/{id}/audit-history  [Schedules] - Get one page of the audit history of a schedule: the changes recorded for it in the workspace'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: path segment {id}
+  - name: pageNumber
+    type: string
+    required: false
+    description: query parameter
+  - name: pageItemCount
+    type: string
+    required: false
+    description: query parameter
+  - name: operation
+    type: string
+    required: false
+    description: query parameter
+  - name: dateFrom
+    type: string
+    required: false
+    description: query parameter
+  - name: dateTo
+    type: string
+    required: false
+    description: query parameter
+  - name: targetWorkspace
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
 - name: get-schedules-by-scheduleid
   description: 'GET /api/Schedules/{scheduleId}  [Schedules] - Permission required: Schedule.Read'
   args:
@@ -7501,6 +8649,53 @@ actions:
     required: false
     description: query parameter
   - name: searchName
+    type: string
+    required: false
+    description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: get-webhooks-by-id-audit-history
+  description: 'GET /api/Webhooks/{id}/audit-history  [Webhooks] - Get one page of the audit history of a webhook: the changes recorded for it in the workspace'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: path segment {id}
+  - name: pageNumber
+    type: string
+    required: false
+    description: query parameter
+  - name: pageItemCount
+    type: string
+    required: false
+    description: query parameter
+  - name: operation
+    type: string
+    required: false
+    description: query parameter
+  - name: dateFrom
+    type: string
+    required: false
+    description: query parameter
+  - name: dateTo
+    type: string
+    required: false
+    description: query parameter
+  - name: targetWorkspace
     type: string
     required: false
     description: query parameter
@@ -7847,6 +9042,10 @@ actions:
     type: string
     required: true
     description: '.procesio export or flow JSON: a path, ''-'' for stdin, raw JSON, or the id (GUID) of a live process, read from the workspace'
+  - name: version
+    type: string
+    required: false
+    description: 'with a process id: which definition to read: `draft` (default: what the designer edits), `active` (what every caller runs), or a saved version by number, name or id'
   - name: flow-id
     type: string
     required: false
@@ -7937,7 +9136,7 @@ actions:
     required: false
     description: 'max depth each side (default: unlimited)'
 - name: list-actions-catalog
-  description: 'List the action/connector catalog (GET /api/Actions): compact by family. --template <name or actionId> for one action''s input/output property labels (the names a build binds by); --full for the raw ~280KB catalog.'
+  description: 'List the action/connector catalog (GET /api/Actions): compact by family. --template <name or actionId> for one action''s input/output property labels (the names a build binds by); --brief for names and descriptions only; --full for the raw ~280KB catalog.'
   args:
   - name: profile
     type: string
@@ -7971,12 +9170,58 @@ actions:
     type: string
     required: false
     description: return only one family's actions
+  - name: brief
+    type: boolean
+    required: false
+    description: 'the compact view with only what a build needs: each action''s name, and its one-line description where it has one (no icon, no shape). About a quarter of the compact view'
   - name: template
     type: string
     required: false
     description: 'one action template''s INPUT and OUTPUT property labels (with type, data type, required, list, setting id, select options, side-panel settings): an action name (case-insensitive; a name two templates share returns both) or an actionId; comma-separated for several. A few KB, where --full is ~280KB. These labels are what a process build binds by'
 - name: list-api-keys
   description: List API keys in the workspace (GET /api/ApiKey).
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+- name: list-connection-names
+  description: 'List the workspace''s credentials as id, name and type only (GET /api/Credentials): which ones exist, for an action that takes the id of one. No property and no secret of a credential is returned.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: page
+    type: integer
+    required: false
+    description: page number (1-based)
+  - name: page-size
+    type: integer
+    required: false
+    description: items per page
+  - name: search
+    type: string
+    required: false
+    description: searchName filter
+- name: list-connection-type-names
+  description: List the credential types as id, name and type only (GET /api/Credentials/types). The properties of a type, which carry values, are not returned.
   args:
   - name: profile
     type: string
@@ -8274,7 +9519,7 @@ actions:
     required: false
     description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
 - name: login
-  description: Acquire (userpass) or confirm (apikey) authentication; caches the token.
+  description: Acquire (userpass) or confirm (apikey, bearer) authentication; caches the userpass session.
   args:
   - name: profile
     type: string
@@ -8289,7 +9534,7 @@ actions:
     required: false
     description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
 - name: logout
-  description: Clear the cached Bearer token for a userpass profile.
+  description: Clear the cached session cookies of a userpass profile.
   args:
   - name: profile
     type: string
@@ -9183,6 +10428,37 @@ actions:
     type: boolean
     required: false
     description: compose and return the request without sending it
+- name: patch-projects-by-processtemplateid-versions-by-versionid
+  description: 'PATCH /api/Projects/{processTemplateId}/versions/{versionId}  [ProcessVersion] - Permission required: ProcessDesigner.Update'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: processTemplateId
+    type: string
+    required: true
+    description: path segment {processTemplateId}
+  - name: versionId
+    type: string
+    required: true
+    description: path segment {versionId}
+  - name: body
+    type: string
+    required: false
+    description: request body as JSON (object or array)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
 - name: patch-schedules-by-scheduleid-status
   description: 'PATCH /api/Schedules/{scheduleId}/status  [Schedules] - Permission required: Schedule.Update'
   args:
@@ -9237,6 +10513,127 @@ actions:
     type: string
     required: false
     description: query parameter
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: post-aat-messages
+  description: POST /api/aat/messages  [AatMessages] - Send one chat turn to the assistant. Returns immediately with the message id to poll.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: body
+    type: string
+    required: false
+    description: request body as JSON (object or array)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: post-aat-messages-by-messageid-cancel
+  description: POST /api/aat/messages/{messageId}/cancel  [AatMessages] - Stop a turn that is running.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: messageId
+    type: string
+    required: true
+    description: path segment {messageId}
+  - name: body
+    type: string
+    required: false
+    description: request body as JSON (object or array)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: post-aat-runs
+  description: POST /api/aat/runs  [AatRuns] - Start an autonomous run. Returns immediately with the run id to poll.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: body
+    type: string
+    required: false
+    description: request body as JSON (object or array)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: post-aat-runs-by-runid-cancel
+  description: 'POST /api/aat/runs/{runId}/cancel  [AatRuns] - Stop a run: it closes so no further step is dispatched, and the step in flight is stopped.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: runId
+    type: string
+    required: true
+    description: path segment {runId}
+  - name: body
+    type: string
+    required: false
+    description: request body as JSON (object or array)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: post-aat-settings-api-key
+  description: 'POST /api/aat/settings/api-key  [AatSettings] - Generate the calling user''s AI assistant API key. It appears in the API keys list like any other
+
+    key; its value is kept by Web-Api and never returned. A key generated before is revoked.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
   - name: dry-run
     type: boolean
     required: false
@@ -10821,6 +12218,10 @@ actions:
     type: string
     required: true
     description: path segment {id}
+  - name: versionId
+    type: string
+    required: false
+    description: query parameter
   - name: dry-run
     type: boolean
     required: false
@@ -10883,6 +12284,120 @@ actions:
     type: string
     required: false
     description: request body as JSON (object or array)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: post-projects-by-processtemplateid-instances-publish-by-versionid
+  description: 'POST /api/Projects/{processTemplateId}/instances/publish/{versionId}  [ProcessInstance] - Publish a chosen version of the process to new runtime instance.
+
+    The process id as the version id publishes the draft.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: processTemplateId
+    type: string
+    required: true
+    description: path segment {processTemplateId}
+  - name: versionId
+    type: string
+    required: true
+    description: path segment {versionId}
+  - name: body
+    type: string
+    required: false
+    description: request body as JSON (object or array)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: post-projects-by-processtemplateid-versions
+  description: 'POST /api/Projects/{processTemplateId}/versions  [ProcessVersion] - Permission required: ProcessDesigner.Update'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: processTemplateId
+    type: string
+    required: true
+    description: path segment {processTemplateId}
+  - name: body
+    type: string
+    required: false
+    description: request body as JSON (object or array)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: post-projects-by-processtemplateid-versions-by-versionid-restore
+  description: 'POST /api/Projects/{processTemplateId}/versions/{versionId}/restore  [ProcessVersion] - Permission required: ProcessDesigner.Update'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: processTemplateId
+    type: string
+    required: true
+    description: path segment {processTemplateId}
+  - name: versionId
+    type: string
+    required: true
+    description: path segment {versionId}
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
+- name: post-projects-by-processtemplateid-versions-by-versionid-set-active
+  description: 'POST /api/Projects/{processTemplateId}/versions/{versionId}/set-active  [ProcessVersion] - Permission required: ProcessDesigner.Update'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: processTemplateId
+    type: string
+    required: true
+    description: path segment {processTemplateId}
+  - name: versionId
+    type: string
+    required: true
+    description: path segment {versionId}
   - name: dry-run
     type: boolean
     required: false
@@ -12291,6 +13806,191 @@ actions:
     type: string
     required: true
     description: process (project) id
+- name: process-version-activate
+  description: Make a saved version the active one. Every form, webhook, schedule, parent process and plain run starts it from then on, so ask the owner before using it on a process in use. Activating another version takes it back.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: process (project) id
+  - name: version
+    type: string
+    required: true
+    description: 'the saved version: its number, name or id'
+  - name: dry-run
+    type: boolean
+    required: false
+    description: report; change nothing
+- name: process-version-delete
+  description: Delete a saved version for good. The active version cannot be deleted.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: process (project) id
+  - name: version
+    type: string
+    required: true
+    description: 'the saved version: its number, name or id'
+- name: process-version-list
+  description: List the saved versions of a process and which one is active, meaning the one every form, webhook, schedule, parent process and plain run starts. With none active they run the draft.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: process (project) id
+- name: process-version-rename
+  description: Change the name or the description of a saved version.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: process (project) id
+  - name: version
+    type: string
+    required: true
+    description: 'the saved version: its number, name or id'
+  - name: name
+    type: string
+    required: false
+    description: version name, at most 50 characters
+  - name: description
+    type: string
+    required: false
+    description: what changed in this version
+- name: process-version-restore
+  description: Write a saved version over the draft, to go on editing from it. Refused when the draft holds changes that no saved version has, unless --discard-draft. What callers run does not change.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: process (project) id
+  - name: version
+    type: string
+    required: true
+    description: 'the saved version: its number, name or id'
+  - name: discard-draft
+    type: boolean
+    required: false
+    description: restore even when the draft holds changes that no saved version has
+  - name: dry-run
+    type: boolean
+    required: false
+    description: report; change nothing
+- name: process-version-save
+  description: Save the draft of a process as a new version (--name, --description). The draft must be valid. Callers do not run it until process-version-activate. At most 20 versions per process.
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: id
+    type: string
+    required: true
+    description: process (project) id
+  - name: name
+    type: string
+    required: false
+    description: version name, at most 50 characters
+  - name: description
+    type: string
+    required: false
+    description: what changed in this version
+  - name: dry-run
+    type: boolean
+    required: false
+    description: report; change nothing
+- name: put-aat-settings-ai-credential
+  description: PUT /api/aat/settings/ai-credential  [AatSettings] - Choose the workspace's AI credential (an AI OpenAI Compatible credential of this workspace).
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: body
+    type: string
+    required: false
+    description: request body as JSON (object or array)
+  - name: dry-run
+    type: boolean
+    required: false
+    description: compose and return the request without sending it
 - name: put-apikey-by-id-label
   description: 'PUT /api/ApiKey/{id}/label  [ApiKey] - Permission required: ApiKey.Update'
   args:
@@ -13095,6 +14795,10 @@ actions:
     type: string
     required: true
     description: '.procesio export or flow JSON: a path, ''-'' for stdin, raw JSON, or the id (GUID) of a live process, read from the workspace'
+  - name: version
+    type: string
+    required: false
+    description: 'with a process id: which definition to read: `draft` (default: what the designer edits), `active` (what every caller runs), or a saved version by number, name or id'
   - name: flow-id
     type: string
     required: false
@@ -13290,7 +14994,7 @@ actions:
     required: false
     description: synchronous wait, seconds (default 120)
 - name: run-process
-  description: 'Run a process (POST /api/Projects/{id}/run). Async by default: returns only an instanceId; add --synchronous to wait and get the outputs. Supports --dry-run.'
+  description: 'Run a process (POST /api/Projects/{id}/run). Async by default: returns only an instanceId; add --synchronous to wait and get the outputs. Runs what every caller runs: the active version, or the draft while none is active. To check an edit on a process with an active version use --version draft. Supports --dry-run.'
   args:
   - name: profile
     type: string
@@ -13324,6 +15028,10 @@ actions:
     type: integer
     required: false
     description: secondsTimeOut for synchronous runs
+  - name: version
+    type: string
+    required: false
+    description: 'which definition to run: `draft` (to check an edit before it is put in use), a saved version by number, name or id, or `active` (default: what every caller runs, which is the draft while no version is active)'
   - name: dry-run
     type: boolean
     required: false
@@ -13368,6 +15076,10 @@ actions:
     type: boolean
     required: false
     description: launch and return the instance id without polling
+  - name: version
+    type: string
+    required: false
+    description: 'which definition to run: `draft` (to check an edit before it is put in use), a saved version by number, name or id, or `active` (default: what every caller runs, which is the draft while no version is active)'
 - name: server-build
   description: 'Which Web-Api build this environment runs (GET /health, anonymous): the version and the commit, which is the release tag''s commit in the Web-Api repository. Read-only.'
   args:
@@ -13596,6 +15308,58 @@ actions:
     type: boolean
     required: false
     description: report what would change without writing anything
+- name: ui-screenshot
+  description: 'Screenshot any page of the PROCESIO app as a signed-in person sees it (the Document Designer with a template open, the Form Designer, a list or details page): opens the route headless with the profile''s own sign-in (a userpass profile; no saved browser login), optionally waits for a selector and hides selectors (an avatar, a counter), and writes a PNG. Read-only: nothing is clicked or saved. For a process canvas use process-screenshot, which also pans the flow into view. Needs the Playwright Chromium browser. Workspace-scoped: pass --workspace-id.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: path
+    type: string
+    required: true
+    description: app route to open, relative to the app host (e.g. admin/document-designer/edit/<id>), or a full URL on the app host
+  - name: out
+    type: string
+    required: true
+    description: PNG file to write
+  - name: width
+    type: integer
+    required: false
+    description: browser window width in px (default 1600)
+  - name: height
+    type: integer
+    required: false
+    description: browser window height in px (default 1000)
+  - name: wait-selector
+    type: string
+    required: false
+    description: CSS selector to wait for (up to 45 s) before the settle wait
+  - name: settle-ms
+    type: integer
+    required: false
+    description: wait after the page (or --wait-selector) appears, for it to draw (default 3000)
+  - name: hide
+    type: string
+    required: false
+    description: CSS selector to make invisible before the picture; repeatable
+    repeatable: true
+  - name: full-page
+    type: boolean
+    required: false
+    description: capture the whole scrollable page, not only the window
+  - name: headed
+    type: boolean
+    required: false
+    description: show the browser window
 - name: update-schedule
   description: Update a schedule (PUT /api/Schedules) from a JSON --payload; --cron/--timezone sets a crontab recurrence.
   args:

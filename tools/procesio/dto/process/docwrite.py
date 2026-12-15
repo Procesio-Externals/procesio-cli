@@ -37,6 +37,7 @@ import argparse
 import json
 import uuid
 
+from tools._lib import fileroot
 from tools.procesio.dto.process.selfdoc import THRESHOLD, is_generic
 from tools.procesio.errors import DocumentationMissing, UsageError
 from tools.procesio.layout import areas
@@ -52,7 +53,7 @@ def add_args(p: argparse.ArgumentParser) -> None:
         "\"area\": {\"title\": \"...\", \"text\": \"...\"}|true, \"process\": \"<purpose>\"|true}; "
         "a text replaces, true confirms the current one is still right. The error lists "
         "what this change requires"))
-    p.add_argument("--doc-file", dest="doc_file", help="path to a UTF-8 JSON file for --doc")
+    p.add_argument("--doc-file", type=fileroot.arg, dest="doc_file", help="path to a UTF-8 JSON file for --doc")
     p.add_argument("--allow-undocumented", dest="allow_undocumented", action="store_true",
                    help="save even when the documentation this change needs is missing; the gaps "
                         "come back under `documentation`")

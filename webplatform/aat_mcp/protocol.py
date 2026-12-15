@@ -54,6 +54,23 @@ UNSUPPORTED_PROTOCOL_VERSION = -32022
 LIST_TTL_MS = 3_600_000
 CACHE_SCOPE = "public"
 
+# A result above this many UTF-8 bytes is sent indented, one value per line. Below it, it is
+# sent compact. A client may cut a large result short and save the whole of it to a file
+# (opencode does above 50 KB), and the model then reads that file with line-based tools:
+# `read` shows at most 2,000 characters of a line and `grep` gives up on a match line over
+# 64 KB, so a compact result, which is one line, cannot be read back at all. Indenting costs
+# about a third more bytes, so a result that can never reach that size stays compact.
+INDENT_OVER_BYTES = 32_768
+
+
+def result_text(payload) -> str:
+    """The text of a `tools/call` result: compact when small, indented when large enough
+    that a client might save it to a file the model then has to read line by line."""
+    compact = json.dumps(payload, ensure_ascii=False)
+    if len(compact.encode("utf-8")) <= INDENT_OVER_BYTES:
+        return compact
+    return json.dumps(payload, ensure_ascii=False, indent=1)
+
 
 def negotiate_legacy(requested) -> str:
     """The version to answer `initialize` with: the client's if we serve it, else our newest.
@@ -138,7 +155,7 @@ def handle(req: dict, *, tools: list, call_tool: Callable[[str, dict], tuple[dic
 
     if method == "tools/call":
         payload, is_error = call_tool(params.get("name", ""), params.get("arguments") or {})
-        result = {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
+        result = {"content": [{"type": "text", "text": result_text(payload)}],
                   "isError": is_error}
         return complete(result) if is_modern else ok(result)
 

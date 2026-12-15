@@ -22,7 +22,8 @@ import json
 import os
 import time
 
-from tools.procesio import auth, config
+from tools._lib import fileroot
+from tools.procesio import auth, config, processread
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.errors import ProcesioAPIError, UsageError
 from tools.procesio.handlers.common import add_profile_arg
@@ -38,7 +39,7 @@ MIN_W, MIN_H = 1280, 800
 def _args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="process (project) id")
-    p.add_argument("--out", required=True, help="PNG file to write")
+    p.add_argument("--out", type=fileroot.arg, required=True, help="PNG file to write")
     p.add_argument("--no-fit", dest="no_fit", action="store_true",
                    help="keep the stored viewport instead of panning the content into view")
     p.add_argument("--settle-ms", dest="settle_ms", type=int, default=2500,
@@ -120,7 +121,7 @@ def _open_driver(headless: bool):
 
 def process_screenshot(client, args) -> dict:
     try:
-        resp = client.get(f"/api/Projects/{args.id}")
+        resp = processread.read_draft(client, args.id)   # the designer opens the draft
     except ProcesioAPIError as e:
         raise UsageError(f"could not read process {args.id}: {e}") from e
     flow = resp.get("flow", resp) if isinstance(resp, dict) else resp

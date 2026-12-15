@@ -23,6 +23,7 @@ import json
 import os
 import time
 
+from tools._lib import fileroot
 from tools.procesio import config
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.errors import ProcesioAPIError, UsageError
@@ -40,7 +41,7 @@ def _args(p: argparse.ArgumentParser) -> None:
                    help="press Publish after the Save (the designer publishes only a saved form)")
     p.add_argument("--confirm", action="store_true",
                    help="really press the buttons (else open the designer and only report them)")
-    p.add_argument("--out", help="PNG of the designer after the last step (optional)")
+    p.add_argument("--out", type=fileroot.arg, help="PNG of the designer after the last step (optional)")
     p.add_argument("--settle-ms", dest="settle_ms", type=int, default=3000,
                    help="wait after the topbar appears, for the designer to load the form (default 3000)")
     p.add_argument("--headed", action="store_true", help="show the browser window")

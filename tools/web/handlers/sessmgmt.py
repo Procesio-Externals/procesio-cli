@@ -39,6 +39,15 @@ def _release_owning_broker(name: str) -> str | None:
 def save_session(args) -> dict:
     """Capture a login session interactively (headed browser + ENTER signal)."""
     stopped = _release_owning_broker(args.name)
+    if getattr(args, "plain_chrome", False):
+        if args.persistent or args.channel:
+            raise api.UsageError("--plain-chrome saves a storageState through the installed Chrome; "
+                                 "it does not combine with --persistent or --channel")
+        out = api.save_session_plain_chrome(args.name, args.url,
+                                            wait_seconds=getattr(args, "wait_seconds", None) or 600)
+        if stopped:
+            out["broker_stopped"] = stopped
+        return out
     out = api.save_session(args.name, args.url, channel=args.channel,
                            persistent=args.persistent,
                            wait_seconds=getattr(args, "wait_seconds", None),
@@ -72,6 +81,12 @@ def _save_session_args(p: argparse.ArgumentParser) -> None:
                    help="With --wait-seconds, finish as soon as the address bar "
                         "leaves this host (e.g. 'accounts.google.com'), instead of "
                         "waiting the full time.")
+    p.add_argument("--plain-chrome", action="store_true",
+                   help="Log in through an ordinary Chrome window (nothing automated "
+                        "attached), for 'Sign in with Google' pages that stay blank in "
+                        "an automated browser. Ends when the person is back on --url's "
+                        "host, saves a storageState, closes Chrome and deletes the "
+                        "throwaway profile. --wait-seconds defaults to 600.")
 
 
 def list_sessions(args) -> dict:

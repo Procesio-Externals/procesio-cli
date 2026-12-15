@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from tools._lib import fileroot
 from tools._lib.io import log
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.errors import UsageError
@@ -111,7 +112,7 @@ def list_customactions(client, args) -> dict:
 
 def _upload_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
-    p.add_argument("--file", required=True, help="path to the custom-action .nupkg package")
+    p.add_argument("--file", type=fileroot.arg, required=True, help="path to the custom-action .nupkg package")
     p.add_argument("--name", help="override the upload filename (default: the file's basename)")
     p.add_argument("--action-name",
                    help="display name shown in the designer (sent as the 'name' header; "

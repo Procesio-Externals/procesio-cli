@@ -184,6 +184,9 @@ def verify_process(invoke: Callable, process_id: str, *, profile: str | None = N
                 args += ["--payload", payload]
             if timeout:
                 args += ["--timeout", str(timeout)]
+            if flow.get("activeVersionId"):
+                # everything above checked the draft; a plain run would start the active version
+                args += ["--version", "draft"]
             rd = invoke("procesio", *args, *scope)
             iid, status_code = _instance_ids(rd.get("result") or {})
             action_errors: list[dict] = []

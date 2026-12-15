@@ -24,12 +24,22 @@ def _add_args(p: argparse.ArgumentParser) -> None:
     # keep --key/--value for compatibility, but use the product wording at prompts.
     p.add_argument("--key", help="apikey: the key NAME header value (omit to be prompted without echoing)")
     p.add_argument("--value", help="apikey: the key VALUE header value (omit to be prompted without echoing)")
+    p.add_argument("--value-from-clipboard", dest="value_from_clipboard", action="store_true",
+                   help="apikey: read the key VALUE from the clipboard (copy it first); the clipboard "
+                        "is cleared after the profile is saved")
     p.add_argument("--workspace-id", dest="workspace_id",
                    help="apikey: workspace GUID (sent as the workspaceid header)")
     p.add_argument("--workspace", help="apikey: a human label for the workspace")
     # userpass fields
     p.add_argument("--username", help="userpass: account email/username")
     p.add_argument("--password", help="userpass: account password (omit to be prompted without echoing)")
+    p.add_argument("--password-from-clipboard", dest="password_from_clipboard", action="store_true",
+                   help="userpass: read the password from the clipboard (copy it first); the clipboard is "
+                        "cleared after the profile is saved. Use it instead of pasting into the hidden "
+                        "prompt: on Windows Ctrl+V there inserts a control character, not the text")
+    p.add_argument("--keep-clipboard", dest="keep_clipboard", action="store_true",
+                   help="with a --...-from-clipboard option: leave the clipboard as it is, for a next "
+                        "profile that takes the same secret (the last one should clear it)")
     p.add_argument("--realm", help="userpass: override realm (default procesio01)")
     p.add_argument("--client-id", dest="client_id",
                    help="userpass: override client_id (default procesio-ui)")
@@ -70,16 +80,47 @@ def _secret_arg(value, label: str, flag: str):
     entered = getpass.getpass(f"{label}: ").strip()
     if not entered:
         raise UsageError(f"{label} cannot be empty")
+    if any(ord(c) < 32 or ord(c) == 127 for c in entered):
+        # Ctrl+V in a Windows getpass prompt inserts U+0016 instead of pasting: storing that
+        # would save a wrong secret silently and fail only at the first login.
+        raise UsageError(f"the {label} you entered holds a control character (Ctrl+V does not paste into "
+                         f"a hidden prompt on Windows). Nothing was saved. Copy the {label} and use the "
+                         f"--...-from-clipboard option instead, or right-click to paste")
     return entered
+
+
+def _clipboard_secret(label: str) -> str:
+    from tools._lib import clipboard
+    try:
+        return clipboard.read_secret(label)
+    except clipboard.ClipboardError as e:
+        raise UsageError(str(e)) from e
+
+
+def _clear_clipboard() -> bool:
+    from tools._lib import clipboard
+    try:
+        clipboard.clear()
+        return True
+    except Exception:  # noqa: BLE001 - the profile is saved; a clipboard we cannot clear is only reported
+        return False
 
 
 def add_credential(args) -> dict:
     blob: dict = {"type": args.type}
+    from_clip = bool(getattr(args, "password_from_clipboard", False) or getattr(args, "value_from_clipboard", False))
+    if getattr(args, "password_from_clipboard", False) and args.type != "userpass":
+        raise UsageError("--password-from-clipboard is for userpass profiles (an apikey takes --value-from-clipboard)")
+    if getattr(args, "value_from_clipboard", False) and args.type != "apikey":
+        raise UsageError("--value-from-clipboard is for apikey profiles (a userpass takes --password-from-clipboard)")
     if args.type == "apikey":
         blob["key"] = _secret_arg(args.key, "PROCESIO API key name", "--key")
-        blob["value"] = _secret_arg(
-            args.value, "PROCESIO API key value (shown once)", "--value"
-        )
+        if getattr(args, "value_from_clipboard", False):
+            blob["value"] = _clipboard_secret("API key value")
+        else:
+            blob["value"] = _secret_arg(
+                args.value, "PROCESIO API key value (shown once)", "--value"
+            )
         if args.workspace_id:
             blob["workspace_id"] = args.workspace_id
         if args.workspace:
@@ -88,7 +129,10 @@ def add_credential(args) -> dict:
         if not args.username:
             raise UsageError("userpass profiles need --username")
         blob["username"] = args.username
-        blob["password"] = _secret_arg(args.password, "password", "--password")
+        if getattr(args, "password_from_clipboard", False):
+            blob["password"] = _clipboard_secret("password")
+        else:
+            blob["password"] = _secret_arg(args.password, "password", "--password")
         if args.realm:
             blob["realm"] = args.realm
         if args.client_id:
@@ -108,13 +152,16 @@ def add_credential(args) -> dict:
     profiles.save_profile(args.name, blob)
     if args.make_default:
         profiles.set_default(args.name)
-    return {
+    out = {
         "saved": True,
         "profile": profiles.public_view(blob, args.name),
         "environment": blob.get("environment", environments.DEFAULT_ENV_NAME),
         "default": profiles.get_default(),
         "note": "secret values stored in Windows Credential Manager, never on disk",
     }
+    if from_clip:
+        out["clipboard_cleared"] = False if getattr(args, "keep_clipboard", False) else _clear_clipboard()
+    return out
 
 
 # -- list-credentials -------------------------------------------------------

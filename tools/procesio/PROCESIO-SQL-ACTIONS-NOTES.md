@@ -282,3 +282,48 @@ run `flow-lint`) before you call the process ready. Fix: retype the variable in 
 When parameterizing, keep each `<%N%>` alone on the right of a `DECLARE`
 (`DECLARE @key_in nvarchar(100) = N'<%0%>';`) and do the `COALESCE`/`LEFT`/`NULLIF` work on that SQL
 variable afterwards: the converter turns `N'<%N%>'` into `@pN` wherever it sits.
+
+## `Execute Query to File` - the third SQL family (platform action, Process-Execution v3.3)
+
+Runs a query and streams the FIRST result set straight into an XLSX or CSV file, row by row from the
+data reader. No process variable ever holds the rows, so it is the action for exports that
+`Execute Query` + `Export To XLSX` cannot carry (memory) or should not (a 1,048,576-row sheet limit).
+Template `9e9e9e9e-0000-0000-0000-aaaaaaaaaaaa`, in the "SQL Server" folder, same DB Server credential
+type as `Execute Query` (SQL Server and MySQL). Its name starts with `Execute Query` but it is NOT an
+alias of it: nothing may match it by prefix or substring (see "Pitfalls").
+
+### Inputs and outputs (property label = the key in the `params` of a `process-create` config)
+
+| Label | Id suffix | Notes |
+|---|---|---|
+| `Select Database Server` | `0001` | credential gid, required (engine error 2001 "Invalid credentials!") |
+| `Query` | `0003` | required; empty or whitespace is error 2005 "Query is required." before any connection |
+| `Parameters config tab` | `0004` | `{"map": {"name": binding}}`; the builder seeds it empty when absent (the designer refuses the save without it) |
+| `Time Out` | `0005` | seconds; **no 60..1800 limit on this action**: 0 = no timeout, 1..59 run as 60, no upper clamp, empty = 1800 |
+| `File format` | `0006` | `XLSX` or `CSV`; the builder upper-cases a literal and refuses anything else |
+| `File name` | `0007` | extension added when missing (`.xlsx`, `.csv`, `.zip` when compressed); empty becomes a default name |
+| `Export header` | `0008` | boolean, default true |
+| `Column delimiter` | `0009` | CSV only, default `,`; the two characters `\t` mean TAB |
+| `Compress (zip)` | `000a` | CSV only; output is `<name>.zip` holding one `<name>.csv` |
+| `Output file` | `000b` | output, File model, required |
+| `Row count` | `000c` | output, integer; data rows written, header excluded |
+
+(Property ids are `9e9e9e9e-0001-00NN-0000-bbbbbbbbbbbb`; the constants live in `flowmodel/sqlparam.py`.)
+
+Working config: see `dto/process/description.md` ("Execute Query to File").
+
+### Behaviour and limits
+
+- Only the first result set is exported; later statements of a batch still run.
+- Zero rows is not an error: header only, or an empty `Sheet1` / empty file.
+- XLSX: 1,048,576 rows per sheet including the header, then `Sheet2`, `Sheet3`... with the header repeated. Use CSV + zip for anything bigger. Output size is capped by the platform (1024 MB by default).
+- Cell types come from the database column type, never from the text: a text column holding `2024-01-31` stays text (unlike `Export To XLSX`, which turns it into a date); numbers and dates are real cells; NaN and infinity become text.
+- Column names: empty become `Column1..`, duplicates (case-insensitive) get a numeric suffix.
+- A query with no whitespace and none of `; / - + *` runs as a stored procedure (same Dapper rule as `Execute Query`).
+- Errors: 2001 (credential), 2005 (empty query), `File format '<v>' is not supported. Use XLSX or CSV.`, `File size exceeds the allowed limit for file <name>.`, an XML-illegal character in a cell names the row and column (XLSX only).
+
+### Pitfalls the tool guards
+
+- Bind with `@name` and the map; the `sql-parameterize` helper handles this family with its own bind id and never migrates it. `sql-convert` refuses it in both directions (it has no result-set Output).
+- A process that uses it cannot be imported into an environment whose action templates lack the Gid above (older on-prem installs).
+- Do not copy the `Time Out` 60..1800 rule from `Execute Query` / `Execute Command`: the template has no limits on this action.

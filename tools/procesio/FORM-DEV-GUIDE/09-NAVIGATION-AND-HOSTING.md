@@ -223,6 +223,34 @@ wearing a lock's clothing. It also puts a roster of real addresses into a docume
 can read. Let the platform's permission profile refuse server-side, and use identity to tell a
 viewer *which account they are on* before they choose a route.
 
+### The signed-in user from a public form's page runtime (measured 2026-11-23)
+
+`ProcesioForm` lives only in the trigger sandbox ([02](02-CODE-INJECTION.md) §7), so a runtime
+installed in the page cannot read `instance.currentUser`. It can ask the API itself:
+
+```js
+fetch(webApiBase + '/api/Users/me', { credentials: 'include' })   // no custom header: no preflight
+// 200 -> {userId, username, firstName, lastName, email, ...}; 401 when nobody is signed in
+```
+
+- The Web-Api answers the forms host with `access-control-allow-origin: https://<forms-host>` and
+  `access-control-allow-credentials: true`. The session cookie is `__Host-procesio.access`
+  (host-only on the Web-Api host, `SameSite=Lax`, HttpOnly). The forms host and the Web-Api host are
+  the same site, so the cookie goes along with a `credentials: 'include'` fetch.
+- The host shell makes the same call on every load, so an anonymous visitor always gets one
+  `401 /api/users/me` line in the console. That line comes from the platform, not from your code.
+  A test that fails on console errors has to filter it out.
+- The installer can also copy `ProcesioForm.data.instance.currentUser` from the sandbox onto the
+  page window as a fallback (it is filled only when the visitor was signed in at load).
+- **Signing in from a public form:** open the app host in a popup (`window.open('https://<app-host>')`),
+  then poll `/api/Users/me` every second or two until it answers 200, and close the popup. You cannot
+  send the user back to the form after login (see §8), so the popup and the poll stand in for a redirect.
+- **Still a claim.** A saved query or a process cannot see who called it, so whatever the page
+  sends after this call is only what the browser says. That is fine for convenience features (sign
+  in to a game or a personal list without a password). It is not authorization. To make an
+  impersonation harder, key the account on a hash of the user id and the email together, and never
+  return that key or the raw user id from any query.
+
 ### Writing a config other than `value`
 
 `ProcesioForm.data.fields.<name>.<attr> = …` reaches **any exposed config**, not just `value` - 

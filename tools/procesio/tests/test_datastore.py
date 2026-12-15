@@ -84,6 +84,27 @@ def test_list_maps_paging():
     assert c["params"] == {"pageNumber": 2, "pageItemCount": 10, "searchName": "x"}
 
 
+def test_list_brief_keeps_what_picks_a_store_and_drops_the_column_definitions():
+    store = {"id": DS, "name": "Clients", "description": "", "createdBy": "u", "updatedOn": "t",
+             "columns": [
+                 {"id": "c1", "name": "Email", "dataTypeId": "dt", "isPrimaryKey": True,
+                  "isRequired": True, "isSystemColumn": False},
+                 {"id": "c2", "name": "Name", "dataTypeId": "dt", "isPrimaryKey": False,
+                  "isSystemColumn": False},
+                 {"id": "c3", "name": "CreatedOn", "dataTypeId": "dt", "isSystemColumn": True}]}
+    sess = FakeSession(queue=[FakeResp(200, {"totalItemCount": 1, "pageItems": [store]})])
+    out = main.dispatch("datastore-list", ["--brief"], client_builder=_builder(APIKEY, sess))
+    assert out["result"] == {"totalItemCount": 1, "pageItems": [
+        {"id": DS, "name": "Clients", "columns": ["Email", "Name"], "primaryKey": ["Email"]}]}
+
+
+def test_list_without_brief_is_the_platform_answer():
+    page = {"pageItems": [{"id": DS, "name": "Clients", "columns": [{"id": "c1", "name": "Email"}]}]}
+    sess = FakeSession(queue=[FakeResp(200, page)])
+    out = main.dispatch("datastore-list", [], client_builder=_builder(APIKEY, sess))
+    assert out["result"] == page
+
+
 def test_list_restricted_endpoint():
     sess = FakeSession(queue=[FakeResp(200, [])])
     main.dispatch("datastore-list-restricted", [],

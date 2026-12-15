@@ -33,15 +33,22 @@ documentation; neither is an API host.
 | **Schedules** | `create-schedule` / `get-schedule` / `update-schedule` / `delete-schedule` / `list-schedules` / `set-schedule-status` |
 | Anything else (raw 1:1) | `<method>-<path>` (e.g. `post-actions-test`) or `request --method --path` |
 
-## Authentication - two modes, many credentials
+## Authentication - three modes, many credentials
 
-PROCESIO supports two auth modes, and this tool keeps **multiple named
+PROCESIO supports these auth modes, and this tool keeps **multiple named
 credential profiles** so you can switch accounts/keys with `--profile`:
 
 | Mode | How it authenticates | Access |
 |------|----------------------|--------|
 | **apikey** | three request headers `key`, `value`, `workspaceid` | one workspace |
 | **userpass** | form login on `webapi/api/authentication` → `__Host-procesio` **cookie session** (+ `x-requested-by`) | everything the UI has |
+| **bearer** | `Authorization: Bearer <access token>` (+ `workspaceid`), **no** `x-requested-by` | what the token's user can do |
+
+A **bearer** profile is not something you add: a host (the OAuth-mode MCP server) obtains a
+short-lived access token for one call and hands it in through the environment credential
+backend (`AAT_CREDS_BACKEND=env`, a `cred-<name>` blob with `"type": "bearer"`). The tool
+never logs in or refreshes for it: a 401 is reported as `auth_expired` and a 403 as
+`forbidden`, and the host decides whether to obtain a new token and retry.
 
 > **Prefer `userpass` when you have a choice.** It carries the user's full access
 > (owner/admin + cross-workspace), so it reaches endpoints an API key can't - e.g.
@@ -67,6 +74,13 @@ python scripts/run-tool.py procesio add-credential `
 # add a username/password account (full access)
 python scripts/run-tool.py procesio add-credential `
   --name account --type userpass --username me@example.com --password '<PW>'
+
+# or: copy the password, then let the tool read it from the clipboard (it clears the
+# clipboard after saving). On Windows a hidden prompt does not paste: Ctrl+V types a
+# control character, which the tool now refuses instead of storing a wrong password.
+python scripts/run-tool.py procesio add-credential `
+  --name account --type userpass --username me@example.com --password-from-clipboard
+# two profiles with the same password: --keep-clipboard on all but the last one
 
 python scripts/run-tool.py procesio set-default --name account
 python scripts/run-tool.py procesio remove-credential --name old
@@ -177,6 +191,7 @@ procesio process-callers       --profile personal --id <pid> [--in <dump>]   # f
 procesio form-replica          --in form.json --mocks mocks.json [--port 8765] [--dry-run]   # a form's real chains, offline, behind any login gate
 procesio workspace-dump        --profile personal --out <dir>   # every process/form as raw JSON + schedule targets (census input)
 procesio process-screenshot    --profile personal --id <pid> --out canvas.png   # the Process Designer view (headless, framed)
+procesio ui-screenshot         --profile <userpass> --path admin/document-designer/edit/<id> --out doc.png [--wait-selector <css>] [--hide <css>]   # any app page as the profile sees it
 procesio form-designer-save    --profile <userpass> --id <form> [--confirm --publish]   # press the Form Designer's Save / Publish; which Data keys changed
 procesio get-process           --profile personal --id <pid>
 procesio get-process-payload   --profile personal --id <pid>   # input shape for run
@@ -295,6 +310,17 @@ JSON in / JSON out. Success → one JSON object on stdout, exit 0. Failure →
 `{"error":{"code","message","details"}}` on stdout, non-zero exit. Stable error
 codes: `auth_required`, `invalid_argument`, `permission_denied`, `not_found`,
 `proxy_auth_failed`, `rate_limited`, `server_error`.
+
+An action that created, changed or deleted a PROCESIO resource puts `link` first in its
+result: `kind` (`process`, `form`, `data-store`, `credential`, `data-model`, `document`,
+`webhook`, `schedule`, `custom-action`), `id`, `change` (`created`, `updated`, `deleted`),
+`name` and `workspaceId` when the call knows them, and, for a resource that has a page of its
+own and still exists, `path` (the page inside the app, e.g.
+`/admin/process/designer/<id>#<workspaceId>`) and `url` (the same page on the environment's
+front-end host). The platform's assistant names the resource in its answer with `path`, and
+reports every one to the app, which offers to reload the page it changed. No link on a dry run
+or a run. The curated actions and where each finds the id, and the Web-API routes that the
+generated actions and `request` are matched by, are in [links.py](links.py).
 
 See [PROCESIO-AUTH-NOTES.md](PROCESIO-AUTH-NOTES.md) for the live-validated auth
 findings (which keys work, the `workspaceid` requirement, the userpass host

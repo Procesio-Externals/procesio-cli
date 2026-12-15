@@ -35,11 +35,18 @@ without a real browser; production defaults to ``PlaywrightDriver``.
 """
 from __future__ import annotations
 
+import os
+import shutil
+import socket
+import subprocess
+import time
+from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 from tools.web import sessions
 from tools.web.driver import BrowserDriver, PlaywrightDriver
-from tools.web.errors import UsageError
+from tools.web.errors import BrowserError, UsageError
 from tools.web.steps import run_steps as _interpret_steps
 
 # Re-export the metadata-only helpers so callers get one import surface.
@@ -340,6 +347,161 @@ def save_session(name: str, url: str, *,
     out = {"session": name, "path": str(path), "url": url}
     out.update(waited)
     return out
+
+
+# --- plain Chrome login -----------------------------------------------------
+# Google will not serve its sign-in page to a browser it sees as automated: a
+# "Sign in with Google" popup opened from a Playwright-launched window stays blank.
+# So the login runs in an ORDINARY Chrome (launched directly, nothing attached to it
+# while the person signs in) on a throwaway profile, with a DevTools port open. The
+# tool only watches the open pages' addresses over that port; once the person is
+# back on the site, it attaches, saves the storageState (session cookies included,
+# which a closed profile would have dropped), closes Chrome and deletes the profile,
+# so no Google login is left on disk.
+
+_CHROME_CANDIDATES = (
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/usr/bin/google-chrome",
+)
+
+
+def find_chrome() -> str:
+    """The installed Google Chrome (AAT_CHROME_PATH overrides)."""
+    env = os.environ.get("AAT_CHROME_PATH")
+    for c in ([env] if env else []) + list(_CHROME_CANDIDATES):
+        if c and Path(c).exists():
+            return c
+    found = shutil.which("chrome") or shutil.which("google-chrome")
+    if found:
+        return found
+    raise BrowserError("Google Chrome is not installed here; set AAT_CHROME_PATH to chrome.exe")
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _cdp_pages(port: int) -> list[dict] | None:
+    """Open pages over the DevTools HTTP endpoint; None when Chrome is not answering."""
+    import json as _json
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=2) as r:
+            return _json.loads(r.read().decode("utf-8"))
+    except Exception:  # noqa: BLE001 - not up yet, or closed
+        return None
+
+
+def _cdp_export(port: int) -> dict:
+    """Attach to the running Chrome, read its storageState, close it gracefully."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+        state = browser.contexts[0].storage_state()
+        try:
+            browser.new_browser_cdp_session().send("Browser.close")
+        except Exception:  # noqa: BLE001 - already closing
+            pass
+    return state
+
+
+class LoginWatch:
+    """Decides from the open pages' addresses when the login is over: the person has
+    been on another host (the sign-in page, Google) and every web page is now back on
+    the site's host. Pure, so it is tested without a browser."""
+
+    def __init__(self, url: str):
+        self.host = (urlparse(url).hostname or "").lower()
+        self.left = False
+
+    def done(self, urls: list[str]) -> str | None:
+        hosts = [(urlparse(u).hostname or "").lower() for u in urls if u.startswith("http")]
+        if any(h and h != self.host for h in hosts):
+            self.left = True
+        if self.left and hosts and all(h == self.host for h in hosts):
+            return next(u for u in urls if (urlparse(u).hostname or "").lower() == self.host)
+        return None
+
+
+def site_domain(url: str) -> str:
+    """The site a session is for: the last two labels of --url's host (forms.example.app ->
+    example.app), so the sign-in host and the API host of the same site stay in."""
+    host = (urlparse(url).hostname or "").lower()
+    return ".".join(host.split(".")[-2:]) if host.count(".") >= 1 else host
+
+
+def site_only(state: dict, url: str) -> dict:
+    """The storageState with only the site's cookies and origins. A Google sign-in leaves
+    the Google account's own cookies (and those of every page the person passed through)
+    in the browser; a saved session keeps none of them, so the file cannot reopen the
+    person's Google account."""
+    site = site_domain(url)
+
+    def ours(host: str) -> bool:
+        host = (host or "").lower().lstrip(".")
+        return host == site or host.endswith("." + site)
+
+    return {"cookies": [c for c in state.get("cookies") or [] if ours(c.get("domain", ""))],
+            "origins": [o for o in state.get("origins") or [] if ours(urlparse(o.get("origin", "")).hostname or "")]}
+
+
+def save_session_plain_chrome(name: str, url: str, *, wait_seconds: int = 600,
+                              settle_seconds: float = 8, keep_profile: bool = False,
+                              launcher: Callable = subprocess.Popen, pages: Callable = _cdp_pages,
+                              export: Callable = _cdp_export, sleep: Callable = time.sleep,
+                              clock: Callable = time.monotonic) -> dict:
+    """Capture a storageState session through an ordinary Chrome window (see above).
+    Ends when the person is back on --url's host after signing in elsewhere, or after
+    wait_seconds (then whatever the browser holds is saved and login_detected is false)."""
+    sessions.validate_name(name)
+    if not url:
+        raise UsageError("save-session requires a --url to open for login")
+    if wait_seconds <= 0:
+        raise UsageError("--wait-seconds must be a positive number of seconds")
+    login_dir = sessions.sessions_dir() / f"{name}.chrome-login"
+    if login_dir.exists():
+        shutil.rmtree(login_dir, ignore_errors=True)     # a fresh profile every time
+    login_dir.mkdir(parents=True, exist_ok=True)
+    port = _free_port()
+    proc = launcher([find_chrome(), f"--user-data-dir={login_dir}", f"--remote-debugging-port={port}",
+                     "--no-first-run", "--no-default-browser-check", "--new-window", url])
+    watch = LoginWatch(url)
+    deadline = clock() + wait_seconds
+    final, seen_up = None, False
+    while clock() < deadline:
+        listed = pages(port)
+        if listed is None:
+            if seen_up and proc.poll() is not None:
+                shutil.rmtree(login_dir, ignore_errors=True)
+                raise BrowserError("the Chrome window was closed before the login finished; run save-session again")
+        else:
+            seen_up = True
+            final = watch.done([p.get("url", "") for p in listed if p.get("type") == "page"])
+            if final:
+                break
+        sleep(2)
+    if final:
+        sleep(settle_seconds)                # let the site set its cookies after the redirect
+    state = site_only(export(port), url)
+    try:
+        proc.wait(timeout=30)
+    except Exception:  # noqa: BLE001 - Chrome still closing; the profile removal below may then fail
+        pass
+    path = sessions.write_state(name, state)
+    removed = False
+    if not keep_profile:
+        shutil.rmtree(login_dir, ignore_errors=True)
+        removed = not login_dir.exists()
+    cookies = state.get("cookies") or []
+    return {"session": name, "path": str(path), "url": url, "plain_chrome": True,
+            "login_detected": bool(final), "final_url": final, "cookies_saved": len(cookies),
+            "cookie_domains": sorted({c.get("domain", "") for c in cookies}),
+            "login_profile_removed": removed}
 
 
 # --- internals ------------------------------------------------------------

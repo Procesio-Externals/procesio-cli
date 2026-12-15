@@ -25,8 +25,9 @@ so turn credentials, the workspace check, timeouts, metrics and the call log are
   - An irreversible action is refused outright. There is no confirmed twin here: a test
     asserts that nothing declared is irreversible.
 
-This module imports the generic surface (it serves it) and never the public one
-(chat_server.py). The two declared surfaces share surface.py and nothing else.
+This module imports the generic surface (it serves it) and never the chat surface
+(chat_server.py). The two declared surfaces share surface.py and nothing else. The public
+surface (public_server.py) is built on this one: it imports this module, never the reverse.
 
 HTTP only: http_server.py serves this module. Over stdio, server.py and chat_server.py are
 started on their own, as before.
@@ -140,19 +141,20 @@ def target_of(name: str) -> tuple[str, str | None] | None:
     return who, action
 
 
-def _valid_args(spec: dict) -> list[dict]:
+def _valid_args(spec: dict, declaration: dict | None = None) -> list[dict]:
     required = {surface.exposed_name(a) for a in (spec.get("args") or []) if a.get("required")}
     return [{"name": name, "required": name in required}
-            for name in surface.flags_by_exposed_name(SURFACE, spec)]
+            for name in surface.flags_by_exposed_name(declaration or SURFACE, spec)]
 
 
-def _usage_error(spec: dict, message: str, stated: dict) -> tuple[dict, bool]:
+def _usage_error(spec: dict, message: str, stated: dict,
+                 declaration: dict | None = None) -> tuple[dict, bool]:
     """A call that this module refuses before anything runs: the mistake, and the valid
     arguments beside it, so the next call can be the right one."""
     return {**stated,
             "ok": False,
             "error": {"code": "invalid_argument", "message": message},
-            "valid_args": _valid_args(spec),
+            "valid_args": _valid_args(spec, declaration),
             "hint": "Nothing ran. Correct the arguments against this tool's schema and call "
                     "it again."}, True
 
@@ -166,16 +168,24 @@ def shape_topics(spec: dict) -> dict:
             for a in (spec.get("args") or []) if a.get("shape_topic")}
 
 
-def guidance_tool() -> str | None:
+def guidance_tool(declaration: dict | None = None) -> str | None:
     """The named tool that serves the guidance topics, read from the declaration."""
-    for spec in SURFACE["tools"]:
+    for spec in (declaration or SURFACE)["tools"]:
         target = spec["target"]
         if target.get("agent") and target.get("action") == "guidance":
             return spec["name"]
     return None
 
 
-def _failure_hint(spec: dict) -> str:
+# Web-Api's own "this account may not do that" (HTTP 403), and the public server's word for a
+# workspace the account cannot use. Correcting the arguments does not help, and the sentence
+# below ("it does not mean you lack access") would be false, so these get their own.
+ACCESS_REFUSAL_CODES = frozenset({"forbidden", "workspace_forbidden"})
+_ACCESS_REFUSAL_HINT = ("The account is not allowed to do this here. Do not repeat the call with "
+                        "the same target: tell the user what was refused.")
+
+
+def _failure_hint(spec: dict, declaration: dict | None = None) -> str:
     """What a failed call tells the model to do next.
 
     For most tools the whole contract is in the tool list, so a lookup is a wasted step and
@@ -191,14 +201,23 @@ def _failure_hint(spec: dict) -> str:
     where = "; ".join(f"`{arg}` is the guidance topic {topic}" for arg, topic in shapes.items())
     return (f"{start} and correct the arguments. The shape of {where}. It is not in the tool "
             f"list: if you have not loaded that topic in this conversation, load it now with "
-            f"{guidance_tool()}, then call this tool again. Do not guess property names.")
+            f"{guidance_tool(declaration)}, then call this tool again. Do not guess property names.")
 
 
 def call_typed(name: str, arguments: dict | None) -> tuple[dict, bool]:
     """Run one named tool. Returns (payload, is_error). Never raises."""
-    spec = _BY_NAME[name]
+    return call_declared(_BY_NAME[name], arguments, declaration=SURFACE,
+                         max_bytes=MAX_RESPONSE_BYTES)
+
+
+def call_declared(spec: dict, arguments: dict | None, *, declaration: dict,
+                  max_bytes: int | None) -> tuple[dict, bool]:
+    """Run one tool of `declaration`, as call_typed does for this surface. Another declared
+    surface built from these entries (public_server.py) calls it with its own declaration.
+    `max_bytes` None leaves the result uncapped."""
+    name = spec["name"]
     kind, who, action = _target(spec)
-    flags = surface.flags_by_exposed_name(SURFACE, spec)
+    flags = surface.flags_by_exposed_name(declaration, spec)
     arguments = arguments if isinstance(arguments, dict) else {}
     # What the call is, said on every answer (see the module docstring).
     stated = {"read_only": bool(spec["read_only"]),
@@ -206,11 +225,11 @@ def call_typed(name: str, arguments: dict | None) -> tuple[dict, bool]:
 
     unknown = sorted(k for k in arguments if k not in flags)
     if unknown:
-        return _usage_error(spec, f"{name} has no argument {', '.join(unknown)}", stated)
-    missing = [a["name"] for a in _valid_args(spec)
+        return _usage_error(spec, f"{name} has no argument {', '.join(unknown)}", stated, declaration)
+    missing = [a["name"] for a in _valid_args(spec, declaration)
                if a["required"] and arguments.get(a["name"]) in (None, "")]
     if missing:
-        return _usage_error(spec, f"{name} needs {', '.join(missing)}", stated)
+        return _usage_error(spec, f"{name} needs {', '.join(missing)}", stated, declaration)
 
     verdict = gate.classify(who, action)
     if not verdict["reversible"]:
@@ -234,12 +253,16 @@ def call_typed(name: str, arguments: dict | None) -> tuple[dict, bool]:
     if not res.get("ok", False):
         res = {**stated, **res}
         code = (res.get("error") or {}).get("code") if isinstance(res.get("error"), dict) else None
-        if code not in server._FINAL_REFUSAL_CODES:
+        if code in ACCESS_REFUSAL_CODES:
+            res["hint"] = _ACCESS_REFUSAL_HINT
+        elif code not in server._FINAL_REFUSAL_CODES:
             # A refusal that no retry can fix reaches the model as it is. Anything else gets
             # the one sentence that keeps a model from concluding it has no access.
-            res["hint"] = _failure_hint(spec)
+            res["hint"] = _failure_hint(spec, declaration)
         return res, True
-    return {**stated, **surface.cap(res, spec, MAX_RESPONSE_BYTES)}, False
+    if max_bytes is None:
+        return {**stated, **res}, False
+    return {**stated, **surface.cap(res, spec, max_bytes)}, False
 
 
 def call_tool(name: str, arguments: dict) -> tuple[dict, bool]:

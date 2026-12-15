@@ -22,6 +22,8 @@ import argparse
 import json
 from pathlib import Path
 
+from tools._lib import fileroot
+from tools.procesio import processread
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.client import parse_json_arg
 from tools.procesio.errors import ProcesioAPIError, UsageError
@@ -87,7 +89,7 @@ def validate_process(client, args) -> dict:
     """Run PROCESIO's own validator on an existing process (POST /api/Projects/validate
     with the flow DTO). An EMPTY 200 response means VALID; validation failures come back
     as an error list (surfaced whether the platform returns 200-with-errors or a 4xx)."""
-    flow = client.get(f"/api/Projects/{args.id}")
+    flow = processread.read_draft(client, args.id)
     flow = flow.get("flow") if isinstance(flow, dict) and "flow" in flow else flow
     try:
         res = client.post("/api/Projects/validate", flow)
@@ -352,7 +354,7 @@ def import_bundle(client, args) -> dict:
 
 def _import_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
-    p.add_argument("--file", required=True,
+    p.add_argument("--file", type=fileroot.arg, required=True,
                    help="path to the .procesio bundle to import")
     for dest, wire in _IMPORT_FLAGS.items():
         p.add_argument("--no-" + dest.replace("_", "-"),
@@ -363,7 +365,7 @@ def _import_args(p: argparse.ArgumentParser) -> None:
 def _cred_test_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--config", help="credential config as a JSON object")
-    p.add_argument("--config-file", dest="config_file", help="path to a credential JSON config file")
+    p.add_argument("--config-file", type=fileroot.arg, dest="config_file", help="path to a credential JSON config file")
 
 
 def _cred_copy_args(p: argparse.ArgumentParser) -> None:
@@ -381,12 +383,12 @@ def _ca_test_args(p: argparse.ArgumentParser) -> None:
                         "workspace custom action); the request is built from the catalog")
     p.add_argument("--values",
                    help="input values as a JSON object {property label or id: value}")
-    p.add_argument("--values-file", dest="values_file",
+    p.add_argument("--values-file", type=fileroot.arg, dest="values_file",
                    help="path to the input-values JSON")
     p.add_argument("--timeout", type=int, default=60,
                    help="seconds to poll for the result (default 60)")
     p.add_argument("--body", help="full DetailedTestAction request as a JSON object")
-    p.add_argument("--body-file", dest="body_file", help="path to the request JSON")
+    p.add_argument("--body-file", type=fileroot.arg, dest="body_file", help="path to the request JSON")
 
 
 def _launch_args(p: argparse.ArgumentParser) -> None:

@@ -9,6 +9,7 @@ from __future__ import annotations
 CAT = {
     "connector-builder": "PROCESIO & automation",
     "framework-map": "Framework core",
+    "model-router": "Framework core",
     "mysql": "Data & databases",
     "procesio": "PROCESIO & automation",
     "sqlserver": "Data & databases",

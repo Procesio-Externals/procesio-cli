@@ -47,6 +47,8 @@ class Component:
     # Non-blocking warnings for a built DTO or a fetched resource, attached to
     # <name>-create / <name>-edit output as `warnings`. Never raises, never blocks.
     lint: Callable[[Any], list] | None = None
+    # (stored_resource) -> what an edit's caller must know beside it, under `versions`, or None.
+    edit_note: Callable[[Any], dict | None] | None = None
     # (sent_dto, stored_resource) -> warnings for parts of the DTO the server accepted and
     # then did not keep (a field an older build ignores). Run on the read-back after a
     # create, and after an edit whose `edit` hook left the sent DTO in ctx["_sent_dto"].
@@ -58,6 +60,11 @@ class Component:
     # Called with the saved DTO after a successful create/edit (process: records what each
     # action does as documented now, for drift detection - dto/process/baseline.py).
     after_save: Callable[[Any], None] | None = None
+    # (client, stored_resource) -> where the saved resource opens for a person, or None when
+    # that cannot be said. Attached to <name>-create / <name>-edit output under `link_key`.
+    link: Callable[[Any, Any], Any] | None = None
+    # The key it goes under. Not `link`: that one is the record of the changed resource (links.py).
+    link_key: str = "open_link"
 
     @property
     def schema_path(self) -> Path:

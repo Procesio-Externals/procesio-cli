@@ -25,6 +25,7 @@ import argparse
 import copy
 from pathlib import Path
 
+from tools._lib import fileroot
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.errors import UsageError
 from tools.procesio.handlers.common import add_force_arg, add_profile_arg, guard_unchanged
@@ -89,7 +90,7 @@ def _upload_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--form-id", dest="form_id", required=True,
                    help="the SAVED form template the document belongs to")
-    p.add_argument("--file", required=True,
+    p.add_argument("--file", type=fileroot.arg, required=True,
                    help=f"local PDF to store (at most {MAX_SIGNING_DOCUMENT_MB} MB)")
     p.add_argument("--element",
                    help="document-signing element id, `name` config or `id` config (its DOM "

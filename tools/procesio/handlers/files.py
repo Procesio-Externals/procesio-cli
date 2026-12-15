@@ -21,6 +21,7 @@ import re
 from pathlib import Path
 from urllib.parse import unquote
 
+from tools._lib import fileroot
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.errors import ProcesioAPIError, UsageError
 from tools.procesio.handlers.common import add_profile_arg
@@ -107,9 +108,10 @@ def file_download(client, args) -> dict:
     rh = {str(k).lower(): v for k, v in (resp_headers or {}).items()}
     out_name = (_filename_from_disposition(rh.get("content-disposition", "")) or name
                 or (file_path.rsplit("/", 1)[-1] if file_path else "download.bin"))
-    out = Path(args.out) if args.out else Path.cwd() / out_name
+    out = Path(args.out) if args.out else (fileroot.root() or Path.cwd()) / out_name
     if out.is_dir():
         out = out / out_name
+    out = fileroot.resolve(out)       # out_name is the server's: it may not carry the file elsewhere
     if out.parent and not out.parent.exists():
         out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(content)
@@ -119,7 +121,7 @@ def file_download(client, args) -> dict:
 
 def _args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
-    p.add_argument("--from-run", dest="from_run",
+    p.add_argument("--from-run", type=fileroot.arg, dest="from_run",
                    help="path to a run-process result JSON; derive the file + ids from it")
     p.add_argument("--var", help="with --from-run: the output variable name to download "
                                  "(default: the first file variable)")
@@ -128,7 +130,7 @@ def _args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--variable-id", dest="variable_id", help="output variable id")
     p.add_argument("--instance-id", dest="instance_id", help="flow instance id")
     p.add_argument("--flow-template-id", dest="flow_template_id", help="process (flow template) id")
-    p.add_argument("--out", help="output file path or directory (default: the filename in the cwd)")
+    p.add_argument("--out", type=fileroot.arg, help="output file path or directory (default: the filename in the cwd)")
     p.add_argument("--is-archived", dest="is_archived", action="store_true",
                    help="fetch from archived storage")
 

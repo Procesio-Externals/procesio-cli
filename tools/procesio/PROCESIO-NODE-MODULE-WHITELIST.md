@@ -2,45 +2,62 @@
 
 What the platform's **`Node`** action (`e0fc20c3-e333-554c-a062-f64894db51dd`) can and
 cannot `require`, how data enters and leaves it, and the consequences for building file
-outputs. Probed live against a NodeJS `Node` action (`Timeout` 60–300; top-level `return`
-sets the result). Reuse these facts before designing any Node-heavy flow (grouping,
+outputs. Probed live against a NodeJS `Node` action (top-level `return` sets the result; the
+`Timeout` input is 10 to 180 seconds, default 60, read in source: the action declares Min 10 /
+Max 180 and node-engine clamps a request to 1..180). Reuse these facts before designing any Node-heavy flow (grouping,
 dedupe, report/file generation) - they decide the whole architecture.
 
-## Module availability - the sandbox is heavily locked down
+## Module availability (measured on production 2026-12-15, allowlist read in node-engine v1.12.0)
 
-Probed `require()` for each; **every external npm module failed** with
-`Cannot find module '<name>'`:
+The sandbox is a vm2 `NodeVM` with an explicit allowlist: a module outside it fails with
+`Cannot find module '<name>'`. The allowlist is in `sandbox.js` of node-engine (tag v1.12.0).
 
-| Probed | Result |
-|---|---|
-| `xlsx`, `exceljs`, `xlsx-populate`, `write-excel-file`, `node-xlsx` | ❌ not installed |
-| `fast-xml-parser`, `xmlbuilder2` | ❌ not installed |
-| `jszip`, `pako` | ❌ not installed |
+**Builtins that load** (`BUILTIN_MODULES`): `https`, `http`, `crypto`, `assert`, `timers`.
 
-Builtins are almost all blocked. Two are present:
+**External npm modules that load** (`EXTERNAL_MODULES`, 33 entries): `uuid`, `axios`, `cheerio`,
+`underscore`, `ramda`, `validator`, `lodash`, `xml`, `googleapis`, `@google-cloud/bigquery`,
+`hash.js`, `aws-sdk`, `html-to-json-parser`, `xml-js`, `moment`, `date-fns`, `marked`, `big.js`,
+`@faker-js/faker`, `joi`, `mathjs`, `csv-parse`, `papaparse`, `simple-statistics`, `luxon`,
+`string-similarity`, `qrcode`, `js-yaml`, `jsonata`, `jsonwebtoken`, `handlebars`,
+`csv-stringify`, `pdf-lib`.
 
-| Builtin | `fs` | `zlib` | `buffer` | `child_process` | `os` | `path` | `crypto` | `https` |
-|---|---|---|---|---|---|---|---|---|
-| Available | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+Measured on production 2026-12-15: `axios`, `googleapis`, `aws-sdk`, `@google-cloud/bigquery`,
+`lodash`, `moment`, `uuid`, `cheerio`, `jsonwebtoken`, `http`, `https` and `crypto` load. The others
+in the list are from source and were not probed.
 
-> **NETWORK GONE (measured on prod 2026-11-22).** `require('https')` still resolves, but the
-> Node engine has no DNS: `https.request` to three hosts (the client's Redmine, `api.github.com`,
-> `www.google.com`) all failed with `getaddrinfo EAI_AGAIN` within milliseconds. The Python V2
-> engine refuses the socket module outright (`ImportError: import of 'socket' is not allowed in this
-> sandbox`). So **no scripting step can reach the network**; every outbound call goes through
-> `Call API`. A per-request secret (one person's API key) travels in a `Call API` request header
-> bound to a variable (`Request Parameters` -> `headers[].value: "<%N%>"`), on a credential with no
-> authentication that carries only the base URL. Probe set recorded here so the result is not
-> over-read: one GET per host, from a Node action and from a Python V2 action, no proxy settings.
-> The cause, in node-engine's source: v1.11.0's Landlock policy blocks `/etc/resolv.conf`.
-> node-engine v1.12.0-rc.1 (PRC-6084, a pre-release on 2026-11-30) lets it through; when a stable
-> v1.12 reaches prod, re-run the probe before relying on either rule.
+**Not available** (`Cannot find module`, measured 2026-12-15): `dns`, `net`, `fs`, `zlib`, `buffer`,
+`path`, `os`, `stream`, `url`, `querystring`, `xml2js`. Also absent by the allowlist (source):
+`child_process`, and every spreadsheet or archive library (`xlsx`, `exceljs`, `jszip`, `pako`,
+`fast-xml-parser`, `xmlbuilder2`: probed in an earlier release and still absent from the list). `dns` was dropped
+from the allowlist on purpose because vm2 3.12.x cannot resolve it.
 
-`process` is also restricted - reading `process.version` throws
-`Cannot read properties of null (reading 'version')`. **Rule: assume a Node action has the
-JS language plus `crypto` and `https`, and nothing else until probed.** No filesystem, no
-`Buffer`, no compression, no shelling out, no npm. Guard any `process`/global reference in a
-`try/catch` or it aborts the whole action.
+**Globals** (measured 2026-12-15): `typeof Buffer` is `'function'`, so `Buffer` is a global even
+though `require('buffer')` fails. `typeof fetch` and `typeof URL` are `'undefined'`: use `axios` or
+`https`, and parse URLs by hand. `process` and `Symbol` are nulled by the sandbox (source).
+
+> **NETWORK (measured on production 2026-12-15; limits read in source).** Outbound calls work
+> since node-engine v1.12.0: `require('https')` and `axios` got HTTP 200 from a public host, and
+> a returned `Promise` is awaited. Plain `http` on port 80 times out (`ETIMEDOUT`). The k8s
+> network policy in the repo allows egress on TCP 443 only, to public addresses (RFC1918,
+> link-local, 100.64/10 and multicast are excluded), and DNS only to two public resolvers, so a
+> client's private or on-prem host is unreachable from a Node action. A per-request secret can
+> either travel in a `Call API` request header bound to a variable (`Request Parameters` ->
+> `headers[].value: "<%N%>"`, on a credential with no authentication that carries only the base
+> URL), or be sent by the script itself over HTTPS; prefer `Call API` when the credential store
+> should hold the secret.
+> History, in one line: v1.11.0's Landlock policy denied `/etc/resolv.conf`, so every host name failed
+> with `getaddrinfo EAI_AGAIN` (measured 2026-11-22); v1.12.0 (PRC-6084, 2026-12-02) grants it.
+> The Python V2 engine still refuses the socket module (`ImportError: import of 'socket' is not
+> allowed in this sandbox`, measured 2026-11-22; not re-measured 2026-12-15).
+> Other limits (source, env-configurable): a hard wall-clock timeout per request of 1..180 s, 5
+> workers, one execution per worker, 160 MB worker memory, result at most 8 MiB, stdout at most 1
+> MiB, request body 10 MB.
+
+`process` is restricted - reading `process.version` throws
+`Cannot read properties of null (reading 'version')`. **Rule: the allowlist above is the whole
+world.** No filesystem, no compression (`zlib` is missing), no shelling out, no `dns`/`net`, no
+spreadsheet library. Guard any `process`/global reference in a `try/catch` or it aborts the whole
+action. When a module is not in the list, probe it before designing around it.
 
 > **CORRECTED 31/08/2026.** This file previously read *"only `crypto` is present"* and
 > *"assume a Node action has the JS language + `crypto` only"*, while
@@ -54,7 +71,8 @@ JS language plus `crypto` and `https`, and nothing else until probed.** No files
 
 ## Consequence for Excel: build the .xlsx in pure JS (no library)
 
-Because there is **no `Buffer`/`zlib`/xlsx lib**, and because the catalogue's `XLS To XLSX`
+Because there is **no `zlib` and no xlsx library** (`Buffer` is a global since the 2026-12 probe, but
+nothing compresses), and because the catalogue's `XLS To XLSX`
 converter **rejects** SpreadsheetML 2003 (verbatim: *"The supplied data appears to be a raw
 XML file. Formats such as Office 2003 XML are not supported"*), the only way to emit a
 genuine **single-file, multi-sheet** `.xlsx` is to author the OOXML package by hand inside
@@ -66,8 +84,9 @@ the Node action:
 - Pack them into a **ZIP with STORED (method 0, uncompressed) entries** - a stored ZIP
   needs only CRC-32 (implementable as a pure-JS table) and correct local-header /
   central-directory / EOCD byte layout; **no compression, so `zlib` is not required**.
-- UTF-8-encode strings by hand (no `Buffer`), CRC-32 by hand, base64-encode the byte array
-  by hand, then feed that base64 to the catalogue action **`Base64 To File`**
+- UTF-8-encode strings (by hand, as in the original build; `Buffer.from(str, 'utf8')` is now
+  reachable but was not exercised in an end-to-end build), CRC-32 by hand, base64-encode the byte
+  array, then feed that base64 to the catalogue action **`Base64 To File`**
   (`6fad5599-…`) → a real `.xlsx` File (MIME
   `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`).
 
@@ -125,14 +144,16 @@ header row**, and numeric-looking cells arrive as **JS numbers**. Read the heade
 column-name → letter so the flow is robust to column reordering and can detect optional
 columns.
 
-## `crypto` inside the sandbox: typed arrays from the script are rejected, `Buffer` is reachable (measured 2026-11)
+## `crypto` inside the sandbox: typed arrays from the script are rejected (measured 2026-11), `Buffer` is reachable
 
 - **A `Uint8Array` built in the script is not a TypedArray to `crypto`.** The script runs in its own
   context, so `crypto.scryptSync(pw, new Uint8Array(...), ...)` fails with `The "salt" argument must be
   of type string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView. Received an instance of
   Uint8Array`. The same holds for any `crypto` call that takes bytes (`timingSafeEqual`, `createHmac` keys).
-- **`Buffer` is not a global, but its class is reachable** through any value `crypto` returns:
-  `const Buf = crypto.randomBytes(1).constructor; const salt = Buf.from(hex, 'hex');`. Values that
+- **`Buffer` was not a global in the 2026-11 probe, and its class was reachable** through any value
+  `crypto` returns: `const Buf = crypto.randomBytes(1).constructor; const salt = Buf.from(hex, 'hex');`.
+  On 2026-12-15 `typeof Buffer` is `'function'`, so the global can be used directly; the `.constructor`
+  route still works and is the safe fallback on an older engine. Values that
   `crypto` returns (`randomBytes`, `scryptSync`, digests) are real Buffers and keep `.toString('hex')` /
   `.toString('base64')`.
 - **Cost:** `crypto.scryptSync(password, salt16, 64, {N: 16384, r: 8, p: 1, maxmem: 64 MB})` took 55 ms in

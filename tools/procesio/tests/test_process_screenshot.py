@@ -158,7 +158,7 @@ class FakeClient:
                         "app_base": "https://app.example"}
         self._session = None
 
-    def get(self, path):
+    def get(self, path, query=None):
         assert path == "/api/Projects/P1"
         return {"flow": _flow()}
 

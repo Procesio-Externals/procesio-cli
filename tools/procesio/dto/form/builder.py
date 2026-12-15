@@ -28,7 +28,7 @@ import uuid
 from functools import lru_cache
 from pathlib import Path
 
-from tools.procesio import formlint
+from tools.procesio import formlint, processread
 from tools.procesio.client import VARIABLES_ONLY
 from tools.procesio.dto.form import fieldpath, publicurl, queries as form_queries
 from tools.procesio.dto.framework import Component
@@ -331,7 +331,8 @@ def _proc_map(rows, ctx, pvars: dict, kind: str, pid=None) -> list:
         if known and vid not in ids:
             raise UsageError(
                 f"RUN_PROCESS {where}: {text!r} is neither a variable name nor a variable id "
-                f"of process {pid}. Its variables: {', '.join(sorted(pvars)) or '(none)'}")
+                f"of process {pid}. Its variables: {', '.join(sorted(pvars)) or '(none)'}"
+                + (ctx.get("process_versions") or {}).get(pid, ""))
         return ({**v, "value": vid} if isinstance(v, dict) and "value" in v else vid), \
             bool(lists.get(vid))
     out = []
@@ -1636,7 +1637,7 @@ def build(config: dict, ctx: dict) -> dict:
     dto = {
         "Id": ctx["form_id"],
         "Name": config["name"],
-        "IsPrivate": bool(config.get("isPrivate", False)),
+        "IsPrivate": _is_private(config, ctx),
         "Type": _FORM_TYPE.get(str(ftype).strip().lower(), ftype),
         "Status": 1 if config.get("publish", True) else 0,
         "State": bool(config.get("enabled", True)),
@@ -1647,6 +1648,17 @@ def build(config: dict, ctx: dict) -> dict:
     if queries is not None:
         dto["Queries"] = queries
     return dto
+
+
+def _is_private(config: dict, ctx: dict) -> bool:
+    """Whether the form is built private. The config's own `isPrivate` always decides. Without
+    one the form is open to anyone, unless the caller asked for the careful default
+    (--default-private): then a new form is private, and an edited one keeps what it has."""
+    if "isPrivate" in config:
+        return bool(config["isPrivate"])
+    if not ctx.get("_default_private"):
+        return False
+    return bool(ctx.get("live_is_private", True))
 
 
 def _custom_url_request(config: dict, ctx: dict):
@@ -1734,12 +1746,18 @@ def _prepare_ctx(client, config: dict) -> dict:
         return ctx
     pvars: dict = {}
     lists: dict = {}
+    notes: dict = {}
     for pid in pids:
         try:
-            body = client.get(f"/api/Projects/{pid}", VARIABLES_ONLY)
+            # a form starts the active version, so its variables are the ones a map can fill
+            body = processread.read_as_caller(client, pid, VARIABLES_ONLY)
         except Exception as e:  # noqa: BLE001
             raise UsageError(f"RUN_PROCESS references process {pid!r} which could not be "
                              f"fetched ({e}); check the processId.")
+        active = processread.active_of(body)
+        if active:
+            notes[pid] = (f" (in active version {active['number']}, which is what a form runs; a variable only the "
+                          "draft has needs a new version: process-version-save, then process-version-activate)")
         if isinstance(body, dict) and "flow" not in body and isinstance(body.get("result"), dict):
             body = body["result"]
         flow = body.get("flow") if isinstance(body, dict) else None
@@ -1750,6 +1768,7 @@ def _prepare_ctx(client, config: dict) -> dict:
         lists[pid] = {v.get("id"): bool(v.get("isList")) for v in variables if v.get("id")}
     ctx["process_vars"] = pvars
     ctx["process_var_lists"] = lists
+    ctx["process_versions"] = notes
     return ctx
 
 
@@ -1778,8 +1797,11 @@ def _edit_ctx(client, resource_id, config, ctx):
     live form at all. Shared with the dry-run preview."""
     ctx = dict(ctx)
     ctx["form_id"] = resource_id
-    if any(key not in config for key in ("queries", "events", "messages")):
+    keeps_privacy = bool(ctx.get("_default_private")) and "isPrivate" not in config
+    if keeps_privacy or any(key not in config for key in ("queries", "events", "messages")):
         live = _live_form(client, resource_id)
+        if keeps_privacy:
+            ctx["live_is_private"] = bool(live.get("isPrivate"))
         if "queries" not in config:
             ctx["live_queries"] = live.get("queries") or []
         if "events" not in config:
@@ -1823,6 +1845,44 @@ def _public_url_after_save(client, dto, ctx, workspace_id=None) -> dict | None:
                 check.clear()
                 check.update({"check": "public URL", **report})
     return report
+
+
+def _forms_host(client) -> str | None:
+    """The forms host of the installation this client talks to, or None when it is not known.
+
+    It comes from the active environment. A profile that names its own Web API host and no
+    forms host is reaching an installation the environment does not describe, and the
+    environment's forms host would then be another installation's: no link is better than a
+    link to the wrong one."""
+    own = getattr(client, "own_urls", None)
+    if own is not None and "web_base" in own and "forms_base" not in own:
+        return None
+    from tools.procesio import config as pconfig
+    return pconfig.forms_base(getattr(client, "profile", None))
+
+
+def _link(client, stored) -> dict | None:
+    """Where the saved form opens, and for whom (the `form_link` of a create / edit result)."""
+    body = stored.get("result") if isinstance(stored, dict) and isinstance(
+        stored.get("result"), dict) else stored
+    if not isinstance(body, dict) or not body.get("id"):
+        return None
+    host = _forms_host(client)
+    if not host:
+        return None
+    record = body.get("customUrl") if isinstance(body.get("customUrl"), dict) else {}
+    out = {"url": publicurl.links(host, body["id"], body.get("workspaceId"),
+                                  record.get("tinyUrl"))["link"]}
+    if body.get("status") != 1:
+        out["opens_for"] = "nobody yet: the form is a draft (publish it first)"
+    elif body.get("state") is False:
+        out["opens_for"] = "nobody: the form is disabled"
+    elif body.get("isPrivate"):
+        out["opens_for"] = ("people signed in to PROCESIO who belong to the form's workspace; "
+                            "anyone else sees \"Form not found\"")
+    else:
+        out["opens_for"] = "anyone who has the link, without a login"
+    return out
 
 
 def _create(client, dto, ctx):
@@ -1963,6 +2023,8 @@ COMPONENT = Component(
     edit=_edit,
     edit_ctx=_edit_ctx,
     persist_check=_persist_check,
+    link=_link,
+    link_key="form_link",
     patch_action="form-update",
     add_action="form-add-element",
     lint=_lint,

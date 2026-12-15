@@ -178,3 +178,42 @@ def test_the_protocol_module_depends_on_nothing_but_the_standard_library():
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             names.add(node.module.split(".")[0])
     assert names <= {"__future__", "hashlib", "json", "sys", "typing", "collections"}, names
+
+
+# --- the text of a tool result ---------------------------------------------------------------
+# A client may save a large result to a file and leave the model to read it with line-based
+# tools, which cannot read one very long line. A large result must therefore arrive with one
+# value per line, while a small one stays compact and costs no extra bytes.
+
+def test_a_small_result_is_sent_compact():
+    import protocol
+    payload = {"ok": True, "rows": ["a", "b"]}
+    assert protocol.result_text(payload) == json.dumps(payload, ensure_ascii=False)
+
+
+def test_a_large_result_is_sent_with_short_lines_and_the_same_content():
+    import protocol
+    payload = {"ok": True, "rows": [{"id": i, "name": f"row {i}"} for i in range(3000)]}
+    text = protocol.result_text(payload)
+    assert len(json.dumps(payload).encode("utf-8")) > protocol.INDENT_OVER_BYTES
+    assert json.loads(text) == payload
+    assert max(len(line) for line in text.splitlines()) < 200
+
+
+def test_the_threshold_counts_utf8_bytes_not_characters():
+    import protocol
+    # Under the threshold in characters, over it in bytes: "ă" is two bytes.
+    payload = {"text": "ă" * (protocol.INDENT_OVER_BYTES // 2 + 100)}
+    assert len(json.dumps(payload, ensure_ascii=False)) < protocol.INDENT_OVER_BYTES
+    assert "\n" in protocol.result_text(payload)
+
+
+def test_a_tool_call_sends_its_result_through_result_text(monkeypatch):
+    import protocol
+    big = {"ok": True, "rows": [{"id": i} for i in range(5000)]}
+    resp = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                            "params": {"name": "t", "arguments": {}}},
+                           tools=[], call_tool=lambda name, args: (big, False),
+                           server_info={"name": "x", "version": "0"}, modern=False)
+    text = resp["result"]["content"][0]["text"]
+    assert text == protocol.result_text(big) and "\n" in text

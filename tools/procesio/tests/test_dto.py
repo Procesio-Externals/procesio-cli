@@ -417,6 +417,62 @@ def test_process_error_port_and_join():
     assert jn["CustomData"]["inputPorts"] == -1                 # flow Join accepts many inputs
 
 
+def test_process_error_port_and_success_edge_to_the_same_node_is_refused():
+    """The BE answers 'Duplicate connection port!' when an action's success edge and its
+    error port reach the same node; the builder refuses it first and names the fix."""
+    from tools.procesio.dto.process import builder as pb
+    cfg = {"title": "T", "variables": [{"name": "m", "type": "string", "direction": "output"}],
+           "actions": [
+               {"id": "t", "action": "Throw", "onError": "j"},
+               {"id": "j", "action": "Join"}],
+           "edges": [["start", "t"], ["t", "j"], ["j", "stop"]]}
+    with pytest.raises(UsageError, match="Duplicate connection port"):
+        pb.build(cfg, _proc_ctx())
+
+
+def test_process_map_data_flips_outcome_flags():
+    """`{"map": {dest: binding}}` under the property's label builds what `mapData` builds: the
+    destination by variable id, a literal as text, the designer mirror beside it
+    (IMPLEMENTATION-PATTERNS P1)."""
+    from tools.procesio.dto.process import builder as pb
+    cfg = {"title": "T", "description": "Flips the outcome flags.",
+           "variables": [{"name": "e_ok", "type": "boolean", "direction": "output", "default": False},
+                         {"name": "e_not_ok", "type": "boolean", "direction": "output", "default": True},
+                         {"name": "msg", "type": "string", "direction": "process"},
+                         {"name": "o_message", "type": "string", "direction": "output"}],
+           "actions": [{"id": "m", "action": "Map Data", "description": "Marks the run as successful.",
+                        "params": {"Map Process Variables": {"map": {
+                            "e_ok": True, "e_not_ok": False, "o_message": {"var": "msg"}}}}}]}
+    dto = pb.build(cfg, _proc_ctx())
+    md = next(a for a in dto["Actions"] if a["ActionTemplateName"] == "Map Data")
+    vid = {v["Name"]: v["Id"] for v in dto["Variables"]}
+    rows = md["Parameters"][0]["Value"]
+    assert [r["destination"]["variableId"] for r in rows] == [vid["e_ok"], vid["e_not_ok"], vid["o_message"]]
+    assert rows[0]["source"] == {"value": "true", "variable": []}
+    assert rows[2]["source"]["variable"][0]["variableId"] == vid["msg"]
+    settings = [s for t in md["CustomData"]["configuration"] for s in t["settings"]]
+    inner = settings[0]["value"][0]["value"]
+    assert inner[0] == {"id": 0, "destination": vid["e_ok"], "source": "true"}
+    assert inner[2]["source"] == vid["msg"]
+    same = dict(cfg, actions=[{"id": "m", "action": "Map Data", "description": "Same map.",
+                               "mapData": cfg["actions"][0]["params"]["Map Process Variables"]["map"]}])
+    other = next(a for a in pb.build(same, _proc_ctx())["Actions"] if a["ActionTemplateName"] == "Map Data")
+    assert [r["source"]["value"] for r in other["Parameters"][0]["Value"]] == [r["source"]["value"] for r in rows]
+
+
+def test_process_map_data_unknown_destination_is_refused():
+    from tools.procesio.dto.process import builder as pb
+    cfg = {"title": "T", "variables": [],
+           "actions": [{"id": "m", "action": "Map Data",
+                        "params": {"Map Process Variables": {"map": {"nope": True}}}}]}
+    try:
+        pb.build(cfg, _proc_ctx())
+    except Exception as e:
+        assert "nope" in str(e)
+    else:
+        raise AssertionError("an unknown destination must be refused")
+
+
 def test_process_scripting_global_indexing():
     from tools.procesio.dto.process import builder as pb
     cfg = {"title": "T", "variables": [{"name": "n", "type": "integer", "direction": "input"},

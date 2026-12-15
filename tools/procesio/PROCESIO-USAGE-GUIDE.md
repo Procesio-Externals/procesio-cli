@@ -16,7 +16,7 @@ This page carries the rule and a pointer. The reasoning, the measurement and
 the worked example stay in the note it points at, one copy, so a correction
 lands in exactly one place and this page follows on the next build.
 
-**168 rules across 12 notes.**
+**171 rules across 13 notes.**
 
 ## The API, and what its answers actually mean
 
@@ -138,7 +138,6 @@ Source: [`PROCESIO-API-NOTES.md`](PROCESIO-API-NOTES.md)
 - [Auditing a workspace: three traps on the read path](PROCESIO-API-NOTES.md#auditing-a-workspace-three-traps-on-the-read-path)
 - [Transport import PRESERVES resource ids across workspaces](PROCESIO-API-NOTES.md#transport-import-preserves-resource-ids-across-workspaces)
 - [Data-store access control is per WORKSPACE, never per store](PROCESIO-API-NOTES.md#data-store-access-control-is-per-workspace-never-per-store)
-- [Importing tools.procesio.main as a library RE-EXECUTES the CLI](PROCESIO-API-NOTES.md#importing-toolsprocesiomain-as-a-library-re-executes-the-cli)
 - [A save can be refused by a limit the action's own metadata says is legal](PROCESIO-API-NOTES.md#a-save-can-be-refused-by-a-limit-the-actions-own-metadata-says-is-legal)
 - [changed is the intent, put is the outcome](PROCESIO-API-NOTES.md#changed-is-the-intent-put-is-the-outcome)
 - [Variable substitution into a script is LITERAL, and a json variable IS the escaping mechanism](PROCESIO-API-NOTES.md#variable-substitution-into-a-script-is-literal-and-a-json-variable-is-the-escaping-mechanism)
@@ -158,6 +157,7 @@ Source: [`PROCESIO-API-NOTES.md`](PROCESIO-API-NOTES.md)
 - [Data Store collation](PROCESIO-API-NOTES.md#data-store-collation)
 - [Connectors, data types, custom actions, history](PROCESIO-API-NOTES.md#connectors-data-types-custom-actions-history)
 - [Action-Core v2.2.0 (tagged 2026-11-03, not announced): a library prod can't use yet](PROCESIO-API-NOTES.md#action-core-v220-tagged-2026-11-03-not-announced-a-library-prod-cant-use-yet)
+- [v3.3.0 production wave (2026-11-16 / 17): the Call API origin rule, credential labels, saved queries in forms, the sub-workspace ceiling](PROCESIO-API-NOTES.md#v330-production-wave-2026-11-16-17-the-call-api-origin-rule-credential-labels-saved-queries-in-forms-the-sub-workspace-ceiling)
 
 ## Procesio Instance History Notes
 
@@ -179,6 +179,7 @@ Source: [`PROCESIO-FORM-QUERIES-NOTES.md`](PROCESIO-FORM-QUERIES-NOTES.md)
 
 - [Saving: a save without Queries deletes them, and the SQL is not checked](PROCESIO-FORM-QUERIES-NOTES.md#saving-a-save-without-queries-deletes-them-and-the-sql-is-not-checked)
 - [A designer save drops a query no event runs](PROCESIO-FORM-QUERIES-NOTES.md#a-designer-save-drops-a-query-no-event-runs)
+- [An INSERT has to bring its own user id](PROCESIO-FORM-QUERIES-NOTES.md#an-insert-has-to-bring-its-own-user-id)
 - [Running a query: parameter names exactly as declared](PROCESIO-FORM-QUERIES-NOTES.md#running-a-query-parameter-names-exactly-as-declared)
 - [The tool actions: running a saved statement is a write](PROCESIO-FORM-QUERIES-NOTES.md#the-tool-actions-running-a-saved-statement-is-a-write)
 
@@ -214,6 +215,13 @@ Source: [`PROCESIO-NODE-CODE-NOTES.md`](PROCESIO-NODE-CODE-NOTES.md)
 - [1. <%N%> substitution into a Node's Code is TEXT substitution, and only an OBJECT value is safe](PROCESIO-NODE-CODE-NOTES.md#1-n-substitution-into-a-nodes-code-is-text-substitution-and-only-an-object-value-is-safe)
 - [2. A process can read its own workspace's run history in-flow, with NO credential](PROCESIO-NODE-CODE-NOTES.md#2-a-process-can-read-its-own-workspaces-run-history-in-flow-with-no-credential)
 - [3. Editing a live Node's Code in place: fix BOTH copies (runtime param AND designer customData)](PROCESIO-NODE-CODE-NOTES.md#3-editing-a-live-nodes-code-in-place-fix-both-copies-runtime-param-and-designer-customdata)
+
+## Procesio Process Versions
+
+Source: [`PROCESIO-PROCESS-VERSIONS.md`](PROCESIO-PROCESS-VERSIONS.md)
+
+- [What the platform does, and the trap in it](PROCESIO-PROCESS-VERSIONS.md#what-the-platform-does-and-the-trap-in-it)
+- [How the tool handles it](PROCESIO-PROCESS-VERSIONS.md#how-the-tool-handles-it)
 
 ## Procesio Query Store Notes
 
@@ -256,6 +264,7 @@ one of them adds it here on the next build; read them directly meanwhile.
 - [`PHASE4-E2E-NOTES.md`](PHASE4-E2E-NOTES.md)
 - [`PROCESIO-AAT-NOTES.md`](PROCESIO-AAT-NOTES.md)
 - [`PROCESIO-AI-EXTRACTION-NOTES.md`](PROCESIO-AI-EXTRACTION-NOTES.md)
+- [`PROCESIO-AUDIT-LOG-NOTES.md`](PROCESIO-AUDIT-LOG-NOTES.md)
 - [`PROCESIO-AUTH-NOTES.md`](PROCESIO-AUTH-NOTES.md)
 - [`PROCESIO-CONNECTORS-NOTES.md`](PROCESIO-CONNECTORS-NOTES.md)
 - [`PROCESIO-DOCS-FIX-REPORT.md`](PROCESIO-DOCS-FIX-REPORT.md)

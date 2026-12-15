@@ -42,6 +42,7 @@ import json
 import os
 import uuid
 
+from tools._lib import fileroot
 from tools.procesio import formlint
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.dto.form import fieldpath
@@ -208,7 +209,7 @@ def _summary(ev: dict, live: fieldpath.LiveForm, variables: dict) -> dict:
 
 def _load_plan(args) -> dict:
     raw = args.plan
-    base = os.getcwd()
+    base = str(fileroot.root() or os.getcwd())
     if args.plan_file:
         with open(args.plan_file, encoding="utf-8") as f:
             raw = f.read()
@@ -272,6 +273,7 @@ def set_element_chains(client, args) -> dict:
                 new_events.append(_js_event(body, event_type, w))
             elif kind == "js_file":
                 path = body if os.path.isabs(body) else os.path.join(plan["_base"], body)
+                path = fileroot.resolve(path)     # the plan is the caller's: so is this name
                 with open(path, encoding="utf-8") as f:
                     new_events.append(_js_event(f.read(), event_type, w))
             elif kind == "raw":
@@ -314,7 +316,7 @@ def _args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="form template id")
     p.add_argument("--plan", help="the chains plan as JSON (see the action description)")
-    p.add_argument("--plan-file", dest="plan_file",
+    p.add_argument("--plan-file", type=fileroot.arg, dest="plan_file",
                    help="path to the plan JSON; js_file paths inside it resolve relative to it")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
                    help="resolve and report every chain (names, not guids) without saving")

@@ -169,3 +169,55 @@ def test_another_refusal_is_not_retried():
     assert [c for c in api.calls if c == ("POST", "/api/CustomUrl/FormTemplate")] == [
         ("POST", "/api/CustomUrl/FormTemplate")]
     assert check["status"] == "refused" and check["error"] == "Some other rule."
+
+
+# -- 4. names with diacritics and names that are route words -------------------------------
+
+@pytest.mark.parametrize("name, want", [
+    ("Înscriere participanți", "inscriere-participanti"),       # Romanian, comma below
+    ("Înscriere participanţi", "inscriere-participanti"),       # the cedilla spelling
+    ("Cerere de rambursare a cheltuielilor ȘȚ", "cerere-de-rambursare-a"),
+    ("Straße Größe", "strasse-grosse"),
+    ("Smørrebrød Łódź Æble", "smorrebrod-lodz-aeble"),
+    ("Café Crème", "cafe-creme"),
+    ("İstanbul ısı", "istanbul-isi"),
+])
+def test_diacritics_are_folded_to_the_base_letter_not_dropped(name, want):
+    assert publicurl.slug(name) == want
+
+
+def test_a_name_with_no_latin_letters_still_gets_a_slug():
+    assert publicurl.slug("Форма") == "form"
+
+
+@pytest.mark.parametrize("name", ["API", "Internal", "health", "  Api  "])
+def test_a_name_that_is_a_route_word_gets_a_suffix(name):
+    got = publicurl.slug(name)
+    assert got == f"{name.strip().lower()}-form"
+    assert publicurl.requested_slug(True, name) == got
+
+
+def test_a_route_word_inside_a_longer_name_is_left_alone():
+    assert publicurl.slug("API keys request") == "api-keys-request"
+
+
+def test_an_explicit_route_word_is_still_refused():
+    with pytest.raises(UsageError):
+        publicurl.requested_slug("api", "ignored")
+
+
+def test_form_create_posts_the_folded_slug():
+    api = _Limited()
+    out = _call("form-create", ["--config", json.dumps(
+        _contact(name="Înscriere participanți", publicUrl=True), ensure_ascii=False)],
+        FakeSession(responder=api))
+    assert api.tried == ["inscriere-participanti"]
+    assert out["validation"]["after_save"][0]["status"] == "created"
+
+
+def test_form_create_for_a_form_named_api_posts_a_safe_slug():
+    api = _Limited()
+    out = _call("form-create", ["--config", json.dumps(_contact(name="API", publicUrl=True))],
+                FakeSession(responder=api))
+    assert api.tried == ["api-form"]
+    assert out["validation"]["after_save"][0]["status"] == "created"

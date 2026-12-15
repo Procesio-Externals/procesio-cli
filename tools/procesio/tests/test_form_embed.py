@@ -2,9 +2,10 @@
 
 The facts asserted here were checked on production on 2026-11-20 with the SDK built from
 PROCESIO/procesio-form-sdk: a public, published form embeds and reports ready / resize /
-submit / error; `values` is applied before the form's onLoad events; the production runtime
-build answers none of the page's requests (its bundle has the bridge, not the request names),
-while forms-dev answers them."""
+submit / error; `values` is applied before the form's onLoad events. The build then on
+production answered none of the page's requests (its bundle had the bridge, not the request
+names); since form-runtime v1.35.0 (measured 2026-12-15) production answers them and its bundle
+carries the names, which is what the support check reads, so the check needs no table."""
 from __future__ import annotations
 
 import json

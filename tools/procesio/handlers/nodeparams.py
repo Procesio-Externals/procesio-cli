@@ -25,6 +25,8 @@ import copy
 import json
 import re
 
+from tools._lib import fileroot
+from tools.procesio import processread
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.client import parse_json_arg
 from tools.procesio.dto.process import docwrite
@@ -49,7 +51,7 @@ _BEFORE: dict = {}      # process id -> the flow as first read in this call (doc
 
 
 def _fetch_flow(client, pid: str) -> dict:
-    flow = client.get(f"/api/Projects/{pid}")
+    flow = processread.read_draft(client, pid)
     flow = flow.get("flow") if isinstance(flow, dict) and "flow" in flow else flow
     if isinstance(flow, dict):
         # The writers patch the flow in place; the documentation gate needs it as it was, to
@@ -61,7 +63,7 @@ def _fetch_flow(client, pid: str) -> dict:
 def _stored_flow(client, pid: str) -> dict:
     """The process as the platform holds it now: the baseline an edit's findings are compared
     with. Read without touching _BEFORE, which belongs to the documentation gate."""
-    flow = client.get(f"/api/Projects/{pid}")
+    flow = processread.read_draft(client, pid)
     return flow.get("flow") if isinstance(flow, dict) and "flow" in flow else flow
 
 
@@ -485,7 +487,7 @@ def _set_args(p: argparse.ArgumentParser) -> None:
                    help="parameter's designer label (e.g. 'Endpoint') or its tabPropertyId")
     p.add_argument("--value",
                    help="new literal text; keep every positional variable placeholder the old value had")
-    p.add_argument("--value-file", dest="value_file",
+    p.add_argument("--value-file", type=fileroot.arg, dest="value_file",
                    help="read the new literal from a FILE instead of --value. Required for anything "
                         "larger than the OS argv limit (~32 KB on Windows) - a big Node body or an "
                         "embedded reference table cannot be passed on a command line")
@@ -587,7 +589,7 @@ def _vardefault_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--id", required=True, help="process (project) id")
     p.add_argument("--variable", required=True, help="variable name or id")
     p.add_argument("--value", help="the default value, as text")
-    p.add_argument("--value-file", dest="value_file",
+    p.add_argument("--value-file", type=fileroot.arg, dest="value_file",
                    help="read the default from a FILE (needed above the ~32 KB argv limit)")
     p.add_argument("--json", action="store_true",
                    help="parse the value as JSON before storing it (use for a File object)")
@@ -608,7 +610,7 @@ def _insert_args(p: argparse.ArgumentParser) -> None:
                    help="action template NAME from the catalog (e.g. 'Data Store', 'Decisional')")
     p.add_argument("--name", help="canvas label for the new node (defaults to the template name)")
     p.add_argument("--params", help="parameters as a JSON object of {property label: binding}")
-    p.add_argument("--params-file", dest="params_file",
+    p.add_argument("--params-file", type=fileroot.arg, dest="params_file",
                    help="read the parameters JSON from a file (needed above the argv limit)")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
                    help="build + splice + validate but do not PUT")
@@ -797,14 +799,14 @@ def _setquery_args(p: argparse.ArgumentParser) -> None:
                    help="the Query Store node: actionName (canvas label) or id")
     p.add_argument("--sql", help="the statement, written with {{ds:Store}} / "
                                  "{{col:Store.Column}} tokens")
-    p.add_argument("--sql-file", help="read the statement from a file (needed above the argv "
+    p.add_argument("--sql-file", type=fileroot.arg, help="read the statement from a file (needed above the argv "
                                       "limit, which a real statement usually is)")
     p.add_argument("--params", help="the Parameters map as JSON {name: source}, where a source "
                                     "is {\"keep\": true} (reuse the live source verbatim, "
                                     "attribute path included), {\"var\": \"name\"}, "
                                     "{\"raw\": {...}} or a literal. REQUIRED when the node's "
                                     "map is non-empty, because the whole node is renumbered")
-    p.add_argument("--params-file", help="read the Parameters map JSON from a file")
+    p.add_argument("--params-file", type=fileroot.arg, help="read the Parameters map JSON from a file")
     p.add_argument("--dry-run", action="store_true",
                    help="render + validate but do not PUT")
 
@@ -1163,7 +1165,7 @@ def _batch_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--changes",
                    help="the changes as a JSON list; each is {op, node, ...} with op one of "
                         "set | bind | add-binding | replace-text")
-    p.add_argument("--changes-file", dest="changes_file",
+    p.add_argument("--changes-file", type=fileroot.arg, dest="changes_file",
                    help="read the changes JSON from a file (needed above the argv limit)")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
                    help="apply + normalize + validate but do not PUT")

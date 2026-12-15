@@ -2,21 +2,24 @@
 
 The user explicitly wants "a system that allows multiple credentials so that I
 can have multiple accounts, multiple api keys, etc." A *profile* is one named
-credential: either an API key (workspace-scoped) or a username/password account
-(full UI access). All profiles live in the OS credential store via
+credential: an API key (workspace-scoped), a username/password account (full UI
+access), or - only from an environment credential backend - an access token a host
+obtained for this call (bearer). All profiles live in the OS credential store via
 tools._lib.creds - NEVER on disk.
 
 Credential-store layout (all under target agents-and-tools:procesio:<secret>):
   credentials        -> JSON index: [{"name","type","workspace"}, ...]   (NO secrets)
   default-profile    -> the name used when --profile is omitted
   cred-<name>        -> JSON blob for one profile (CONTAINS secret values)
-  token-<name>       -> JSON cached Bearer token for a userpass profile
+  token-<name>       -> JSON cached session cookies for a userpass profile
 
 A profile blob:
   apikey:   {"type":"apikey","key":..,"value":..,"workspace_id":<guid?>,
              "workspace":<label?>,"web_base":<override?>,"auth_base":<override?>}
   userpass: {"type":"userpass","username":..,"password":..,"realm":<override?>,
              "client_id":<override?>,"web_base":<override?>,"auth_base":<override?>}
+  bearer:   {"type":"bearer","token":..,"workspace_id":<guid?>,"web_base":<override?>,
+             "expires_at":<iso?>}   (never saved here: supplied by the env/file backend)
 
 The index lets `list-credentials` enumerate profiles WITHOUT reading any secret
 (keyring can't list keys, so the index is the source of truth for membership).
@@ -33,7 +36,12 @@ INDEX_SECRET = "credentials"
 DEFAULT_SECRET = "default-profile"
 
 # Fields that must never appear in a non-secret view (list-credentials, logs).
-_SECRET_FIELDS = {"key", "value", "password"}
+_SECRET_FIELDS = {"key", "value", "password", "token"}
+
+# Types a person can store with add-credential. `bearer` is deliberately absent: a bearer
+# token is short-lived and minted by a host for one call, so it only ever arrives through
+# an environment credential backend (env / file), never from a prompt or the OS store.
+STORABLE_TYPES = ("apikey", "userpass")
 
 
 # -- index ------------------------------------------------------------------
@@ -80,12 +88,15 @@ def get_profile(name: str) -> dict:
         raise AuthError(f"profile '{name}' is corrupted: {e}") from e
     if not isinstance(blob, dict) or "type" not in blob:
         raise AuthError(f"profile '{name}' is malformed (no type)")
+    if blob["type"] == "bearer" and not blob.get("token"):
+        raise AuthError(f"bearer profile '{name}' has no token")
     return blob
 
 
 def save_profile(name: str, blob: dict) -> None:
-    if blob.get("type") not in ("apikey", "userpass"):
-        raise UsageError("profile type must be 'apikey' or 'userpass'")
+    if blob.get("type") not in STORABLE_TYPES:
+        raise UsageError("profile type must be 'apikey' or 'userpass' (a bearer token is "
+                         "supplied by the host through the environment, never stored)")
     creds.set_secret(TOOL, f"cred-{name}", json.dumps(blob, ensure_ascii=False))
     index = [e for e in _load_index() if e.get("name") != name]
     index.append(_index_meta(blob, name))

@@ -15,19 +15,32 @@ empty-shape section there) and `PROCESIO-GET-FILE-DATA-NOTES.md`.
 
 ## Excel
 
-- **Export To XLSX** names its only sheet `Sheet1` and writes text cells as inline strings
-  (`t="str"`), numbers as numbers, with a header row when `Export header` is on.
-  Measured 2026-11-08 (a form's "Export to Excel"):
-  - **An empty list fails the action** (status 90, `Input list is null. Please add items to it.`),
-    so a filter that matches nothing has no file. Return one placeholder row under the same keys
-    (for example "No results for these filters" in the first column) instead of `[]`.
-  - **A date-looking STRING becomes a real date cell**, styled `dd/mm/yyyy hh:mm:ss`, and it is
-    parsed US-style: `05.11.2026 10:43` (5 November) was stored as 11 May. Pass ISO local time
-    (`2026-11-05T10:43:00`, no offset), which lands on the right day and time. Digit-only text
-    such as `1234567890` stays text.
-  - `Column order` (one key per line) fixes the column order; do not rely on the object's key
-    order. (Export To CSV did not honour the same setting in a test, see below.)
-  - The sheet XML uses the `x:` namespace prefix (`<x:row>`, `<x:c>`), which a regex reader must allow for.
+- **Export To XLSX** (streaming writer since Process-Execution v3.3.0; measured on production 2026-12-15,
+  input a `json` list of objects bound to `Object to export`, which the designer flags `TYPE_MISMATCH` but runs).
+  What changed from the old writer: nothing measurable in the sheet layout; booleans and `Column order` were not
+  recorded for it, so the two entries below are new facts. Re-measured and unchanged: sheet name, `t="str"` text,
+  `x:` prefix, empty list failure, date parsing, digit-only text.
+  - Workbook: one sheet named `Sheet1`; the zip holds only `xl/workbook.xml`, `xl/styles.xml`,
+    `xl/worksheets/sheet1.xml`, the rels and `[Content_Types].xml`: no `sharedStrings.xml`, no `docProps`.
+    Every element carries the `x:` prefix (`<x:row>`, `<x:c>`, `<x:v>`), a regex reader must allow for it.
+  - Header row: the keys of the first object, as `t="str"` cells; `Export header` off drops the row (data starts
+    at row 1). A key that is missing or null in a row gives an empty `t="str"` cell.
+  - Text is `t="str"` with the value in `<x:v>` (neither inline strings nor shared strings), `s="0"`. Digit-only text
+    (`1234567890`, `0012`) stays text. Numbers are `t="n"` (also `12345678901`).
+  - **Booleans are `t="b"` with the value `true` / `false`** (XML boolean), not `1` / `0`: openpyxl refuses the
+    whole workbook (`ValueError: invalid literal for int() with base 10: 'true'`, "Unable to read workbook").
+    It loads once those two words are replaced by `1` / `0`. Whether Excel opens it was not measured. Export a
+    boolean as text (`"yes"`) when a non-Excel reader must open the file.
+  - **An empty list still fails the action** (status 40, `Input list is null. Please add items to it.`, file
+    variable null), so a filter that matches nothing has no file. Return one placeholder row under the same keys
+    instead of `[]`. (Export To CSV fails the same way with `Input list is empty. Please add items to it.`)
+  - **A date-looking STRING becomes a date cell** (`t="n"`, style `s="2"`, format `dd/mm/yyyy\ hh:mm:ss`), parsed
+    US-style: `05.11.2026 10:43` was stored as 11 May 2026 10:43. `13.11.2026 10:43` (day 13) is not parseable
+    US-style and stays text. ISO `2026-11-05T10:43:00` lands on 5 November 10:43, and a bare `2026-01-31` becomes
+    a date cell at midnight (shown with the date-time format). Pass ISO local time without offset.
+  - **`Column order`** (one key per line): the listed keys come first in the listed order, every other key follows
+    in model order; names that are not keys are ignored. It does NOT drop the unlisted columns (the old writer
+    note said it fixed the order; the "limits" half was never true). List every key when the order matters.
 - **Apply Formula** writes the SAME formula text into every cell of the range: `=D2*2` on
   `C2:C5` puts `=D2*2` in all four cells, it does not shift references the way Excel's fill does.
   It writes only into cells that already exist; cells the sheet does not have are skipped
@@ -49,8 +62,12 @@ empty-shape section there) and `PROCESIO-GET-FILE-DATA-NOTES.md`.
 
 ## CSV and text files
 
-- **Export To CSV**: the `Column order` setting (one column per line) neither reordered nor limited
-  the columns in a test; all attributes came out in model order.
+- **Export To CSV** (measured on production 2026-12-15, re-measured, unchanged): the `Column order` setting
+  (one key per line) is ignored: a subset, a full reversal and a list with an unknown name all produced the
+  file of the default run byte for byte (columns in model order). UTF-8 with a BOM, header from the first
+  object, booleans `True` / `False`, null as an empty field, a leading-space value quoted. Text is never
+  converted, but an ISO date-time string comes out re-formatted US-style (`2026-11-05T10:43:00` ->
+  `11/05/2026 10:43:00`); `05.11.2026 10:43`, `2026-01-31` and `1234567890` are written as given.
 - **Read Range from CSV** keys every cell by its column letter (`{"A": ..., "B": ...}`), numbers
   typed as numbers.
 - **List To File** writes the items back to back with NO separator, whatever `Line Ending` says:

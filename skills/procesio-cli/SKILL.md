@@ -102,6 +102,16 @@ python scripts/run-agent.py connector-builder next-step --build-id <id>
 
 Do not call a downloaded package complete until PROCESIO accepts it and its intended action passes a live or controlled test.
 
+### Sub-agents
+
+Do a handful of calls yourself. For larger independent pieces, choose each sub-agent's model with the bundled policy: never above your own model, lower where the work allows (a lookup or a test run is light, writing or reading a subsystem is standard, a review or a design keeps your own level). Ask once for all of them:
+
+```bash
+python scripts/run-tool.py model-router plan --main-model <your model id> --host <claude-code|codex|opencode> --tasks '[{"title": "Find ..."}, {"title": "Implement ..."}]'
+```
+
+Give every sub-agent a check its result must pass, and move one model up, once, when it fails. Publishing, deleting, activating a process version and any other change people see stay with you. If you reach PROCESIO through an MCP connection in a chat application, that application owns its models: narrow the filters and batch the edits instead.
+
 ### One narrow operation
 
 Use a registered tool action when the requested outcome is one read or one explicit mutation. Check its exact schema first. Curated resource actions beat raw endpoint actions because they encode DTO and platform rules.

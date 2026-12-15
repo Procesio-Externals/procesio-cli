@@ -7,13 +7,18 @@ column first; that is how you will meet them.
 
 ## Runtime / JavaScript
 
-### A trigger guarded by a condition group runs every time
-**Cause.** form-runtime v1.34.0 (prod since 2026-11-16) keeps only the plain rows of an event's
-`conditions` (a left operand and an operator) and drops every GROUP (a row whose `value` is a list
-of rows), so a trigger whose only guard is a group always runs (PRC-6000, read in the source). The
-designer preview evaluates groups. v1.35.0-rc.1 fixes it; until a release ships, prod runs the bug.
-**Rule.** Write the guard as plain rows, or check the condition inside the event's JavaScript. The
-`form-replica` engine models the FIXED behaviour, so it disagrees with prod on grouped conditions.
+### A trigger guarded by a condition group runs every time (form-runtime v1.34.0 only)
+**Cause.** form-runtime v1.34.0 (prod from 2026-11-16 to 2026-12-10) kept only the plain rows of an
+event's `conditions` (a left operand and an operator) and dropped every GROUP (a row whose `value`
+is a list of rows), so a trigger whose only guard is a group always ran (PRC-6000, read in the
+source). The designer preview evaluated groups. **Fixed in form-runtime v1.35.0 (prod since
+2026-12-10):** a group row now counts as configured when any nested row is, recursively, so the
+guard is evaluated. A form built against v1.34.0 whose group guard "always fired" now fires only
+when the group is true: re-check such forms.
+**Rule.** On v1.35.0 and later a group guard works as the designer shows it. Where a form may still
+be served by an older runtime (an on-prem installation behind prod), write the guard as plain rows
+or check the condition inside the event's JavaScript. The `form-replica` engine models the fixed
+behaviour, which now agrees with prod.
 
 ### A screenshot or wait on the forms host sees a blank page for seconds
 **Cause.** Since form-runtime v1.34.0 the shell shows a full-page `#procesio-splash` overlay
@@ -47,6 +52,15 @@ not "try again". Make every write safe to repeat on the server (a filtered uniqu
 answers a conflict, not a duplicate). When diagnosing, log the page state every 100 ms after the click (view,
 busy flag, toasts, alerts) instead of one screenshot after a long wait: a toast lives a few seconds and the
 alert may sit outside the captured area.
+
+### The diagnostics of a public form always show one 401 on `/api/users/me`
+**Cause.** Not the form's own call. A public form opened by an anonymous visitor makes the forms host ask
+`GET https://webapi.<host>/api/users/me` whether someone is signed in to PROCESIO; with nobody signed in it
+answers 401, and the browser logs "Failed to load resource … 401". Measured 2026-11-19 on two public forms,
+on every anonymous load, before any form script ran and while every process call of the page succeeded.
+**Rule.** When the playbook's "no 4xx/5xx on the form's own calls" check runs on a public form, leave out
+this one request by its URL and judge the rest. Any OTHER 4xx (a `formProcess/.../publish` or `launch`, a
+data-store read) is still a failure.
 
 ### Typing in a field, then clicking a button does nothing (the first time)
 **Cause.** A runtime that redraws the page from state (`innerHTML`) and redraws on a text field's `change`
@@ -917,6 +931,12 @@ ignored by the POST and the PUT.
   longer is refused before the form is saved;
 - the forms host comes from the environment (`forms_base`), so a DEV form gets a DEV link.
 
+Two rules are the tool's own. A slug made from the name folds diacritics to the base letter
+("Înscriere" gives `inscriere`) rather than dropping the letter. And no slug equals `api`,
+`internal` or `health`, the words the Web API's anonymous launch routes skip as a first path
+segment: a name that gives one gets `-form` appended, and an explicit one is refused (the
+server would accept it).
+
 ### A link "works" because it answers 200
 **Symptom.** A check of a form link passes, and the page shows nothing or "Form not found".
 **Cause.** The forms host is a single-page app: it answers HTTP 200 for ANY path, a mistyped
@@ -1035,3 +1055,30 @@ both.
 `form-set-element-event --replace-action RUN_PROCESS` keeps the sibling event in
 order. Bare `--replace` now warns before discarding more than one; append (no flag)
 to add alongside.
+
+### The whole stylesheet stops applying after a build step that hoists `@import`
+
+A form build that moves `@import` lines to the top of the CSS (they must precede every other rule) and
+matches them with `/@import[^;]+;/` breaks on a Google Fonts `css2` URL, because that URL itself holds
+semicolons (`wght@400;500;600`). The match ends inside the URL, the rest of it stays in the body with an
+unclosed `"`, and once the CSS is minified onto one line that open string swallows every rule after it.
+Nothing errors: the page renders with inline styles only, so it half-works (fonts load, `box-sizing` and
+every class rule are gone). Match the whole `url("...")` instead: `/@import\s+url\((['"])[^'"]*\1\)\s*;/g`,
+and check a computed style of a class rule (not only that the file loaded) after every build change.
+
+### A drawn page's class collides with a component of the same runtime
+
+When a runtime is assembled from parts (a loader, toasts, the drawn shell), two parts can claim the same
+class name for different things, and the later stylesheet rule wins silently: a shell header given the class
+a loader used for its fixed, transparent 2 px progress line rendered at full size but with `opacity: 0`.
+Prefix each part's classes with its own namespace (`<app>-ld-*` for the loader) and grep the composed CSS
+for a class before reusing it.
+
+### A scoped loader disappears halfway through the command it covers
+
+A drawn page that repaints a region from state (innerHTML of a content root) replaces the very node a scoped
+loader attached its veil to. Anything that repaints while the command is in flight (a busy flag on a button in
+that region, a store update, a toast that marks the app dirty) throws the veil away with the old node, so the
+user sees the loader flash and vanish while the process is still running. Give every region a scoped loader may
+cover a stable selector (`id`, or a `data-scope` attribute) and have the loader look the region up again by that
+selector on each paint and move its veil into the new node; or keep busy state out of the covered region.

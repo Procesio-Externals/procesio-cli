@@ -1,7 +1,7 @@
 # aat-mcp — the AAT → MCP bridge
 
-A stdio MCP server that exposes the live AAT registry to any MCP client (opencode
-now, others later) as a **small generic surface**. It replaces bash passthrough:
+MCP servers that expose the live AAT registry to MCP clients. The first one, `server.py`,
+is a **small generic surface** over stdio. It replaces bash passthrough:
 capabilities are called as typed tools with **structured JSON args** (no shell
 quote-escaping), and capability schemas replace `--help` spelunking.
 
@@ -66,13 +66,22 @@ printf '%s\n' \
 - **No new dependency:** the MCP protocol is hand-rolled JSON-RPC over stdio (stdlib
   only), robust to environment quirks.
 
-## Not yet (downstream specs)
+## Servers and transports
 
-- **HTTP/SSE transport** (spec 05): for containers/k8s, where opencode connects as a
-  remote MCP client. stdio is the local transport.
+| Entry point | Surface | Transport | For |
+|---|---|---|---|
+| `server.py` | the six generic tools above | stdio | an operator driving the framework |
+| `chat_server.py` | one named tool per operation, from `chat_surface.yaml` | stdio | a general chat client, the published procesio-cli |
+| `http_server.py` | `platform_server.py` (`AAT_MCP_SURFACE`: generic, typed or both) | HTTP (`POST /mcp`, `GET /health`) | the platform's assistant, in a container |
+
+`http_server.py` listens on the port it is given (8901 in the container) and checks a
+bearer token when one is set (`--token` or `AAT_MCP_HTTP_TOKEN`; set one for any
+non-loopback bind). It speaks the legacy protocol era only; see
+AAT-MCP-NOTES.md, "Protocol eras".
 
 ## Tests
 
 `python -m pytest webplatform/aat_mcp/tests/ -q` — protocol dispatch, the
 reversibility gate (refuse/confirm/headless-deny), and the anti-thrash argv
-guarantee, all with fakes (no real subprocess or credentials).
+guarantee, all with fakes (no real subprocess or credentials). The HTTP
+tests start a real server on a local port.

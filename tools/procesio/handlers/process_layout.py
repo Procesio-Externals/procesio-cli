@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import argparse
 
-from tools.procesio import config
+from tools.procesio import config, processread
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.errors import ProcesioAPIError, UsageError
 from tools.procesio.handlers.common import add_profile_arg
@@ -52,7 +52,7 @@ def _project_ids(client) -> set[str]:
 
 
 def _flow_of(client, process_id: str) -> dict:
-    res = client.get(f"/api/Projects/{process_id}")
+    res = processread.read_draft(client, process_id)
     return res.get("flow") if isinstance(res, dict) and "flow" in res else res
 
 
@@ -61,13 +61,29 @@ def _flow_of(client, process_id: str) -> dict:
 def _dup_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="process (project) id to duplicate")
+    p.add_argument("--version", help="copy a saved version instead of the draft: its number, name or "
+                                     "id, or `active`. The copy's draft and its version 1 hold it")
+
+
+def _version_to_copy(client, args) -> dict | None:
+    ref = (getattr(args, "version", None) or processread.DRAFT).strip()
+    if ref.lower() == processread.DRAFT:
+        return None
+    if ref.lower() != processread.ACTIVE:
+        return processread.find_version(client, args.id, ref)
+    active = next((v for v in processread.list_versions(client, args.id) if v.get("isActive")), None)
+    if active is None:
+        raise UsageError(f"process {args.id} has no active version; leave --version out to copy the draft")
+    return active
 
 
 def duplicate_process(client, args) -> dict:
     ws = client.workspace_id
+    source = _version_to_copy(client, args)
     before = _project_ids(client)
     try:
-        dup = client.post(f"/api/Projects/{args.id}/duplicate")
+        dup = (client.post(f"/api/Projects/{args.id}/duplicate", None, {"versionId": source["id"]})
+               if source else client.post(f"/api/Projects/{args.id}/duplicate"))
     except ProcesioAPIError as e:
         raise UsageError(f"duplicate failed for {args.id} (workspace {ws}): {e.details}")
     after = _project_ids(client)
@@ -85,6 +101,7 @@ def duplicate_process(client, args) -> dict:
     result = {
         "source_id": args.id,
         "workspace_id": ws,
+        "source_version": source and {"number": source.get("number"), "name": source.get("name")},
         "copy_id": copy_id,
         "copy_candidates": new_ids if copy_id is None else None,
         "title": title,

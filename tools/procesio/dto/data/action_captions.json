@@ -57,6 +57,7 @@
   "Execute Query": "Execute a custom SQL Query on the target database.",
   "Execute Query V1": "Execute a custom SQL Query on the target database.",
   "Execute Query V2": "Execute a custom SQL Query on the target database.",
+  "Execute Query to File": "Runs a database query and writes its result straight into an XLSX or CSV file. Only the first result set is exported. Cell types come from the database column types.",
   "Export To CSV": "Exports a list (of primitives/simple or of data model) to a .csv file, with export options",
   "Export To XLSX": "Exports a list (of primitives/simple or of data model) to a .xlsx file",
   "Extract Embedded Files": "Extracts embedded files from a Pdf.",

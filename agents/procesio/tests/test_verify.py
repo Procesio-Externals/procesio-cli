@@ -132,3 +132,19 @@ def test_fetch_failure_fails_fast(fake_invoke):
     rep = verifylib.verify_process(fake_invoke, "pid")
     assert rep["verdict"] == "fail"
     assert _check(rep, "fetch")["status"] == "fail"
+
+
+def test_the_run_uses_the_definition_the_gate_checked(fake_invoke):
+    """With an active version a plain run starts that version, and everything above the run checked the
+    draft: the gate would pass an edit it never ran."""
+    for active, wants in (("v-id", True), (None, False)):
+        body = flow([START, CONFIGURED, STOP])
+        (body["result"].get("flow") or body["result"])["activeVersionId"] = active
+        fake_invoke.calls.clear()
+        fake_invoke.set("get-process", body)
+        fake_invoke.set("request", {"result": {"isValid": True}})
+        fake_invoke.set("run-process", {"result": {"id": "iid", "status": 50}})
+        fake_invoke.set("get-instance-status", {"result": {"status": 50, "actions": []}})
+        verifylib.verify_process(fake_invoke, "pid", run=True)
+        args = next(a for _tool, action_name, a in fake_invoke.calls if action_name == "run-process")
+        assert (args[args.index("--version") + 1] == "draft") if wants else ("--version" not in args)

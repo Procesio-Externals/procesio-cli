@@ -173,9 +173,17 @@ set/kept/stale/missing/generic, `areas`, `findings`). Read it back with `process
   another. Use it instead of a script or a string action used as a setter. Unnamed, the node is
   labelled `Set <variables>`. Runtime row: `{id, source: {value, variable}, destination: {id,
   variableId, attribute}}`, the bindings inline (the parameter-level `Variable` stays empty);
-  designer row `{id, destination: <varId[.attrId]>, source: <varId[.attrId] | literal>}`.
+  designer row `{id, destination: <varId[.attrId]>, source: <varId[.attrId] | literal>}`. The same
+  map is accepted under the property's label, `"params": {"Map Process Variables": {"map": {...}}}`.
+  An EMPTY-string literal fails the designer's check (`REQUIRED`, "Please make sure that the action
+  is defined/configured properly"), so assign a non-empty value instead, for example `'{}'` for a
+  JSON text output (measured 2026-11-19).
 - **Join** - `{"id":"j","action":"Join"}` converges branches (accepts many inputs);
   wire each branch into it, then `j`→stop. Pinned to the flow-control Join template.
+- **An action's error port and its success edge cannot reach the same node.** That is two connections
+  between one pair of nodes, and the BE refuses the save with `Duplicate connection port!`; the builder
+  refuses it first. Route `onError` to its own action (a Node that records the failure) and connect
+  that action to the Join.
 - **Scripting** (verified live 2026-06-29) - inputs inject by index `<%0%>`
   (an array/object injects as a JSON literal, so `const h = <%0%>;` is valid). **A STRING
   injects as a BARE token, not a quoted literal - wrap it yourself: `const s='<%0%>';`.
@@ -209,6 +217,7 @@ set/kept/stale/missing/generic, `areas`, `findings`). Read it back with `process
     `{"action":"Node","params":{"Code":{"template":"return <%0%>.map(x=>x*2);","vars":["arr"]},"Timeout":60,"List Result":{"var":"out"}}}`.
     → **Node is the way to emit a clean typed list/object** (e.g. a chat message array);
     Javascript cannot (it always wraps). Python: `print(v)` → `Output` = `{"result":"<stdout>"}`.
+- **Execute Query to File** - runs a SELECT and streams the first result set into an XLSX or CSV file, with no process variable in between (use it for exports too big for `Execute Query` + `Export To XLSX`). `{"id":"x","action":"Execute Query to File","params":{"Select Database Server":{"credential":"<gid>"},"Query":"SELECT a, b FROM t WHERE c = @customer","Parameters config tab":{"map":{"customer":{"var":"customer"}}},"File format":"CSV","File name":"report","Time Out":0,"Output file":{"var":"report"},"Row count":{"var":"rows"}}}` (`report` is `{"type":"object","model":"File"}`, `rows` an integer). `File format` is `XLSX` or `CSV` (any case, stored upper-case); `Export header`, `Column delimiter` (the text `\t` = tab) and `Compress (zip)` (CSV only) are optional. Bind values with `@name` plus the map, never inline. `Time Out` has no 60..1800 range here: 0 is no limit.
 - **docMap** (Generate Document) - `{"id":"gd","action":"Generate Document","params":{"Select Document Template":"<docId>","Save document as":"2","File Name":"out","HTML string":{"var":"html"}},"docMap":{"<docVarName>":"<procVarName>"}}`
   maps document variables to process variables; run and read `html`/the file output.
 - **Data Store node** (`{"action":"Data Store","params":{"Select Data Store":"<storeId>","Operation":"<op>", …}, "dsMap":{…}, "dsWhere":[…]}`) - row-level ops on a native Data Store. `Operation` is the option **value** (`SelectRows`/`InsertRows`/`UpdateRows`/`DeleteRows`), never the label. Verified live end-to-end (SELECT filters, INSERT writes):

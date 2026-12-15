@@ -184,6 +184,10 @@ sharpens or corrects a rule in `agents/procesio/PROCESIO-BEST-PRACTICES.md` (BP)
 - **Pitfalls:** placeholder-tolerance also hides a variable that was **never bound** (a literal
   `<%name%>` left in the pasted code). After pasting, check that every placeholder became a bound
   variable.
+- **Pitfall (offline harness):** give each offline call its own deep copy of the input rows, as the
+  platform does. A code node that edits a row's nested value in place before its working copy is taken
+  loses that write in PROCESIO (each node receives its own copy), but passes offline when the test shares
+  the objects, because the mutation leaks into the shared state.
 
 ## P14. Layout-tolerant spreadsheet parsing by label
 - **Problem:** tariff or price sheets from third parties move rows and columns between editions.
@@ -232,3 +236,20 @@ sharpens or corrects a rule in `agents/procesio/PROCESIO-BEST-PRACTICES.md` (BP)
 - **Pitfalls:** error-port branches that go straight to a bare Stop have the same problem. Prefer
   "set error → Join → Stop".
 - **Refines BP §5.**
+
+## P18. Demo data that already contains a scheduled job's effects: generate it by running the job
+- **Problem:** a demo often has to open on a state where the daily job has already run today (an alert sent, a
+  contract auto-renewed, an escalation task waiting). Hand-writing those effects into the seed makes the seed and
+  the job disagree the first time either changes, and the presenter's "run the job now" step then does something
+  different from what the screens showed.
+- **Mechanics:** build the seed as the state *before* the job (scenario `pre_job`), run the real job engine on it
+  offline with the demo date and time (the same inlined body the Node action gets, P13), and apply its writes to
+  get the scenario the demo opens on. Store that state plus the exact inverse of the job's writes as a patch, and
+  give the reset process a scenario switch. Two checks come for free: the job on `pre_job` must reproduce the demo
+  state exactly (a golden test of the job), and the job on the demo state must write nothing (its idempotency).
+- **When:** any PoC or test fixture whose screens show the result of scheduled or triggered processing.
+- **Pitfalls:** the job must be deterministic for a given date and time (ids from the current rows, no real clock),
+  and everything date-dependent must read the demo date, never the real one. A reminder that repeats "every day
+  while overdue" breaks the "second run writes nothing" check unless it is deduplicated per object, or per object
+  and day.
+- **NEW.**

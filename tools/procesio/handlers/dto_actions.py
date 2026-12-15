@@ -13,6 +13,7 @@ import argparse
 import functools
 import json
 
+from tools._lib import fileroot
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.dto import framework, registry
 from tools.procesio.errors import UsageError
@@ -120,7 +121,7 @@ def _config_doc(name: str) -> str:
 def _config_args(p: argparse.ArgumentParser, name: str, what: str) -> None:
     doc = _config_doc(name)
     p.add_argument("--config", help=f"{what} as a JSON object." + (f" {doc}" if doc else ""))
-    p.add_argument("--config-file", dest="config_file",
+    p.add_argument("--config-file", type=fileroot.arg, dest="config_file",
                    help="path to a UTF-8 JSON file holding the same config as --config")
 
 
@@ -160,6 +161,28 @@ def _process_create_args(p: argparse.ArgumentParser) -> None:
                    help=_UNDOC_HELP)
 
 
+_DEFAULT_PRIVATE_HELP = (
+    "when the config does not say isPrivate: build a NEW form private (only people signed in "
+    "to its workspace can open it), and on an edit keep what the live form has. Without this "
+    "flag a config that does not say isPrivate gives a form open to anyone. A config that "
+    "says isPrivate is always obeyed")
+
+
+def _form_create_args(p: argparse.ArgumentParser) -> None:
+    _create_args(p, "form")
+    p.add_argument("--default-private", dest="default_private", action="store_true",
+                   help=_DEFAULT_PRIVATE_HELP)
+
+
+def _form_edit_args(p: argparse.ArgumentParser) -> None:
+    _edit_args(p, "form")
+    p.add_argument("--default-private", dest="default_private", action="store_true",
+                   help=_DEFAULT_PRIVATE_HELP)
+
+
+_CREATE_ARGS = {"process": _process_create_args, "form": _form_create_args}
+
+
 def _doc_report(component, ctx, *, enforce: bool):
     """The self-documentation report for the result; with `enforce`, the gate itself (raises
     DocumentationMissing unless --allow-undocumented). None for components without one."""
@@ -184,6 +207,7 @@ def _make_create(component):
         ctx["_force"] = getattr(args, "force", False)
         ctx["_no_types"] = getattr(args, "no_types", False)
         ctx["_allow_undocumented"] = getattr(args, "allow_undocumented", False)
+        ctx["_default_private"] = getattr(args, "default_private", False)
         ctx["_doc"] = {}
         ctx["_build_warnings"] = []   # created before any copy of ctx, so builders share it
         dto = framework.build_dto(component, config, ctx)
@@ -217,6 +241,9 @@ def _make_create(component):
             out["capture"] = resp["_capture"]
         if ctx.get("_public_url"):   # forms with publicUrl: the link record and whether it resolves
             out["public_url"] = ctx["_public_url"]
+        link = component.link(client, verified) if component.link and verified is not None else None
+        if link:
+            out[component.link_key] = link
         if documentation is not None:
             out["documentation"] = documentation
         if component.persist_check and verified is not None:
@@ -237,6 +264,9 @@ def _process_edit_args(p: argparse.ArgumentParser) -> None:
                    help=_UNDOC_HELP + "; also lets an action that changed keep its old description")
 
 
+_EDIT_ARGS = {"process": _process_edit_args, "form": _form_edit_args}
+
+
 def _make_edit(component):
     def func(client, args):
         config = _load_config(args)
@@ -247,6 +277,7 @@ def _make_edit(component):
         ctx["_no_types"] = getattr(args, "no_types", False)
         ctx["_allow_remove"] = getattr(args, "allow_remove", False)
         ctx["_allow_undocumented"] = getattr(args, "allow_undocumented", False)
+        ctx["_default_private"] = getattr(args, "default_private", False)
         ctx["_doc"] = {}
         ctx["_build_warnings"] = []   # created before any copy of ctx, so builders share it
         ctx["_gate_report"] = {}      # the save gate's report, filled by the component's edit
@@ -278,8 +309,14 @@ def _make_edit(component):
                **_shown("result", resp, args)}
         if ctx["_gate_report"]:
             out["validation"] = ctx["_gate_report"]
+        note = component.edit_note(resp) if component.edit_note else None
+        if note:
+            out["versions"] = note
         if ctx.get("_public_url"):   # forms with publicUrl: the link record and whether it resolves
             out["public_url"] = ctx["_public_url"]
+        link = component.link(client, resp) if component.link else None
+        if link:
+            out[component.link_key] = link
         documentation = _doc_report(component, ctx, enforce=False)
         if documentation is not None:
             out["documentation"] = documentation
@@ -355,8 +392,7 @@ def build_actions() -> dict[str, ActionDef]:
 
         out[f"{name}-create"] = ActionDef(
             func=_make_create(comp),
-            add_args=(_process_create_args if name == "process"
-                      else functools.partial(_create_args, name=name)),
+            add_args=_CREATE_ARGS.get(name) or functools.partial(_create_args, name=name),
             needs_client=True,
             description=(
                 # the format pointer first: the generated manual keeps ~160 characters
@@ -380,8 +416,7 @@ def build_actions() -> dict[str, ActionDef]:
         # this action and reads the answer.
         out[f"{name}-edit"] = ActionDef(
             func=_make_edit(comp),
-            add_args=(_process_edit_args if name == "process"
-                      else functools.partial(_edit_args, name=name)),
+            add_args=_EDIT_ARGS.get(name) or functools.partial(_edit_args, name=name),
             needs_client=True,
             description=(
                 f"Edit a PROCESIO {name} (--id; format: tools/procesio/dto/{name}/description.md)"

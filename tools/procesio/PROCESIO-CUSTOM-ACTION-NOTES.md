@@ -60,8 +60,10 @@ from the public docs.
   `NugetPath`, and uploading it again fixes it.
 - ⚠ **An empty input value becomes null before your `Execute` sees it** (Process-Execution
   v0.25.0 TypeConverter, read in the source). For a REQUIRED non-nullable value type (`bool`,
-  `Guid`, an enum) the run fails with "Input 'X' is required but was empty." Declare an
-  optional value-type input nullable (`bool?`, `Guid?`, `MyEnum?`).
+  `Guid`, an enum) the run fails with "Input 'X' is required but was empty." An optional one
+  silently receives `default(T)` (`false`, `Guid.Empty`, `DateTime.MinValue`, the first enum
+  member), so declare an optional `DateTime` / `Guid` / enum input nullable. A check box stays
+  `bool` with `DefaultValue = false`: a `DefaultValue` on `bool?` fails upload (Error 259).
 - **Upload and delete stamp `UpdatedOn` / `UpdatedById`** on the action template.
 - **`Credentials_Rest` uploads no longer fail with `TEMPLATE_ERROR`.** A credential type now
   resolves to its ROOT template. Before v3.0.0 a derived template that kept its parent's `Type`
@@ -93,11 +95,19 @@ both Action-Core tags built from source, a stub HTTP client):
   expect a green upload, then a run-time failure that explains little. That comes from reading
   the source. Nobody uploaded such a package to prod to confirm it, because the store keeps an
   id and version for good.
-- **Which version to use:** the lowest one that has the members the connector needs. On
-  2026-11-04 that is 2.1.0 with Newtonsoft.Json 13.0.4, since every stable service tag still
-  references 2.1.0. A host's version is the `Ringhel.Procesio.Action.Core` reference in its
+- **Which version to use:** the lowest one that has the members the connector needs. Since
+  2026-11-16 the prod hosts hold 2.2.0, so a connector that uses `CredentialDefaults` or
+  `SetBaseUrl` compiles against 2.2.0 and any other stays on 2.1.0 (with Newtonsoft.Json 13.0.4,
+  which both need). A host's version is the `Ringhel.Procesio.Action.Core` reference in its
   `Domain.csproj` at its latest stable tag. On-prem and client installations have their own
   hosts and move on their own schedule.
+- **What the compiler says when the pin is too low** (measured 2026-11-30 with the .NET 10 SDK,
+  both tags built from source): `CredentialDefaults = ...` on an `[FEDecorator]` fails with
+  CS0246 "The type or namespace name 'CredentialDefaults' could not be found", not CS0117, and
+  while it stands the compiler reports nothing from method bodies, so other errors appear only
+  after it is fixed. `Credentials.SetBaseUrl(...)` fails with CS1061. The same code compiles
+  clean against 2.2.0. A fixer that keys on "does not contain a definition for" misses the
+  attribute case.
 
 Action-Core 2.2.0 (tagged 2026-11-03) only adds members, and a 2.1.0 package keeps working on a
 2.2.0 host:
@@ -118,14 +128,33 @@ Action-Core 2.2.0 (tagged 2026-11-03) only adds members, and a 2.1.0 package kee
 On prod since 2026-11-16: Action-Execution v3.2.0, Process-Execution v3.2.0, Web-Api v3.3.0
 (upload codes 270 to 273) and Test-Action v2.2.0 all reference Action-Core 2.2.0
 (`procesio-release core-pins` says `can_move`), and the designer (user-playground v1.117.0+) fills
-the New Credential form from `CredentialDefaults` and filters the dropdown by label. A package built
-on 2.2.0 should therefore load on prod; that is read from the hosts' build files, not yet measured
-with a package. Action-Execution v3.2.0 also ports Process-Execution's HTTP client verbatim, so a
+the New Credential form from `CredentialDefaults` and filters the dropdown by label. Measured
+2026-11-30: a builder-generated package compiled against the published 2.2.0, with `CredentialDefaults`
+on its REST credential, uploaded, came back with `credentialDefaults` on that control in
+`GET /api/Actions/node?getFullAction=true&isCustom=true`, and ran inside a process with exact outputs.
+How date-like strings travel into such an action (the run payload and node literals rewrite an offset
+timestamp, the HTTP client does not) is in `PROCESIO-API-NOTES.md`, 2026-11-16 wave section. Action-Execution v3.2.0 also ports Process-Execution's HTTP client verbatim, so a
 custom action's REST calls follow the same rules as Call API (the credential-origin rule, headers
 reset per request, no `/v1//x` double slash) and an object body is serialized with
 `IgnoreDateSetting`, so date-like strings are sent as written. On-prem hosts move on their own
 schedule. The 2.1-era behaviour is in the Action-Core v2.2.0 part of the v3.1.0 / v3.2.0 wave section
 in `PROCESIO-API-NOTES.md`.
+
+**Upload refuses a bad `CredentialDefaults` (measured on prod 2026-11-30, Web-Api v3.3.0).** Four
+packages compiled against the published Action-Core 2.2.0, each wrong in one way, were refused
+with HTTP 400, and none was installed (the workspace's custom-action list did not change). The
+`target` names the property, and for 272 / 273 also the offending key:
+
+| Code | Package | `value` (after "Class property attributes: FEDecoratorAttribute.CredentialDefaults") | `target` |
+|---|---|---|---|
+| 270 | defaults on a `Text` property | "is only allowed on a credential component." | `Note` |
+| 271 | a nested object as a `properties` value | "is not a JSON object of the expected shape (connectorType, properties) or exceeds 4096 characters." | `Credentials` |
+| 272 | a key the REST template does not have | "names a key that is not a field of the credential template." | `Credentials = NotATemplateField.` |
+| 273 | `Password` in the defaults | "names a protected (secret) field of the credential template; secrets cannot be defaults." | `Credentials = Password.` |
+
+So upload does check the defaults against the template the property resolves to; the builder's own
+validation rule for secret keys only saves the round trip. `procesio customaction-upload` maps all
+four codes to a hint.
 
 ## What upload refuses (measured on prod, 2026-11)
 
@@ -291,11 +320,18 @@ lifecycle you cannot undo.
 |---|---|
 | 100 MB | FTP/sFTP **Download File** |
 | 1 GB | FTP/sFTP **Upload File** |
-| 500 MB (default `maxfilesize`) | form **File Upload** element |
+| 500 MB (default `maxfilesize`) | form **File Upload** element, and files that come from outside the platform (email attachments, SFTP downloads) |
+| 1024 MB (`fileStorageConfig:MaxGeneratedFileSize`) | the OUTPUT file of a built-in action (Export To XLSX / CSV, Execute Query to File, Generate Document and the like), since Process-Execution v3.3.0 (read in source) |
 
-**None of these binds a Custom Action.** No size limit, timeout, memory limit or
-concurrency statement is documented for Custom Actions at all. Measure before quoting a
-figure to anyone.
+Before Process-Execution v3.3.0 an action's output file was compared with the 500 MB `MaxFileSize`; now it is
+compared with `MaxGeneratedFileSize` (1024 MB, overridable by the deployment through
+`PROCESS_EXECUTION_fileStorageConfig__MaxGeneratedFileSize`), and `MaxFileSize` applies only to files from outside the
+platform. The check covers buffered and streamed outputs; a streamed file is cut while it flows and the action fails with
+`File size exceeds the allowed limit for file <name>.` A streamed file is never deduplicated by hash.
+
+**None of these is documented to bind a Custom Action.** No size limit, timeout, memory limit or
+concurrency statement is documented for Custom Actions at all, and whether the custom-action path
+(Action-Execution) has its own output-file check was not read. Measure before quoting a figure to anyone.
 
 ## Measured live (2026-10, Action-Core 2.1.0, `net10.0`, prod)
 
