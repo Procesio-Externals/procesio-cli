@@ -16,7 +16,7 @@ This folder is the plugin: four Agent Skills and the listing icon. It holds only
 The skills work through the `procesio-cli` command line tool and its MCP server. You add the server yourself, so you pick the exact release that runs. With [uv](https://docs.astral.sh/uv/) on the machine:
 
 ```
-claude mcp add procesio -e UV_PYTHON_PREFERENCE=system -- uvx procesio-cli==0.1.6
+claude mcp add procesio -e UV_PYTHON_PREFERENCE=system -- uvx procesio-cli==0.2.0
 ```
 
 `UV_PYTHON_PREFERENCE=system` tells uv to use a Python you already installed. On Windows, that avoids interpreters Smart App Control blocks.

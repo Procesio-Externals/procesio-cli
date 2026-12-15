@@ -9,6 +9,9 @@ there, not here.
 
 ## [Unreleased]
 
+### Changed
+- The Claude Code plugin's README adds the MCP server as `uvx procesio-cli==0.2.0`.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
