@@ -80,3 +80,21 @@ The engine keeps the link from a parent to its current child (and back) in its c
 removed when the child finishes, finishes with errors or is stopped by the user; before, the
 parent's entry was never removed. No API reads it, so instance lists, outputs and counts look the
 same; it only decides where a resumed parent waiting on Call Subprocess continues.
+
+## What a Call Subprocess costs, measured (2026-11-19)
+
+A `Call Subprocess` is not free even when the child does almost nothing: each child is a new instance, and its
+wall time is dominated by the platform's instance set-up, not by the work. Measured on Main-PROD with nine
+three-action children (Query Store → Node → Query Store) called in sequence by one parent: every child took
+0.31–0.54 s wall (`createdOn` → `updatedOn` of its instance) while its billed execution time was 0–90 ms; the
+parent's nine calls added up to about 4.6 s, and restricting each child's write script to the stores it can touch
+changed almost nothing. So:
+
+- Budget about **0.35–0.45 s per Call Subprocess** on a form-facing path, whatever the child does.
+- A chain of more than five or six subprocess calls will not fit a 3-second click. Either fold the steps into
+  fewer processes, or keep the reusable steps and run the chain **asynchronously** from the form (a second native
+  button with `syncRun: false`), following its progress with a cheap synchronous read of a progress table the
+  steps write as they finish. That keeps every step a separate, reusable process (the schedule calls the same
+  chain) and turns the wait into visible progress.
+- Read a child's real cost from its instance list (`list-instances --id <child>`), not from the parent's
+  `timeConsumed`, which leaves the children out.

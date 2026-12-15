@@ -392,6 +392,16 @@ Applies to EVERY field reference: visibility toggles, submit-button hide/show, f
   presence of the approval control, not a configured approver, triggers this). To truly make a form
   public, remove any approval control / assignees / approvers. Verify the actual toggle state in
   the designer, not just the DTO field.
+- **A config that does not say `isPrivate`:** it is built open (`IsPrivate: false`), on a create
+  and on an edit, so a whole-definition edit OPENS a private form whose config leaves the key
+  out. `form-create` / `form-edit --default-private` is the careful default for a caller that
+  must not open a form by omission: a new form is private, and an edit keeps what the live form
+  has. A config that says `isPrivate` is always obeyed.
+- **The link in the answer:** a create and an edit return `form_link`: `url` (the tiny URL when the
+  form has one, else the link by id) and `opens_for` (anyone, signed-in workspace members, or
+  nobody while the form is a draft or disabled). The host is the forms host of the active
+  environment. A profile that names its own Web API host and no forms host gets no `form_link`: the
+  environment's forms host would then belong to another installation.
 - **Render:** create a CustomUrl - `POST /api/CustomUrl/FormTemplate {Type:3, EntityType:1, EntityId, Url}`
   → `tinyUrl`; open **`<forms host>/{tinyUrl}`** (the host is the environment's `forms_base`).
   Config `publicUrl: true | "<slug>"` makes form-create (and form-edit) do it after the save and
@@ -408,8 +418,13 @@ Applies to EVERY field reference: visibility toggles, submit-button hide/show, f
   length. `publicUrl: true` cuts the name-derived slug at a word boundary to fit, and when the
   server still refuses it (as a duplicate or with those words) tries one shorter slug ending in
   the form id's first block, reported as `slug_taken` / `slug_refused`. A slug passed explicitly
-  is never changed; one over 32 characters is refused before the form is saved. The forms host
-  answers 200 for any path; `GET <web api>/{tinyUrl}` is what proves a tiny URL (200 + the form, 404 when unknown).
+  is never changed; one over 32 characters is refused before the form is saved. The
+  name-derived slug folds diacritics to the base letter ("Înscriere" gives `inscriere`, ß gives
+  `ss`) instead of dropping the letter, and never equals `api`, `internal` or `health`: those
+  get `-form` appended (`api-form`), and an explicit one is refused. The server itself accepts
+  them as a form's slug (measured on production, 2026-11-30); the rule is the tool's, because
+  the Web API's anonymous launch routes skip exactly those words as a first path segment. The
+  forms host answers 200 for any path; `GET <web api>/{tinyUrl}` is what proves a tiny URL (200 + the form, 404 when unknown).
 - **Deleting a form does not delete its public link** (measured on production, 2026-11-30).
   `DELETE /api/FormTemplate/{id}` leaves the CustomUrl record in place: it still reads back with
   `GET /api/CustomUrl/FormTemplate/{formId}`, its slug stays taken in the workspace (a later form

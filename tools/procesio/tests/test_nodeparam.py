@@ -579,7 +579,7 @@ def test_handler_variable_set_default_accepts_clear_alone(monkeypatch):
          "isList": False, "defaultValue": "stale"}]}
 
     class _Client:
-        def get(self, path):
+        def get(self, path, query=None):
             return flow
 
     monkeypatch.setattr(nodeparams, "_validate", lambda c, f: (True, None))
@@ -604,7 +604,7 @@ def test_handler_variable_set_default_rejects_clear_with_a_value():
         {"id": "v", "name": "eventId", "type": 20, "defaultValue": "stale"}]}
 
     class _Client:
-        def get(self, path):
+        def get(self, path, query=None):
             return flow
 
     args = SimpleNamespace(id="p1", variable="eventId", value="x", value_file=None,

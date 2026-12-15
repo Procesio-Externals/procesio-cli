@@ -136,5 +136,5 @@ def build_actions(reserved: set[str] | None = None) -> dict[str, ActionDef]:
         if bad:
             desc += f"  (note: spec params {bad} reachable via `request`)"
         out[name] = ActionDef(func=func, add_args=add_args, needs_client=True,
-                              description=desc)
+                              description=desc, route=(method, path))
     return out

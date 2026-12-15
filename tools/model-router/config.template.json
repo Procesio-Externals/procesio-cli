@@ -1,0 +1,8 @@
+{
+  "comment": "TEMPLATE (framework file, no user data). Copy to context-state-knowledge/config/model-router/config.json to change the policy. families: your own models, first match wins before the built-in ones; match is a regular expression on the lower-cased id, level is light, standard, strong or frontier. kinds: the level of a kind of work. enabled: false switches the Claude Code hook off.",
+  "enabled": true,
+  "families": [
+    {"match": "my-company-small", "provider": "my-gateway", "level": "light"}
+  ],
+  "kinds": {}
+}

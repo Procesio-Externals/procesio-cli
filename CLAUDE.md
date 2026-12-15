@@ -68,6 +68,22 @@ and the verify gate. Before building or changing a process, read
 `python scripts/run-agent.py procesio verify --process-id <id>` - a process that
 validates is not the same as a process that runs.
 
+## Sub-agents
+
+A sub-agent runs on the cheapest model that does its task, and never above the main thread's. In
+Claude Code a hook (`.claude/settings.json` -> `scripts/hook-subagent-model.py`) sets the model of
+every launch that does not name one, so leave `model` out unless you know better, and give the
+agent a title that says what kind of work it is ("Find ...", "Implement ...", "Review ..."). Any
+other driver asks once for all of them:
+
+```bash
+python scripts/run-tool.py model-router plan --main-model <your model id> --host <host> --tasks '[{"title": "..."}]'
+```
+
+A handful of calls is done inline: an agent starts by reading the context you already have. Give
+every agent a check its result must pass, and keep what cannot be undone, or that other people see,
+with the main thread.
+
 ## Adding a tool
 
 1. Create `tools/<name>/` with a `tool.yaml`, an entrypoint, and a `README.md`.
@@ -88,6 +104,7 @@ gone by the next one.
 
 - **connector-builder** — build a PROCESIO custom action / connector from API docs; generate a .nupkg connector for PROCESIO from documentation; create / run / drive an AI Connector Builder build; approve / revise the plan / regenerate files / download the connector artifact; edit the connector builder's prompts / spec modules / examples (improve generation) → `connector-builder create-build --api-url <docs-url> --user-requirements '...'   (then gather / answer / approve-plan / approve-generate / download-artifact)`
 - **framework-map** — regenerate / rebuild the framework map or the agents-and-tools visualization; update the framework HTML with the new tools / agents / mechanics; refresh the agents and tools diagram / presentation page; which tools or agents changed / still need an RO translation; build the bilingual framework map (EN/RO) → `framework-map build   (dry-run counts + untranslated: framework-map check)`
+- **model-router** — which model should this sub-agent run on / pick a model for a subagent; use a cheaper model for simple subtasks / save tokens with sub-agents; choose between opus, sonnet and haiku (or gpt sol, terra, luna) for a task; ce model folosesc pentru sub-agenți / alege modelul pentru un subtask; which models does the sub-agent policy know / change the level of a model or a kind of work → `model-router pick --main-model claude-opus-5-5 --host claude-code --task "Find where webhooks are created" (several at once: plan --tasks '[{"title":"..."}]'; a vendor's list: --available a,b,c or --provider openai; the scale: levels)`
 - **mysql** — run a MySQL query; query a MySQL / MariaDB database; read a table from MySQL; list MySQL tables or columns → `mysql query --profile default --sql "SELECT * FROM issues LIMIT 10"`
 - **procesio** — procesio; run a procesio process; launch procesio process; procesio workspace; procesio api; list procesio processes; procesio instance; trigger procesio flow; procesio endpoint; export procesio; procesio export; import procesio / import a .procesio bundle; duplicate a process / copy a process / clone a process; delete a process / form / document / webhook / credential; validate a process (correctness oracle); test a credential connection / test a custom action; upload / install / delete / list a custom action (.nupkg connector); download a flow-instance file (Generate-Document output); layout / re-lay-out a process canvas; read or inspect a flow graph; what is this process for / read a process's documented purpose, action purposes and canvas areas; which processes in this workspace are undocumented / map a workspace I do not know; see a process in the designer / screenshot a process canvas / check how the areas and actions look; embed a procesio form in a website / another web app / a portal; procesio form sdk / embed code for a form / iframe a procesio form; list forms / list documents; get or toggle a process; AI Decisional; switch procesio environment / work on PROCESIO Main-QA / Main-DEV / a client env; list / add / set the default procesio environment (<Client>-<ENV>); bind a credential to an environment; run procesio against QA / DEV / staging / a client installation; send a PDF for signature to an outside signer (no PROCESIO account) / public signing envelope; void or read a public envelope → `procesio list-processes   (run and get the outputs: procesio run-process --id <id> --payload '{...}' --synchronous --timeout 120; without --synchronous it only starts the run and returns an instanceId)`
 - **sqlserver** — run a SQL Server query; query a SQL Server / MSSQL database; read a table from SQL Server; list SQL Server tables or columns → `sqlserver query --profile default --sql "SELECT TOP 10 * FROM dbo.Customer"`

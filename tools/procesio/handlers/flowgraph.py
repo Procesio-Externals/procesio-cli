@@ -17,8 +17,9 @@ import re
 import sys
 from pathlib import Path
 
+from tools._lib import fileroot
 from tools.procesio.actiondef import ActionDef
-from tools.procesio import errors
+from tools.procesio import errors, processread
 from tools.procesio.flowmodel import read_bundle, read_flow
 from tools.procesio.flowmodel.inspect import inspect as _inspect
 from tools.procesio.handlers.common import add_profile_arg
@@ -52,6 +53,8 @@ def _fetch_live(args, resource_id: str, route: str = "/api/Projects/", client=No
                                 environment=getattr(args, "environment", None))
         if getattr(args, "workspace_id", None):
             client.workspace_id = args.workspace_id
+    if route == "/api/Projects/":
+        return processread.read(client, resource_id, getattr(args, "version", None))
     return client.get(f"{route}{resource_id}")
 
 
@@ -68,8 +71,10 @@ def _load_in(value: str, args=None, client=None) -> str:
                 "JSON; save the flow first (get-projects-by-id) or use an action that reads "
                 "live processes")
         return json.dumps(_fetch_live(args, pid, client=client))
+    if fileroot.active() and value.lstrip()[:1] in ("{", "["):
+        return value        # raw JSON is never a path: it is not judged as one under a file root
     try:
-        p = Path(value)
+        p = fileroot.resolve(value)
         if p.exists() and p.is_file():
             return p.read_text(encoding="utf-8")
     except OSError:
@@ -123,9 +128,14 @@ def load_flow(value: str, args=None, client=None, opt: str = "--in") -> dict:
         f"or the GET /api/Projects/{{id}} envelope {{\"flow\": ...}}. Got: {got}")
 
 
+def _version_arg(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--version", help="with a process id: " + processread.VERSION_HELP)
+
+
 def _in_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--in", dest="in_path", required=True, help=_IN_HELP)
+    _version_arg(p)
     p.add_argument("--flow-id", dest="flow_id",
                    help="which flow when the bundle has more than one")
     p.add_argument("--resource-map", dest="resource_map", action="store_true",
@@ -142,6 +152,7 @@ def read_flow_graph(args) -> dict:
 def _inspect_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--in", dest="in_path", required=True, help=_IN_HELP)
+    _version_arg(p)
     p.add_argument("--flow-id", dest="flow_id",
                    help="which flow when the bundle has more than one")
 
@@ -157,9 +168,10 @@ def _digest_args(p: argparse.ArgumentParser) -> None:
                    help="a flow JSON / API envelope / .procesio bundle file, OR a directory of them "
                         "(every *.json is read; subprocess targets resolve to titles across the set), "
                         "OR the id (GUID) of a live process, read from the workspace")
-    p.add_argument("--out", dest="out_dir",
+    _version_arg(p)
+    p.add_argument("--out", type=fileroot.arg, dest="out_dir",
                    help="write one <slug>.md per flow + INDEX.md here; omit to return the Markdown inline")
-    p.add_argument("--names", dest="names",
+    p.add_argument("--names", type=fileroot.arg, dest="names",
                    help="optional JSON file {guid: display name} for ids outside the flows "
                         "(credentials, forms, data models)")
 
@@ -177,7 +189,7 @@ def flow_digest(args) -> dict:
     if pid is not None:
         flows = _d.unwrap(_fetch_live(args, pid))
     else:
-        src = Path(args.in_path)
+        src = fileroot.resolve(args.in_path)
         paths = sorted(src.glob("*.json")) if src.is_dir() else [src]
         if not paths:
             raise errors.UsageError(f"--in {args.in_path}: no .json files")
@@ -221,7 +233,7 @@ def _form_digest_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--processes", dest="processes",
                    help="directory of process JSON (API envelope / flow) to name RUN_PROCESS targets "
                         "and their variables, OR comma-separated live process ids")
-    p.add_argument("--out", dest="out_dir",
+    p.add_argument("--out", type=fileroot.arg, dest="out_dir",
                    help="write <slug>.md + <slug>/ (scripts, global form.js/form.css) per form and "
                         "FORM-PROCESS-MAP.md here; omit to return the Markdown inline")
 
@@ -244,7 +256,7 @@ def form_digest(args) -> dict:
                 if f.get("id"):
                     processes[f["id"]] = f
     elif args.processes:
-        for p in sorted(Path(args.processes).glob("*.json")):
+        for p in sorted(fileroot.resolve(args.processes).glob("*.json")):
             try:
                 for f in _d.unwrap(json.loads(p.read_text(encoding="utf-8"))):
                     if f.get("id"):
@@ -257,7 +269,7 @@ def form_digest(args) -> dict:
         forms.append((_fd.unwrap(_fetch_live(args, form_id, "/api/FormTemplate/")), {}))
         paths = []
     else:
-        src = Path(args.in_path)
+        src = fileroot.resolve(args.in_path)
         paths = ([p for p in sorted(src.glob("*.json")) if not p.name.endswith(".code.json")]
                  if src.is_dir() else [src])
         if not paths:

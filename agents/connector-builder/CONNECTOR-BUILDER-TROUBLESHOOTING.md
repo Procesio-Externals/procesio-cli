@@ -8,7 +8,7 @@ Everything a session needs to actually RUN the build → test-in-PROCESIO → fi
 |---|---|---|
 | Build the connector (whole pipeline) | **`connector-builder` tool** | `run-tool.py connector-builder <action>` — create-build, gather, answer, approve-plan/revise-plan, approve-generate/regenerate-file, validate-*, retry, override-stage, download-artifact, logs, get-issue, knowledge-* |
 | Know what to run next | **this agent** | `run-agent.py connector-builder next-step --build-id <ID>` (reads live state, incl. compile-failure triage) |
-| Review generated C# for SDK correctness | **`procesio-custom-actions` skill** | it is the authority on decorators/IAction/credentials/limits — read it before judging generated code or writing knowledge corrections |
+| Review generated C# for SDK correctness | **`procesio-custom-actions` skill** | it is the authority on decorators/IAction/credentials/limits — read it before judging generated code or writing knowledge corrections: `python scripts/get-skill.py procesio-custom-actions --content` (bundled in `skills/`, copied from the builder repo; see `skills/README.md`) |
 | Install the `.nupkg` into PROCESIO | **`procesio` tool** | `run-tool.py procesio customaction-upload --file <nupkg>` → actionId; `customaction-list`; `customaction-delete --id <actionId>` |
 | Test the action inside PROCESIO | **`procesio` agent** | `run-agent.py procesio verify --process-id <ID>` and its build-and-test playbook (`run-agent.py procesio guidance`) — it owns the PROCESIO-side testing method |
 | Tune the builder itself (systemic) | **`connector-builder` tool** knowledge-* | edit `prompt` / `spec_module` / `example` / `validation_rule` / `clarification`, then `reload-config` |

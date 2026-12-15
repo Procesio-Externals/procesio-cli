@@ -31,6 +31,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from tools._lib import fileroot
 from tools.procesio import errors
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.handlers.common import add_profile_arg
@@ -115,7 +116,7 @@ def _wait_args(p: argparse.ArgumentParser) -> None:
 def _ask_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--message", help="the chat turn to send")
-    p.add_argument("--message-file", help="UTF-8 file holding the chat turn (avoids shell quoting)")
+    p.add_argument("--message-file", type=fileroot.arg, help="UTF-8 file holding the chat turn (avoids shell quoting)")
     p.add_argument("--session-id", help="continue this conversation (default: a new one)")
     _wait_args(p)
 
@@ -144,7 +145,7 @@ def aat_ask(client, args, *, sleep=time.sleep, clock=time.monotonic) -> dict:
 def _goal_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--goal", help="the goal for the autonomous run")
-    p.add_argument("--goal-file", help="UTF-8 file holding the goal")
+    p.add_argument("--goal-file", type=fileroot.arg, help="UTF-8 file holding the goal")
     p.add_argument("--session-id", help="run inside this conversation (default: a new one)")
     p.add_argument("--max-steps", type=int, help="override the default cap on planner steps")
     _wait_args(p)

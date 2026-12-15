@@ -149,6 +149,14 @@ one above passed.
   inline secrets, parity).
 - `python scripts/run-agent.py procesio checklist` - the full structured checklist.
 
+**Process versions (Web-Api v3.4.0, on production since 2026-12-10).** Once a process has an ACTIVE version,
+every trigger and a plain run use that version, a plain read of the process answers it, and an edit only
+changes the draft (`GET api/Projects/{id}?draft=true`, `PUT api/Projects`). So a run made to check an edit
+proves nothing unless it runs the draft (`POST api/Projects/{id}/instances/publish/{processId}` runs the
+draft; the version id runs that version), and a read-modify-write that reads without `draft=true` replaces the
+draft with the active design. Say which version a check ran. Setting a version active changes what live callers
+run: ask first. Contract: `tools/procesio/PROCESIO-API-NOTES.md`, section "v3.4.0 / v3.5.0 production wave".
+
 `verify` cannot drive a real browser, so the forms/webhook/E2E steps below stay
 manual - it names them in `manual_checks` precisely so they are not forgotten.
 

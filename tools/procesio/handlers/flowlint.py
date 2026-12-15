@@ -44,6 +44,7 @@ from __future__ import annotations
 import argparse
 import re
 
+from tools.procesio import processread
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.client import VARIABLES_ONLY
 from tools.procesio.flowmodel import docs
@@ -265,7 +266,7 @@ def _template_sidepanel_ids(client, captions: dict | None = None) -> dict:
 
 
 def flow_lint(client, args) -> dict:
-    resp = client.get(f"/api/Projects/{args.id}")
+    resp = processread.read_draft(client, args.id)
     flow = resp.get("flow", resp) if isinstance(resp, dict) else resp
     captions: dict = {}
     tmpl_sp = _template_sidepanel_ids(client, captions)
@@ -274,7 +275,7 @@ def flow_lint(client, args) -> dict:
     def target_vars_of(fid: str) -> dict:
         if fid not in cache:
             try:
-                r = client.get(f"/api/Projects/{fid}", VARIABLES_ONLY)
+                r = processread.read_as_caller(client, fid, VARIABLES_ONLY)
                 f = r.get("flow", r) if isinstance(r, dict) else r
                 cache[fid] = {v["id"]: v for v in f.get("variables") or []}
             except Exception:  # noqa: BLE001 - unreadable target -> can't assert its contract

@@ -1,11 +1,12 @@
 """procesio tool entrypoint - action dispatch over the PROCESIO Web API.
 
-Dual auth (API key OR username/password -> Bearer) with a multi-credential
-profile store; a generic `request` action covering every documented endpoint;
+Auth by API key, username/password (cookie session) or a host-supplied bearer token,
+with a multi-credential profile store; a generic `request` action covering every documented endpoint;
 curated read/run actions for the common surface.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -14,7 +15,13 @@ FRAMEWORK_ROOT = TOOL_ROOT.parents[1]
 # .venv layout is per-OS: Scripts/python.exe on Windows, bin/python everywhere else.
 _VENV_PY = (FRAMEWORK_ROOT / ".venv" / "Scripts" / "python.exe" if sys.platform == "win32"
             else FRAMEWORK_ROOT / ".venv" / "bin" / "python")
-if _VENV_PY.exists() and Path(sys.executable).resolve() != _VENV_PY.resolve():
+# Run again under the framework's .venv, but only as the program. An import must never start a
+# process or end the one that imports: a library caller (a hosted server, a script, a test) would
+# otherwise be replaced by the CLI run with ITS arguments, and with none it exits 0 having done
+# nothing. AAT_NO_VENV_REEXEC switches it off for a host that runs this file as the program under
+# an interpreter it chose itself.
+if (__name__ == "__main__" and not os.environ.get("AAT_NO_VENV_REEXEC")
+        and _VENV_PY.exists() and Path(sys.executable).resolve() != _VENV_PY.resolve()):
     import subprocess
     sys.exit(subprocess.run([str(_VENV_PY), __file__, *sys.argv[1:]]).returncode)
 
@@ -23,8 +30,9 @@ import argparse  # noqa: E402
 if str(FRAMEWORK_ROOT) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_ROOT))
 
+from tools._lib import fileroot  # noqa: E402
 from tools._lib.io import emit, fail  # noqa: E402
-from tools.procesio import errors  # noqa: E402
+from tools.procesio import errors, links  # noqa: E402
 from tools.procesio.actiondef import ActionDef  # noqa: E402
 from tools.procesio.client import ProcesioClient  # noqa: E402
 
@@ -70,10 +78,11 @@ def collect_actions() -> dict[str, ActionDef]:
         form_replica, form_signing, form_signing_public,
         form_update, formprocess, generic,
         layout, usageguide,
-        process_docs, process_layout, process_naming, process_screenshot, processes,
+        process_docs, process_layout, process_naming, process_screenshot, process_versions, processes,
+        ui_screenshot,
         profile_admin,
         flowlint, fevalidate, nodeparams, resource_ops, schedules, sqlactions, transport,
-        aat,
+        aat, audit,
     )
     # Curated / management actions: ergonomic, hand-written, well-tested.
     curated: dict[str, ActionDef] = {}
@@ -88,6 +97,8 @@ def collect_actions() -> dict[str, ActionDef]:
     curated.update(catalog.ACTIONS)
     curated.update(transport.ACTIONS)
     curated.update(schedules.ACTIONS)
+    # Entity Audit Log (team workspaces): workspace log, per-resource history, CSV export.
+    curated.update(audit.ACTIONS)
     # PROCESIO AI (dashboard assistant, AAT): send a turn / goal, wait, measure.
     curated.update(aat.ACTIONS)
     # Data Store: user-defined dynamic tables — metadata + row CRUD + CSV jobs.
@@ -107,10 +118,14 @@ def collect_actions() -> dict[str, ActionDef]:
     curated.update(layout.ACTIONS)
     # Live process ops that pair with layout: duplicate a process; re-lay-out in place.
     curated.update(process_layout.ACTIONS)
+    # Saved versions of a process, and which one its callers run.
+    curated.update(process_versions.ACTIONS)
     # Documented intent of a process / a whole workspace (purpose, action purposes, areas).
     curated.update(process_docs.ACTIONS)
     # See a live process in the Process Designer (headless, the profile's own sign-in).
     curated.update(process_screenshot.ACTIONS)
+    # Any other app page (Document Designer, Form Designer, a list), the same sign-in.
+    curated.update(ui_screenshot.ACTIONS)
     # Press Save / Publish on a live form in the Form Designer (the profile's own sign-in).
     curated.update(form_designer.ACTIONS)
     # What a web page needs to embed a form with the PROCESIO form SDK.
@@ -164,6 +179,15 @@ ACTIONS = collect_actions()
 
 
 def dispatch(action: str, argv: list[str], *, client_builder=None) -> dict:
+    """Run one action in this process and return its result.
+
+    Under a file root (AAT_FILE_ROOT, tools/_lib/fileroot.py) the path arguments are confined
+    while they are parsed, and a file the result names is named relative to the root: a hosted
+    caller can use that name, and it says nothing about the host's disk."""
+    return fileroot.relative_names(_dispatch(action, argv, client_builder=client_builder))
+
+
+def _dispatch(action: str, argv: list[str], *, client_builder=None) -> dict:
     if action not in ACTIONS:
         raise errors.UsageError(
             f"unknown action: {action}. Known: {', '.join(sorted(ACTIONS))}"
@@ -181,7 +205,7 @@ def dispatch(action: str, argv: list[str], *, client_builder=None) -> dict:
         wsid = getattr(parsed, "workspace_id", None)
         if wsid:
             client.workspace_id = wsid   # per-call active-workspace override
-        return defn.func(client, parsed)
+        return links.attach(action, parsed, client, defn.func(client, parsed), defn.route)
     return defn.func(parsed)
 
 

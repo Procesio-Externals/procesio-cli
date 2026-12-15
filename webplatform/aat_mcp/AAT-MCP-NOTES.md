@@ -296,7 +296,7 @@ Rules that matter when touching it:
   changed anything reads those. Inferring it from a tool's name and the layout of its
   arguments stops working the moment the names are typed.
 - **An argument the tool does not declare is an error**, with the valid ones beside it.
-  The public surface drops such an argument; there the caller is a stranger. Here the
+  The chat surface drops such an argument; there the caller is a stranger. Here the
   caller has the schema, and a dropped argument hides a mistake it should correct.
 - **Unknown setting, generic surface.** A typo in `AAT_MCP_SURFACE` must leave the
   assistant with the tools it had.
@@ -376,14 +376,20 @@ other. `test_chat_surface.py` asserts all of this by parsing the AST.
   the consolidation that guidance recommends (one `schedule_event` rather than find-slot
   + book). Consolidation needs composition logic in the surface layer and its own tests.
 
+The chat surface is served over stdio, on the caller's own machine. It is not what a
+hosted instance serves: that one has a surface of its own (below).
+
+
 ## Status
 
 Spec 02 (B1) transport + surface AND spec 03 (B2) reversibility gate: built +
 unit-tested (19 tests) + wire-tested (send refused on plain tool, executes on
 confirmed). Tool names dropped the `aat_` prefix (opencode re-adds it → clean
-`aat_run_tool`). Pending: live opencode action-count/gate check in the browser, and
-HTTP transport (spec 05).
+`aat_run_tool`). Pending: live opencode action-count/gate check in the browser.
+
+HTTP transport (spec 05): built (`http_server.py`), legacy era only (see "Protocol eras").
 
 Dual-era negotiation for MCP 2026-07-28 (`protocol.py`): built, unit-tested
 (`tests/test_protocol.py`), and checked live with Claude Code in both negotiation modes
 (default `initialize`, and `MCP_PROTOCOL_NEGOTIATION=auto` via `server/discover`).
+

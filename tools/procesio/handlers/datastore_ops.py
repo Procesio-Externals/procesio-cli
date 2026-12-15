@@ -53,6 +53,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from tools._lib import fileroot
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.client import parse_json_arg
 from tools.procesio.errors import ProcesioAPIError, UsageError
@@ -337,10 +338,35 @@ def _list_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--search", help="filter by name (searchName), if supported")
 
 
+def _datastore_list_args(p: argparse.ArgumentParser) -> None:
+    _list_args(p)
+    p.add_argument("--brief", action="store_true",
+                   help="each Data Store as id, name, description, its own column names and its "
+                        "key columns, instead of the full column definitions (ids, data types, "
+                        "system columns) and the audit fields. datastore-get-data-model gives "
+                        "one store's full columns")
+
+
+def _brief_store(store: dict) -> dict:
+    """One Data Store of the list, reduced to what picks it and what its rows hold."""
+    own = [c for c in store.get("columns") or []
+           if isinstance(c, dict) and not c.get("isSystemColumn")]
+    out = {"id": store.get("id"), "name": store.get("name")}
+    if store.get("description"):
+        out["description"] = store["description"]
+    out["columns"] = [c.get("name") for c in own]
+    out["primaryKey"] = [c.get("name") for c in own if c.get("isPrimaryKey")]
+    return out
+
+
 def datastore_list(client, args) -> dict:
     q = {"pageNumber": args.page, "pageItemCount": args.page_size,
          "searchName": args.search}
-    return {"result": client.get("/api/DataStore", q)}
+    res = client.get("/api/DataStore", q)
+    if getattr(args, "brief", False) and isinstance(res, dict) and isinstance(res.get("pageItems"), list):
+        res = {**res, "pageItems": [_brief_store(s) if isinstance(s, dict) else s
+                                    for s in res["pageItems"]]}
+    return {"result": res}
 
 
 def datastore_list_restricted(client, args) -> dict:
@@ -483,7 +509,7 @@ def _export_download_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="data store id (dataStoreId)")
     p.add_argument("--job-id", dest="job_id", required=True, help="CSV export jobId")
-    p.add_argument("--out", required=True, help="local path to write the CSV to")
+    p.add_argument("--out", type=fileroot.arg, required=True, help="local path to write the CSV to")
 
 
 def datastore_export_download(client, args) -> dict:
@@ -500,7 +526,7 @@ def datastore_export_download(client, args) -> dict:
 def _import_start_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="data store id (dataStoreId)")
-    p.add_argument("--file", required=True, help="local CSV file to import")
+    p.add_argument("--file", type=fileroot.arg, required=True, help="local CSV file to import")
 
 
 def datastore_import_start(client, args) -> dict:
@@ -543,8 +569,9 @@ ACTIONS = {
         func=datastore_get, add_args=_id_args, needs_client=True,
         description="Get a data store's metadata (GET /api/DataStore/{id})."),
     "datastore-list": ActionDef(
-        func=datastore_list, add_args=_list_args, needs_client=True,
-        description="List data stores (GET /api/DataStore)."),
+        func=datastore_list, add_args=_datastore_list_args, needs_client=True,
+        description="List data stores (GET /api/DataStore). --brief for id, name and column "
+                    "names only."),
     "datastore-list-restricted": ActionDef(
         func=datastore_list_restricted, add_args=add_profile_arg, needs_client=True,
         description="List data stores the caller is restricted to (GET /api/DataStore/restricted)."),

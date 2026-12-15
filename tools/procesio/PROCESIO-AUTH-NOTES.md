@@ -266,7 +266,42 @@ mode: the 200 body then carries `access_token` / `refresh_token` / `expires_in`
 (1800) instead of setting cookies, and `Authorization: Bearer <access_token>`
 authenticates Web-API calls normally (verified live). PROCESIO's own API
 documentation recommends this style for integrations and reserves the cookie path
-for the official SPA. This tool still uses the cookie flow - switching is a
+for the official SPA. This tool still uses the cookie flow for `userpass` - switching is a
 migration to make deliberately, not a bug fix - but the option is real and
 carries no extra dependency.
+Since Web-Api v3.5.0 a bearer token is accepted only from a client on the server's allowed list (see Auth mode 3).
+
+## Auth mode 3 - bearer (a token handed in by a host)
+
+A `bearer` profile authenticates with `Authorization: Bearer <access token>`, plus
+`workspaceid` when the profile or `--workspace-id` names one. It exists for a host that
+already holds a user's access token - the OAuth-mode MCP server, which exchanges the
+token its client sent for a short-lived Web-API token (RFC 8693) - and runs the tool on
+that user's behalf.
+
+- **Never send `x-requested-by` with it.** That header switches the Web API to cookie
+  mode; a Bearer call carrying it is treated as a browser session.
+- **Not storable.** `add-credential` refuses the type. The blob arrives only through an
+  environment credential backend (`env` / `file`): `{"type": "bearer", "token": ..,
+  "workspace_id"?, "web_base"?, "expires_at"?}`.
+- **No re-authentication.** There is nothing to log in with. A 401 or 403 is final and
+  raises `BearerRejected` (a `ProcesioAPIError`), classified `auth_expired` (401) or
+  `forbidden` (403). The host may obtain a new token and retry once; the tool does not.
+  `request_bytes` raises it too, since its callers read the status themselves.
+- **What the Web API checks.** The token is introspected per request (no cache), so an
+  expired one is refused on the next call; its claims must include `typ = Bearer`, `azp`,
+  `email`, `preferred_username`, `created_timestamp` and `otp_enabled` (without the last,
+  a workspace that requires two-factor answers 406). The workspace is a request header,
+  not a claim: membership is checked per request.
+- **Only listed clients are accepted (Web-Api v3.5.0, read in source).** After introspection the Web API checks the
+  token's `azp` against `BearerClients:AllowedClients` (shipped list: `procesio-ui`, `procesio-mcp-server`). A token
+  from any other client answers **403** `Unauthorized` and clears the cookies, so a 403 with a valid, unexpired token
+  can mean "this client is not allowed", not a missing permission. A token with no `azp` is refused with
+  `USER_CLIENT_NOT_FOUND`, and an `azp_param` header supplied by the caller no longer stands in for it. An inactive
+  token still gets 401 first. An empty list switches the check off (a warning is logged at start). `userpass` logs in
+  with `client_id=procesio-ui`, which is on the list. `BearerClients:McpClients` (shipped: `procesio-mcp-server`) marks
+  the client the hosted MCP server exchanges the user's token into; for those calls the admin mode header `prc-admin`
+  is ignored, the audit log records the auth method `Mcp`, and `api/aat/tool-credentials` is refused.
+- **Redaction.** `token` is a secret field: `public_view` shows `has_token` only, and no
+  error detail carries a request header.
 

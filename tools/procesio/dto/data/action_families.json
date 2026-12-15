@@ -35,6 +35,7 @@
     "Execute Query": {"family": "integration", "desc": "SQL SELECT"},
     "Execute Query V1": {"family": "integration", "desc": "SQL SELECT (v1)"},
     "Execute Query V2": {"family": "integration", "desc": "SQL SELECT (v2)"},
+    "Execute Query to File": {"family": "integration", "desc": "SQL SELECT streamed to an XLSX/CSV file"},
     "Execute Command": {"family": "integration", "desc": "SQL non-query (INSERT/UPDATE/DELETE)"},
     "Execute Command V1": {"family": "integration", "desc": "SQL non-query (v1)"},
     "Send Email": {"family": "integration", "desc": "SMTP email"},

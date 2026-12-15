@@ -754,9 +754,55 @@ fine on the public forms host from form-level code. The rules that made it work:
   from a hidden `srcdoc` iframe (the way the renderer runs it), the iframe cloned twice to prove that
   a re-trigger installs nothing twice, and the paragraph's `innerHTML` replaced to prove the
   re-attach. Then open the minted URL headless and check that `.x-mount .<root>` exists.
+- **Prefix the app's own selectors with its root id (seen 2026-11-23).** A reset written as
+  `#app-root button { background: none }` has specificity (1,0,1). It beats every `.component`
+  rule (0,1,0), so styled buttons lose their colours and white-on-white text disappears. Write
+  the component rules as `#app-root .component` (a build step can prefix every top-level
+  selector that starts with the app's class prefix), or write the reset with `:where()`.
 
 ## Drag-and-drop reordering with SortableJS in a React page (measured 2026-11-29)
 
 - Let Sortable move the DOM node, then put the node back in `onEnd` (remove it, then `from.insertBefore(item, from.children[oldIndex])`) and replay the move as a state change. If the node stays where Sortable left it, React and the DOM disagree on the next render.
 - Parent rows with children: one Sortable on the `<table>` with `draggable: 'tbody.group'` (each group is a `<tbody>`), and one per `<tbody>` with `draggable: 'tr.child'`. A parent then moves with its children, and a child moves only among its siblings.
 - Set `forceFallback: true`. Sortable then works with pointer events instead of HTML5 drag, and a test driver reproduces a drag with stepped mouse moves (`page.mouse.move(x, y, steps=20)` between `down` and `up`). Playwright's `drag_and_drop` did not move a native HTML5 Sortable item.
+
+## A real-time multiplayer app on saved queries (verified live 2026-11-23)
+
+A two-player turn-based game ran on a public form with no server of its own. The Data Store
+held the state, saved form queries ([`../PROCESIO-FORM-QUERIES-NOTES.md`](../PROCESIO-FORM-QUERIES-NOTES.md))
+were the API, and each browser polled. Each query takes about 100 ms. Polling every 350 ms
+while waiting for the other side, the opponent saw a move 0.35 to 0.95 s after it was made, and
+the player who moved saw it at once (the move is drawn before the write returns). The same shape
+fits anything where people take turns: quizzes, votes, approvals done together, board games.
+
+- **Identity is a token, checked in SQL.** A query on a public form runs as the owner and trusts
+  nothing it is sent. Keep a sessions table (random token -> user key). Every query starts with
+  `SET @me = (SELECT UserKey FROM <sessions> WHERE Token = @token AND ExpiresAt > UTC_TIMESTAMP() LIMIT 1);`
+  and every write carries `@me IS NOT NULL AND <@me owns this row>` in its `WHERE`. A user key the
+  browser sends is never trusted. Hash passwords in SQL (`SHA2(CONCAT(salt, @pw), 256)`), with the
+  browser sending a SHA-256 of the password rather than the password itself.
+- **Turn order and races: a version guard in the `WHERE`.** A move is
+  `UPDATE ... SET Ply = Ply + 1, ... WHERE Key = @k AND Ply = @ply AND <it is @me's turn>`, followed in
+  the same call by the `SELECT` of the row. The browser compares the returned `Ply` with what it
+  expected. A stale tab, a double click or a move out of turn changes nothing, and the page redraws
+  from the returned row.
+- **Side effects that must happen once (scores, ratings): a nonce plus a flag.** The statement that
+  ends the game also writes a nonce the browser sent. The scoring statements match on that nonce
+  and on `Rated = 0`, and a last statement sets `Rated = 1`. A retry of the same call, or a second
+  client ending the game at the same moment, then scores nothing a second time. There are no
+  transactions, so each statement has to be safe on its own.
+- **Results the server cannot compute: let the other side confirm.** SQL cannot validate a chess
+  move. Each client replays the move list with the same rules engine. A result claimed by one side
+  becomes final when the other side confirms it, or after a timeout if that side never comes back.
+  An illegal move in the list marks the game disputed and unscored.
+- **Polling rhythm.** Poll fast only when it is the other side's turn (about 350 ms) and slowly on
+  your own turn (1.5 s), in the lobby (2.5 s) and in a hidden tab (4 s or more). Do not poll while a
+  write is in flight, or an older snapshot will undo the move just drawn. Redraw only when a
+  version column changes.
+- **Live updates also need presence.** Update a `LastSeen` column from the poll query at most every
+  10 s (`WHERE LastSeen < UTC_TIMESTAMP() - INTERVAL 10 SECOND`) and show anyone seen in the last
+  45 s as online.
+- **Do not reach for a process here.** A process round trip is about 1 s, and starting one from
+  the page needs the hidden-button bridge ([06](06-PROCESS-INTEGRATION.md)). Use a process only for
+  what a query cannot do. Mail is the usual case, and there the mail must be built from stored rows
+  on the server, never from text the page sends.

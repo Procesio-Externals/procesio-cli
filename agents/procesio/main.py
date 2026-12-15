@@ -7,6 +7,7 @@ executable side of the build-and-test playbook in this folder.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -15,7 +16,13 @@ FRAMEWORK_ROOT = AGENT_ROOT.parents[1]
 # .venv layout is per-OS: Scripts/python.exe on Windows, bin/python everywhere else.
 _VENV_PY = (FRAMEWORK_ROOT / ".venv" / "Scripts" / "python.exe" if sys.platform == "win32"
             else FRAMEWORK_ROOT / ".venv" / "bin" / "python")
-if _VENV_PY.exists() and Path(sys.executable).resolve() != _VENV_PY.resolve():
+# Run again under the framework's .venv, but only as the program. An import must never start a
+# process or end the one that imports: a library caller (a hosted server, a script, a test) would
+# otherwise be replaced by the CLI run with ITS arguments, and with none it exits 0 having done
+# nothing. AAT_NO_VENV_REEXEC switches it off for a host that runs this file as the program under
+# an interpreter it chose itself.
+if (__name__ == "__main__" and not os.environ.get("AAT_NO_VENV_REEXEC")
+        and _VENV_PY.exists() and Path(sys.executable).resolve() != _VENV_PY.resolve()):
     import subprocess
     sys.exit(subprocess.run([str(_VENV_PY), __file__, *sys.argv[1:]]).returncode)
 

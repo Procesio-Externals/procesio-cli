@@ -27,6 +27,20 @@ A `RUN_PROCESS` event on a control's trigger ([01](01-ANATOMY.md) §6):
 **`syncRun: true` holds the line open** until the process finishes - verified live
 across a multi-second external API call.
 
+**Pinned versions (2026-12-15).** The public form host runs form-runtime v1.35.0, which pins ui-builder
+1.52.0; the designer's form preview (user-playground v1.119.0) pins ui-builder 0.203.0. Timing and
+ordering therefore follow the host, and the preview can differ from it.
+
+**After-submit events and the thank-you message: coming with form-runtime v1.36 (ui-builder 1.53.0), not on
+production yet (read in source, release candidate).** Today the form fires its `FORM_AFTER_SUBMIT` events
+(and an approval element's after-approve / after-reject events) when it shows the message, without waiting.
+In v1.36 the runtime locks the form after the save, runs each after-submit group and waits for it, and only
+then shows the message and posts the embed `submit` event. An event chain waits for each event; a
+`RUN_PROCESS` that is the last event of a group and runs asynchronously counts as done once launched; a
+synchronous process holds the message until it ends. While a submit is under way the page asks before it is
+left and a banner asks the visitor to keep the page open. A form that relies on an after-submit event
+finishing after the thank-you shows will change order. Re-read this note when v1.36 reaches the public host.
+
 **`syncRun: false` launches without waiting, but the chain still waits for the result**
 (measured 2026-11-30 on forms.procesio.app, form-runtime 1.34.0: a click chain of async RUN_PROCESS (a 6 s Node) -> MAP reading its output -> script stamping the time, twice). The launch answered in about 75 ms; the MAP and the script ran only
 at about 6.6 s, right after the runtime's one `GET .../variables` read, and both saw the output;
@@ -152,6 +166,21 @@ script-driven call including the 560 ms debounce wait takes about 1.0 s. Five si
 calling at the same time: p50 1.0 s, p90 1.1 s. The host form may be hidden with
 `display:none` (a full-page app drawn over it): the script still writes the hidden fields and
 clicks the hidden button.
+
+**A process a page runtime starts on purpose, safely (verified live 2026-11-23).** For a full-page
+app that needs one process (sending an invitation mail), keep three hidden inputs and one hidden
+RUN_PROCESS button (`syncRun: true`, two inputs, one output mapped back to the third input). The
+runtime clears the output field, writes the inputs, waits 650 ms, clicks, and polls the output
+field until the process writes its status there (`sent` / `skipped`). A whole round trip with a
+Query Store, a Node and Send Email took a few seconds. Do not let the page choose what the process
+does: the page first stores the request with a saved query (the recipient on the user's own row,
+plus a random one-time ticket), and the process only receives the row key and the ticket. Its
+Query Store consumes the ticket and reads the stored row in one call:
+`UPDATE ... SET Ticket = CONCAT('sent:', @t) WHERE Key = @k AND Ticket = @t; SET @n = ROW_COUNT(); SELECT ... WHERE Key = @k AND @n = 1`.
+`ROW_COUNT()` works in a Query Store script. A replayed ticket returns no row, the mail Node then
+returns an empty recipient, and a Decisional skips Send Email. The mail is built from stored data
+only, with every stored text HTML-escaped, so the button cannot be used to send arbitrary mail from
+your SMTP account.
 
 **Mapping the signed-in user into a process input.** The run button's input row can take the
 viewer's id from the instance tree (`instance.currentUser.id`); the renderer fills it from the

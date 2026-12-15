@@ -75,3 +75,28 @@ def test_the_tool_resolves_what_the_bridge_wrote(monkeypatch, tmp_path):
         assert form_code_keys.key_for(None) == PASSPHRASE
     finally:
         creds.reset_backend()
+
+
+# --- the installation's public hosts -------------------------------------------------------------
+
+def _bearer_profile(monkeypatch, **settings):
+    for setting in bridge._PUBLIC_HOST_ENV.values():
+        monkeypatch.delenv(setting, raising=False)
+    for setting, value in settings.items():
+        monkeypatch.setenv(setting, value)
+    secrets: dict = {}
+    bridge._procesio_bearer_profile(_Manifest(), "token", secrets)
+    return json.loads(secrets["procesio"]["cred-platform"])
+
+
+def test_the_forms_host_reaches_the_tool_when_the_deployment_names_it(monkeypatch):
+    profile = _bearer_profile(monkeypatch, AAT_PROCESIO_FORMS_BASE=" https://forms.example.test/ ")
+    assert profile["forms_base"] == "https://forms.example.test"
+    assert "app_base" not in profile
+
+
+@pytest.mark.parametrize("value", ["", "   ", "(BNS.FormsHost)", "forms.example.test"])
+def test_a_forms_host_that_is_not_an_address_is_not_passed_on(monkeypatch, value):
+    """An unset setting, or a deployment placeholder nobody replaced: the tool then gives no
+    link, which is what an unknown host calls for."""
+    assert "forms_base" not in _bearer_profile(monkeypatch, AAT_PROCESIO_FORMS_BASE=value)

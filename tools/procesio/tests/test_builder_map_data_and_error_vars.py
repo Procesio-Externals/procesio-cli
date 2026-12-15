@@ -128,7 +128,9 @@ def _error_config():
                 {"id": "keep", "action": "Map Data",
                  "mapData": {"errText": {"var": "call_error", "path": ["message"]},
                              "err": {"var": "call_error"}}}],
-            "edges": [["start", "call"], ["call", "keep"], ["keep", "stop"]]}
+            # only the error port reaches `keep`: with the success edge there too, the
+            # platform refuses the save ("Duplicate connection port!", measured 2026-12-15)
+            "edges": [["start", "call"], ["call", "stop"], ["keep", "stop"]]}
 
 
 def test_an_on_error_variable_binds_in_the_same_config():

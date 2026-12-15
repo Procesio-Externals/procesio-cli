@@ -31,7 +31,8 @@ from __future__ import annotations
 import argparse
 import copy
 
-from tools.procesio import config
+from tools._lib import fileroot
+from tools.procesio import config, processread
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.client import parse_json_arg
 from tools.procesio.errors import ProcesioAPIError, UsageError
@@ -140,7 +141,7 @@ def _rename_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--id", required=True, help="process (project) id whose actions to rename")
     p.add_argument("--map", help='id → name map as JSON: {"<action-id>": "New name", ...}. '
                                  "A unique id PREFIX is accepted in place of a full id.")
-    p.add_argument("--map-file", dest="map_file",
+    p.add_argument("--map-file", type=fileroot.arg, dest="map_file",
                    help="path to a JSON file holding the same id → name map")
     p.add_argument("--no-validate", dest="no_validate", action="store_true",
                    help="skip the runtime validator (POST /api/Projects/validate); the designer "
@@ -157,7 +158,7 @@ def rename_actions(client, args) -> dict:
     ws = client.workspace_id
     mapping = _load_map(args)
     try:
-        res = client.get(f"/api/Projects/{args.id}")
+        res = processread.read_draft(client, args.id)
     except ProcesioAPIError as e:
         raise UsageError(f"could not read process {args.id} (workspace {ws}): {e.details}")
     flow = res.get("flow") if isinstance(res, dict) and "flow" in res else res
@@ -186,7 +187,7 @@ def rename_actions(client, args) -> dict:
         return {"result": {**summary, "validated": validated, "saved": False}}
 
     def _refetch():
-        r = client.get(f"/api/Projects/{args.id}")
+        r = processread.read_draft(client, args.id)
         return r.get("flow") if isinstance(r, dict) and "flow" in r else r
     guard = guard_unchanged(_refetch, flow, force=args.force)   # abort if it moved since read
     try:

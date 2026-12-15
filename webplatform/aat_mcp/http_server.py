@@ -9,8 +9,13 @@ the server replies with application/json. Notifications (no id) get 202 Accepted
 tenant). GET returns 405 (no server-initiated stream is needed for these tools).
 
 Run:  python webplatform/aat_mcp/http_server.py --host 0.0.0.0 --port 8901 [--token X]
-Auth: if --token or AAT_MCP_HTTP_TOKEN is set, requests must send
-      `Authorization: Bearer <token>` (use for any non-loopback bind).
+Auth: AAT_MCP_AUTH picks the mode; any other value stops the server at start.
+      static (the default): if --token or AAT_MCP_HTTP_TOKEN is set, requests must send
+        `Authorization: Bearer <token>` (use for any non-loopback bind).
+      oauth: the PROCESIO-hosted public instance. Each request carries a user's access token,
+        verified against the issuer; the public surface is served (public_server.py, from
+        public_surface.yaml; http_oauth.py documents the mode). A static token or a service
+        code is refused in this mode, so the two cannot be mixed.
 Metrics: if AAT_METRICS_PORT is set, a second listener on that port serves Prometheus text at
       /metrics, without authentication and with nothing else on it (metrics.py). Unset or 0 = off.
 Logs: stderr. One access line per request, except an answered GET /health. One `[aat-mcp] call`
@@ -38,6 +43,7 @@ import turn_token as turn_token_reader  # noqa: E402
 
 PATH = "/mcp"
 HEALTH_PATH = "/health"  # what the liveness and readiness probes ask for
+AUTH_MODES = ("static", "oauth")
 
 
 def _mcp_tool_names() -> frozenset:
@@ -80,11 +86,15 @@ def _log_uncaught(source: str):
     return hook
 
 
-def _asked_for(message) -> tuple:
+def _asked_for(message, names: frozenset | None = None, target_of=None) -> tuple:
     """What one JSON-RPC message asks for, as the access line may show it: the method, and for a
     tool call the MCP tool, then the tool or agent and the action it names. Names only - cut and
     put on one line like every name on a log line - and never another argument: `args`, a search
-    text or a payload can hold what the user wrote."""
+    text or a payload can hold what the user wrote.
+
+    `names` and `target_of` describe the tools being served; the default is platform_server's."""
+    names = _mcp_tool_names() if names is None else names
+    target_of = platform_server.target_of if target_of is None else target_of
     if not isinstance(message, dict):
         return ("?",)
     method = server.bridge._field(message.get("method")) or "?"
@@ -93,10 +103,10 @@ def _asked_for(message) -> tuple:
     params = message.get("params") if isinstance(message.get("params"), dict) else {}
     arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
     tool = params.get("name")
-    known = isinstance(tool, str) and tool in _mcp_tool_names()
+    known = isinstance(tool, str) and tool in names
     out = [method, tool if known else "other"]
     # A named tool says in its declaration what it runs; a generic one is told in its arguments.
-    declared = platform_server.target_of(tool) if known else None
+    declared = target_of(tool) if known else None
     if declared is not None:
         target, action = declared
     else:
@@ -113,6 +123,14 @@ def _asked_for(message) -> tuple:
 def _make_handler(token: str | None):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+
+        # The tools this handler serves, for the access line and the metric labels. A subclass
+        # that serves another list (http_oauth.py) overrides both.
+        @staticmethod
+        def _served_names() -> frozenset:
+            return _mcp_tool_names()
+
+        _served_target_of = staticmethod(platform_server.target_of)
 
         def log_message(self, fmt, *args):  # every line of this handler goes through here
             _log(fmt % args)
@@ -243,7 +261,8 @@ def _make_handler(token: str | None):
             try:
                 batch = msg if isinstance(msg, list) else [msg]
                 # For the access line, written when the answer is sent.
-                self._asked = ([_asked_for(m) for m in batch], named, started)
+                self._asked = ([_asked_for(m, self._served_names(), self._served_target_of)
+                                for m in batch], named, started)
                 responses = []
                 is_initialize = False
                 for m in batch:
@@ -253,7 +272,7 @@ def _make_handler(token: str | None):
                         is_initialize = True
                     # Legacy era only: modern Streamable HTTP requires the Mcp-Method / Mcp-Name
                     # header rules, which this transport does not implement.
-                    with metrics.mcp_request(m, _mcp_tool_names()) as seen:
+                    with metrics.mcp_request(m, self._served_names()) as seen:
                         resp = seen.response = platform_server.handle(m, modern=False)
                     if resp is not None:
                         responses.append(resp)
@@ -283,11 +302,23 @@ def main() -> int:
     # Before anything can fail: what nobody catches is written as one line, in the chosen format.
     sys.excepthook = _log_uncaught("aat-mcp-http")
     threading.excepthook = _log_uncaught("aat-mcp-http")
-    httpd = _Server((a.host, a.port), _make_handler(a.token or None))
-    _log(f"listening on http://{a.host}:{a.port}{PATH} (auth: {'on' if a.token else 'off'}, "
-         f"surface: {platform_server.MODE}, {len(platform_server.TOOLS)} tools)",
-         fields={"Host": a.host, "Port": a.port, "Auth": bool(a.token),
-                 "Surface": platform_server.MODE, "Tools": len(platform_server.TOOLS)})
+    mode = (os.environ.get("AAT_MCP_AUTH") or "static").strip().lower()
+    if mode not in AUTH_MODES:
+        _log(f"AAT_MCP_AUTH must be one of {', '.join(AUTH_MODES)}", level=runtime_log.ERROR)
+        return 2
+    handler = None
+    if handler is None:
+        if mode != "static":
+            _log(f"AAT_MCP_AUTH={mode} is not available in this build", level=runtime_log.ERROR)
+            return 2
+        handler = _make_handler(a.token or None)
+        auth = "on" if a.token else "off"
+        surface_name, tool_count = platform_server.MODE, len(platform_server.TOOLS)
+    httpd = _Server((a.host, a.port), handler)
+    _log(f"listening on http://{a.host}:{a.port}{PATH} (auth: {auth}, "
+         f"surface: {surface_name}, {tool_count} tools)",
+         fields={"Host": a.host, "Port": a.port, "Auth": auth != "off",
+                 "Surface": surface_name, "Tools": tool_count})
     # After the port is bound, and in the background: the health probe answers at once, and the
     # first tool call does not start the registry scan itself.
     server.bridge.warm_registry()

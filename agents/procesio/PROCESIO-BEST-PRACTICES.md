@@ -179,7 +179,9 @@ equals the control's binding `name`**. Open `https://forms.procesio.app/{tinyUrl
 and the control renders with `<value>`. The match is on the config `name` (field/binding
 name), NOT the DOM `id`/`name` (empty on the rendered input). Unmatched params are ignored.
 Undocumented by PROCESIO, but confirmed live (form with `cod`+`apartament` controls opened
-at `?cod=TEST123&apartament=27` → both pre-filled).
+at `?cod=TEST123&apartament=27` → both pre-filled). Percent-encode a value that holds `&` (`%26`) or `+`
+(`%2B`): from form-runtime v1.35.0 (2026-12-10) it arrives whole, on v1.34.0 it was cut at the `&` and a `+`
+became a space (read in source).
 
 Use it to **seed a form from a per-record link**: give each record a stable, URL-safe token,
 name a control after the query key, distribute `…?token=<value>`. Then a form event (e.g.

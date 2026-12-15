@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 
+from tools._lib import fileroot
 from tools.procesio import swagger
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.client import parse_json_arg
@@ -54,11 +55,11 @@ def _request_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--path", required=True,
                    help="endpoint path, e.g. /api/Projects or /api/Projects/{id}")
     p.add_argument("--query", help="query params as a JSON object")
-    p.add_argument("--query-file", dest="query_file",
+    p.add_argument("--query-file", type=fileroot.arg, dest="query_file",
                    help="path to a UTF-8 JSON file for the query params "
                         "(use instead of --query to avoid shell JSON-quoting issues)")
     p.add_argument("--body", help="request body as JSON (object or array)")
-    p.add_argument("--body-file", dest="body_file",
+    p.add_argument("--body-file", type=fileroot.arg, dest="body_file",
                    help="path to a UTF-8 JSON file for the request body "
                         "(use instead of --body for large payloads like full flow DTOs)")
 

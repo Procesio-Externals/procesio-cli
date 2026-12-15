@@ -15,14 +15,17 @@ def test_topics_present():
         "forms-motion", "forms-process", "forms-deploy", "forms-pitfalls", "forms-redesign",
         "patterns", "patterns-processes", "patterns-forms", "patterns-integrations",
         "patterns-database", "patterns-optimizing",
-        "process-config", "form-config"}
+        "process-config", "form-config", "webhook-config", "document-config",
+        "datatype-config"}
 
 
 def test_each_topic_loads_real_content():
     for t in knowledge.topics():
         doc = knowledge.load(t)
         assert doc["content"].strip(), f"{t} empty"
-        assert Path(doc["source"]).exists()
+        # a path inside the repository, never the absolute one of the machine that answered
+        assert not Path(doc["source"]).is_absolute() and "\\" not in doc["source"]
+        assert (knowledge.REPO_ROOT / doc["source"]).exists()
         assert doc["topic"] == t
 
 
@@ -109,3 +112,106 @@ def test_implementation_patterns_carry_no_workspace_data():
         assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", text), t
         assert not re.search(r"[\w.-]+@[\w-]+\.[a-z]{2,}", text), t
         assert not re.search(r"(?i)password\s*=|pwd=\w", text), t
+
+
+# --- reading a topic by section ----------------------------------------------------------------
+
+_DOC = """# Title
+
+Intro line.
+
+## First
+
+alpha
+
+```
+## not a heading
+```
+
+## Second: recipes
+
+beta
+
+### Recipe one
+
+one
+
+### Recipe two
+
+two
+"""
+
+
+def test_sections_split_on_headings_and_skip_code_fences():
+    intro, found = knowledge.sections(_DOC)
+    assert intro.startswith("# Title") and "Intro line." in intro
+    assert [(s["id"], s["title"]) for s in found] == [("1", "First"), ("2", "Second: recipes")]
+    assert "## not a heading" in found[0]["text"]
+    assert [(p["id"], p["title"]) for p in found[1]["parts"]] == [("2.1", "Recipe one"),
+                                                                 ("2.2", "Recipe two")]
+    assert intro + "".join(s["text"] for s in found) == _DOC        # nothing lost, nothing twice
+
+
+def test_pick_by_number_by_part_and_by_heading_text():
+    assert [s["id"] for s in knowledge.pick(_DOC, "2, 1")] == ["2", "1"]
+    (part,) = knowledge.pick(_DOC, "2.2")
+    assert part["text"].startswith("### Recipe two") and "one" not in part["text"]
+    assert knowledge.pick(_DOC, "recipes")[0]["id"] == "2"
+    with pytest.raises(KeyError):
+        knowledge.pick(_DOC, "9")
+    assert knowledge.pick(_DOC, "Recipe")[0]["id"] == "2"       # a section and its own parts
+    with pytest.raises(KeyError, match="4 headings"):
+        knowledge.pick(_DOC, "r")
+
+
+def test_every_topic_splits_without_losing_a_byte():
+    for t in knowledge.topics():
+        content = knowledge.load(t)["content"]
+        intro, found = knowledge.sections(content)
+        assert intro + "".join(s["text"] for s in found) == content, t
+        for sec in found:
+            if sec["parts"]:
+                assert sec["text"].endswith("".join(p["text"] for p in sec["parts"])), (t, sec["id"])
+
+
+def test_no_part_a_caller_can_ask_for_is_larger_than_a_chapter_used_to_be():
+    """The point of sections: the largest piece a caller must take in one answer. Measured
+    before sections existed, the largest topic was 70 KB."""
+    worst = 0
+    for t in knowledge.topics():
+        for row in knowledge.outline(knowledge.load(t)["content"])["sections"]:
+            worst = max([worst] + ([p["bytes"] for p in row["parts"]] if row.get("parts")
+                                   else [row["bytes"]]))
+    assert worst < 16_000, worst
+
+
+def _run(**kw):
+    import argparse
+    from agents.procesio.handlers import guidance
+    base = {"topic": "all", "section": None, "outline": False, "outline_over": None}
+    return guidance._guidance(argparse.Namespace(**{**base, **kw}))
+
+
+def test_the_action_serves_an_outline_then_the_sections_asked_for():
+    mapped = _run(topic="forms-pitfalls", outline=True)
+    assert "content" not in mapped and mapped["bytes"] > 60_000
+    assert mapped["sections"] and "section" in mapped["hint"]
+    first = mapped["sections"][0]["section"]
+    doc = _run(topic="forms-pitfalls", section=first)
+    assert doc["sections"][0]["section"] == first
+    assert len(doc["content"].encode()) < mapped["bytes"]
+
+
+def test_outline_over_maps_only_the_topics_larger_than_the_limit():
+    assert "content" not in _run(topic="forms-pitfalls", outline_over=30_000)
+    assert "content" in _run(topic="forms", outline_over=30_000)
+    assert "content" in _run(topic="forms-pitfalls", outline_over=30_000, section="1")
+
+
+def test_a_section_that_does_not_exist_answers_with_the_ones_that_do():
+    from agents._lib.errors import AgentError
+    with pytest.raises(AgentError) as e:
+        _run(topic="forms", section="99")
+    assert e.value.code == "unknown_section"
+    with pytest.raises(AgentError):
+        _run(topic="all", outline=True)

@@ -221,7 +221,7 @@ def test_a_tool_with_a_shape_topic_tells_the_caller_to_load_it():
             assert topic in tool["description"] and guidance in tool["description"], spec["name"]
             assert topic in tool["inputSchema"]["properties"][name]["description"], spec["name"]
             assert topic in offered and topic in built[guidance]["description"], topic
-    assert seen == 4
+    assert seen == 10
 
 
 def test_the_platform_s_own_format_is_not_offered_as_a_config():
@@ -245,7 +245,17 @@ def test_the_definitions_stay_small_enough_to_send_with_every_request():
     """Every definition rides in every model request. The limit is a prompt to ask whether a
     new tool earns its place, not a number that is right for ever: raise it when the list
     grows by a choice, and never to let a tool in unasked."""
-    assert len(json.dumps(platform_server.TYPED_TOOLS)) < 45_000
+    # 46,000 since the self-test gate and the audit got a tool each: the build guidance tells
+    # every caller to run both, and a caller of named tools could reach neither.
+    # 62,000 since schedules, webhooks, data models, document templates, the row and column
+    # changes of a Data Store, and the copy, rename and stop of a process got named tools:
+    # they were asked for by name, because a model finds an action behind run_tool late or
+    # not at all, and a caller of the public server cannot reach one there. The two lists of
+    # credential names came with them: an action that connects somewhere takes a credential id.
+    # 66,000 since process versions (2026-12): an edit changes the draft and callers run the active
+    # version, so a caller that can edit but not list, save and activate can never put an edit in
+    # use, and one that cannot run the draft tests the old version.
+    assert len(json.dumps(platform_server.TYPED_TOOLS)) < 66_000
 
 
 # --- gate 2: snapshot ---------------------------------------------------------------------
@@ -386,6 +396,51 @@ def test_an_exposed_name_that_differs_from_the_flag_is_mapped_back(ran):
     platform_server.call_typed("procesio_get_instance_status", {"id": "i-1", "process_id": "p-1"})
     assert ran.calls[0][3] == {"in": "p-1"}
     assert ran.calls[1][3] == {"id": "i-1", "flow-template-id": "p-1"}
+
+
+def test_the_stop_of_an_instance_names_the_instance_and_its_process(ran):
+    platform_server.call_typed("procesio_stop_instance", {"instance_id": "i-1", "process_id": "p-1"})
+    assert ran.calls == [("tool", "procesio", "stop-instance", {"id": "i-1", "flow-template-id": "p-1"})]
+
+
+def test_a_schedule_is_created_from_an_object_with_its_cron_beside_it(ran):
+    payload = {"name": "Nightly", "targetProcess": "p-1", "processInputs": []}
+    platform_server.call_typed("procesio_create_schedule", {
+        "payload": payload, "cron": "0 6 * * *", "timezone": "Europe/Bucharest"})
+    assert ran.calls == [("tool", "procesio", "create-schedule", {
+        "payload": payload, "cron": "0 6 * * *", "timezone": "Europe/Bucharest"})]
+
+
+def test_a_schedule_is_turned_on_or_off_with_one_of_two_words():
+    built = {t["name"]: t for t in platform_server.TYPED_TOOLS}
+    active = built["procesio_set_schedule_status"]["inputSchema"]["properties"]["active"]
+    assert active["enum"] == ["true", "false"]
+
+
+def test_rows_are_never_updated_without_a_condition(ran):
+    """The action takes the conditions as optional and refuses at run time. The tool asks for
+    them in its schema, so a call without one never starts."""
+    built = {t["name"]: t for t in platform_server.TYPED_TOOLS}
+    assert set(built["procesio_update_data_store_rows"]["inputSchema"]["required"]) == {
+        "id", "values", "filters"}
+    out, is_error = platform_server.call_typed("procesio_update_data_store_rows",
+                                               {"id": "ds-1", "values": {"Status": "Done"}})
+    assert is_error and not ran.calls
+
+
+@pytest.mark.parametrize("tool, action", [
+    ("procesio_create_webhook", "webhook-create"), ("procesio_edit_webhook", "webhook-edit"),
+    ("procesio_create_data_model", "datatype-create"), ("procesio_edit_data_model", "datatype-edit"),
+    ("procesio_create_document_template", "document-create"),
+    ("procesio_edit_document_template", "document-edit")])
+def test_a_whole_definition_writer_answers_with_an_outline(ran, tool, action):
+    """The saved object is not sent back: the caller wrote it, and it can be large."""
+    arguments = {"config": {"name": "x"}}
+    if "edit" in tool:
+        arguments["id"] = "r-1"
+    platform_server.call_typed(tool, arguments)
+    assert ran.calls[0][:3] == ("tool", "procesio", action)
+    assert ran.calls[0][3]["brief"] is True and ran.calls[0][3]["config"] == {"name": "x"}
 
 
 def test_a_structured_argument_reaches_the_bridge_as_it_was_given(ran):
@@ -601,6 +656,16 @@ def test_a_tool_can_declare_its_own_cap(ran):
     assert "truncated" not in payload
     payload, _ = platform_server.call_typed("procesio_list_workspaces", {})
     assert payload["truncated"] is True
+
+
+def test_a_cut_result_keeps_the_link_to_what_the_call_made(ran):
+    link = {"kind": "process", "id": "x", "path": "/admin/process/designer/x"}
+    ran.answer = {"ok": True, "data": {"link": link, "rows": ["x" * 100] * 1000}}
+    payload, is_error = platform_server.call_typed("procesio_list_processes", {})
+    assert not is_error and payload["truncated"] is True and payload["link"] == link
+    ran.answer = {"ok": True, "data": {"rows": ["x" * 100] * 1000}}
+    payload, _ = platform_server.call_typed("procesio_list_processes", {})
+    assert payload["truncated"] is True and "link" not in payload
 
 
 def test_an_irreversible_target_is_refused_even_if_it_was_declared(ran, monkeypatch):

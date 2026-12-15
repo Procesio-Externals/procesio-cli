@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 
+from tools.procesio import processread
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.client import VARIABLES_ONLY
 from tools.procesio.errors import ProcesioAPIError, ValidationBlocked
@@ -49,7 +50,7 @@ def _subprocess_resolver(client):
     def resolve(fid: str) -> dict:
         if fid not in cache:
             try:
-                r = client.get(f"/api/Projects/{fid}", VARIABLES_ONLY)
+                r = processread.read_as_caller(client, fid, VARIABLES_ONLY)
                 f = r.get("flow", r) if isinstance(r, dict) else r
                 cache[fid] = {v["id"]: v for v in (f.get("variables") or [])}
             except Exception:  # noqa: BLE001 - unreadable target: can't assert its contract
@@ -193,7 +194,7 @@ def designer_lint(client, flow: dict) -> list[dict]:
 
     def target_vars_of(fid: str) -> dict:
         try:
-            r = client.get(f"/api/Projects/{fid}", VARIABLES_ONLY)
+            r = processread.read_as_caller(client, fid, VARIABLES_ONLY)
             f = r.get("flow", r) if isinstance(r, dict) else r
             return {v["id"]: v for v in f.get("variables") or []}
         except Exception:  # noqa: BLE001 - unreadable target -> can't assert its contract
@@ -294,6 +295,8 @@ def record_save(result: dict, saved: dict) -> dict:
     result["stamped"] = saved["stamped"]
     if "readback_error" in saved:
         result["readback_error"] = saved["readback_error"]
+    if saved.get("versions"):          # an active version: what was changed is not what callers run
+        result["versions"] = saved["versions"]
     result["put"] = True
     return result
 
@@ -321,7 +324,10 @@ def pre_save_validate(client, dto: dict, *, force: bool = False,
         return report
     if blocked and not force:
         n_fe = fe["error_count"]
-        n_be = len(be.get("errors") or []) if be.get("valid") is False else 0
+        # the back end answers one text for a structural refusal ("Duplicate connection port! ...")
+        # and a list for the per-action ones: a text is one error, not one per character
+        errors = be.get("errors") or []
+        n_be = 0 if be.get("valid") is not False else 1 if isinstance(errors, str) else len(errors)
         raise ValidationBlocked(
             f"Save blocked by validation: {n_fe} designer (front-end) error(s), "
             f"{n_be} back-end error(s). Fix them, or pass --force to override.", report)
@@ -340,7 +346,7 @@ def _args(p: argparse.ArgumentParser) -> None:
 
 
 def process_fe_validate(client, args) -> dict:
-    resp = client.get(f"/api/Projects/{args.id}")
+    resp = processread.read_draft(client, args.id)
     flow = resp.get("flow", resp) if isinstance(resp, dict) else resp
     fe = run_fe_validation(client, flow, include_types=not args.no_types)
     out = {"id": args.id, "title": flow.get("title") or flow.get("Title"),
@@ -417,9 +423,12 @@ def save_flow(client, flow: dict, *, flow_id: str, valid: bool, layout: bool | N
     from tools.procesio.dto.process import baseline
     baseline.record(flow)              # what each action does, as documented now (best effort)
     try:
-        stored = client.get(f"/api/Projects/{flow_id}")
+        stored = processread.read_draft(client, flow_id)
         f = stored.get("flow", stored) if isinstance(stored, dict) else stored
         out["isValid"] = f.get("isValid") if isinstance(f, dict) else None
+        note = processread.after_edit(f)
+        if note:
+            out["versions"] = note
     except Exception as e:  # noqa: BLE001 - the PUT landed; only the read-back failed
         out["isValid"] = None
         out["readback_error"] = str(e)

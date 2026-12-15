@@ -33,6 +33,7 @@ import re
 import uuid
 from pathlib import Path
 
+from tools._lib import fileroot
 from tools._lib import creds
 from tools.procesio import config
 from tools.procesio.actiondef import ActionDef
@@ -439,7 +440,7 @@ def _create_args(p: argparse.ArgumentParser, with_name: bool = True) -> None:
     p.add_argument("--element-id", dest="element_id",
                    help="the document-signing element: its uuid, `name` or `id` config; optional "
                         "when the form has one")
-    p.add_argument("--pdf", required=True, help="the PDF to sign (at most 10 MB)")
+    p.add_argument("--pdf", type=fileroot.arg, required=True, help="the PDF to sign (at most 10 MB)")
     p.add_argument("--first-name", dest="first_name", required=True,
                    help="the signer's first name (stamped by a PRINTED_NAME spot)")
     p.add_argument("--last-name", dest="last_name", required=True, help="the signer's last name")
@@ -447,7 +448,7 @@ def _create_args(p: argparse.ArgumentParser, with_name: bool = True) -> None:
                                    "nobody outside the workspace)")
     if with_name:
         p.add_argument("--name", help="document name (default: the PDF's file name)")
-    p.add_argument("--spots-file", dest="spots_file",
+    p.add_argument("--spots-file", type=fileroot.arg, dest="spots_file",
                    help="JSON array of spots for the one signer ({type: SIGNATURE|PRINTED_NAME|"
                         "DATE_SIGNED, page, x, y, w, h} as page fractions); without spots the "
                         "signer places the signature")

@@ -265,17 +265,42 @@ def _request_key(turn_token: str) -> ProcesioKey:
         "generate one in the AI assistant settings first."))
 
 
-def _request_tool_credentials(key: ProcesioKey, template_id: str, host: str | None) -> ToolCredentials:
-    """The key's user's credentials of one template, optionally only those on `host`."""
+def fetch_tool_credentials_bearer(token: str, template_id: str, host: str | None,
+                                  workspace_id: str | None = None) -> ToolCredentials:
+    """A tool's credentials read with an exchanged Web-Api token (the public server). Not cached
+    here: the token itself is cached by token_exchange, and a call of the public server is not
+    part of a turn.
+
+    The endpoint is [SecureHttpRequest], so it also needs this service's prc-code. The public
+    instance is deployed without one, on purpose: a pod that anyone on the internet can call holds
+    no internal service credential. There the answer is a refusal, and only the tools that
+    authenticate with the exchanged token itself (the procesio tool) run."""
+    if not configured():
+        return ToolCredentials(message=(
+            "This server does not read stored PROCESIO credentials: it runs only the tools that "
+            "work with the user's own sign-in. Do not retry this tool here."))
+    headers = {"Authorization": f"Bearer {token}"}
+    if workspace_id:
+        headers["workspaceId"] = workspace_id
+    return _request_tool_credentials(None, template_id, host, auth=headers)
+
+
+def _request_tool_credentials(key: ProcesioKey | None, template_id: str, host: str | None,
+                              auth: dict | None = None) -> ToolCredentials:
+    """The key's user's credentials of one template, optionally only those on `host`. `auth`
+    replaces the key headers when the caller authenticates another way (a bearer token)."""
     url = _base() + _TOOL_ROUTE + urllib.parse.quote(template_id, safe="")
     if host:
         url += "?" + urllib.parse.urlencode({"host": host})
     # The service pair says the caller is this runtime (the endpoint is [SecureHttpRequest]); the
     # key says whose credentials, so Web-Api still answers only with what the key's user can see.
-    headers = {**_service_headers(), "key": key.key or "", "value": key.value or "",
-               "Accept": "application/json"}
-    if key.workspace_id:
-        headers["workspaceId"] = key.workspace_id
+    if auth is not None:
+        headers = {**_service_headers(), **auth, "Accept": "application/json"}
+    else:
+        headers = {**_service_headers(), "key": key.key or "", "value": key.value or "",
+                   "Accept": "application/json"}
+        if key.workspace_id:
+            headers["workspaceId"] = key.workspace_id
     started = metrics.clock()
     body, failure = _get(url, headers, "[]")
     metrics.credential_fetch(metrics.TOOL_CREDENTIALS, started, failure, refused=(401, 403))

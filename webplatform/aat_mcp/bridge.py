@@ -147,6 +147,23 @@ def reset_turn_token(token) -> None:
     _turn_token_ctx.reset(token)
 
 
+# Per-request OAUTH ACCESS TOKEN (the public server, AAT_MCP_AUTH=oauth). Set by the HTTP server
+# only after it verified the token (oauth.TokenVerifier) - never from model output. Like the turn
+# token, it never reaches a tool: it is exchanged for a short Web-Api token (token_exchange), and
+# only that token goes to the tool, as a `bearer` profile. A request carries either this or a turn
+# token, never both: the two modes run in separate processes.
+_oauth_token_ctx: "contextvars.ContextVar" = contextvars.ContextVar("aat_oauth_token", default=None)
+
+
+def set_oauth_token(token: str | None):
+    """Set the current request's verified access token; returns a token for reset_oauth_token()."""
+    return _oauth_token_ctx.set(token or None)
+
+
+def reset_oauth_token(token) -> None:
+    _oauth_token_ctx.reset(token)
+
+
 # Per-request MESSAGE ID of the turn. Set by the HTTP server from the X-AAT-Message-Id header the
 # worker writes into that turn's opencode config - never from model output. It names the turn on
 # this server's log lines and does nothing else: no decision, cache key or metric label reads it.
@@ -408,6 +425,8 @@ _PROCESIO_PROFILE = "platform"
 # It belongs to the installation, not to a user, so no credential of the turn can carry it: the
 # deployment gives it to this server, and a turn hands it to the procesio tool beside the profile.
 _FORM_CODE_KEY_ENV = "AAT_PROCESIO_FORM_CODE_KEY"
+# profile key -> the setting that holds this installation's public host for it
+_PUBLIC_HOST_ENV = {"forms_base": "AAT_PROCESIO_FORMS_BASE", "app_base": "AAT_PROCESIO_APP_BASE"}
 
 
 def _procesio_profile(manifest, key: "turn_credentials.ProcesioKey",
@@ -422,13 +441,34 @@ def _procesio_profile(manifest, key: "turn_credentials.ProcesioKey",
     workspace = key.workspace_id or _workspace_ctx.get()
     if workspace:
         profile["workspace_id"] = str(workspace)
+    _put_procesio_profile(manifest, profile, secrets)
+
+
+def _procesio_bearer_profile(manifest, token: str, secrets: dict[str, dict[str, str]]) -> None:
+    """The same profile layout for a call on the public server: the Web-Api token obtained by
+    token exchange, as a `bearer` profile. It names no workspace: the call's own --workspace-id
+    sets the `workspaceid` header, and Web-Api checks the user belongs to it."""
+    _put_procesio_profile(manifest, {"type": "bearer", "token": token}, secrets)
+
+
+def _put_procesio_profile(manifest, profile: dict, secrets: dict[str, dict[str, str]]) -> None:
+    """Write `profile` as the procesio tool's one, default profile, plus what only the platform
+    knows: the Web-Api URL and the installation's form-code passphrase."""
+    profile = dict(profile)
     # The same Web-Api this server fetches credentials from; AAT_PROCESIO_WEB_BASE overrides it
     # when the tool must go through another address (a public gateway, say).
     web_base = os.environ.get("AAT_PROCESIO_WEB_BASE") or os.environ.get("AAT_WEBAPI_URL")
     if web_base:
         profile["web_base"] = web_base.rstrip("/")
+    # The hosts people open, which the in-cluster Web-Api address says nothing about. Without
+    # them the tool gives no link to what it saved, where a link to another installation's
+    # host would be worse. Only a full http(s) address is passed on.
+    for key, setting in _PUBLIC_HOST_ENV.items():
+        value = (os.environ.get(setting) or "").strip().rstrip("/")
+        if re.match(r"^https?://[^\s/]+", value):
+            profile[key] = value
     secrets[manifest.name] = {
-        "credentials": json.dumps([{"name": _PROCESIO_PROFILE, "type": "apikey"}]),
+        "credentials": json.dumps([{"name": _PROCESIO_PROFILE, "type": profile["type"]}]),
         "default-profile": _PROCESIO_PROFILE,
         f"cred-{_PROCESIO_PROFILE}": json.dumps(profile),
     }
@@ -544,7 +584,8 @@ def _workspace_refusal(kind: str, name: str, args: dict | None,
 
 
 # What a tool reports when PROCESIO rejected the key it was given (tools/procesio/errors.py).
-_AUTH_FAILURE_CODES = {"auth_required", "permission_denied", "unauthorized", "forbidden"}
+_AUTH_FAILURE_CODES = {"auth_required", "auth_expired", "permission_denied", "unauthorized",
+                       "forbidden"}
 
 
 def _after_auth_failure(kind: str, name: str, turn_token: str, res: dict,
@@ -610,7 +651,11 @@ def _turn_env(kind: str, name: str, turn_token: str, credential: str | None = No
             problem = _secrets_from_credential(manifest, chosen["values"], secrets)
         if problem:
             hints.append(problem)
+    return _secrets_env(secrets, hints)
 
+
+def _secrets_env(secrets: dict[str, dict[str, str]], hints: list[str]) -> dict:
+    """The subprocess environment that carries `secrets` through the env credential backend."""
     env = dict(_user_env() or {})
     env["AAT_CREDS_BACKEND"] = "env"
     env["AAT_SECRETS_JSON"] = json.dumps(secrets)
@@ -619,6 +664,8 @@ def _turn_env(kind: str, name: str, turn_token: str, credential: str | None = No
         # WHY and what fixes it instead of rediscovering the tool (see creds.MISSING_HINT_ENV).
         env["AAT_CREDS_MISSING_HINT"] = " ".join(dict.fromkeys(hints))
     return env
+
+
 
 # Tools that cannot run in a container (browser/profile, DB driver, media system libs).
 # When AAT_HOST_RUNNER_URL is set, these (and agents that drive them) are executed on
@@ -1483,7 +1530,10 @@ def run_tool(tool: str, action: str | None, args: dict[str, Any] | None,
     tools are delegated to the host-runner when AAT_HOST_RUNNER_URL is set.
 
     credential: inside a PROCESIO turn, the name of the PROCESIO credential to use when several
-    fit the tool (the previous call listed them). Ignored outside a turn."""
+    fit the tool (the previous call listed them). Ignored outside a turn.
+
+    On the public server (an OAuth access token set for the request) the call runs through
+    _run_oauth instead: no turn token, no API key, no workspace of the turn."""
     # Wrap in a per-work-unit accounting span (no-op locally; the platform injects a
     # sink that acquires an EE slot + emits TrackAction - spec P0.0-05 / seam S2).
     with accounting.work_unit("tool", ws=_workspace_ctx.get(),

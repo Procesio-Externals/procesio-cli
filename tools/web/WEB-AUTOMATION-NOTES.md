@@ -273,6 +273,24 @@ A supervised (child) Google account may ask for parent approval in the new brows
 the login works, the profile holds a live login for the site **and** for the Google
 account, so delete it (`web delete-session --name <name> --confirm`) when the job is done.
 
+**Now built in: `save-session --plain-chrome` (a storageState, no manual profile handling).**
+The manual steps above are what this mode does, with one change: Chrome is started with a
+throwaway profile and a DevTools port, and nothing attaches to it while the person signs in
+(Google's sign-in page loads normally that way). The tool only reads the open pages'
+addresses over the port. When every page is back on `--url`'s host after a visit to another
+host (the site's sign-in page, Google), or when `--wait-seconds` (default 600) runs out, it
+attaches once, reads the storageState (session cookies included, which a closed profile
+would drop), closes Chrome, deletes the profile and saves `<name>.json`. Only the cookies and
+origins of the `--url`'s site (its last two host labels, so the API and sign-in subdomains
+stay) are kept: the Google account's own cookies, and those of every page passed through,
+never reach the file. A storageState from this mode works in the bundled Chromium, so
+consumers that load storageState files (screen recorders, `web run`) use it as usual.
+Seen on a site whose Google sign-in returns to the site's main app rather than to the page
+`--url` names: the watch does not see "back home", the timeout saves the session anyway
+(`login_detected: false`), and the saved cookies still opened the target page signed in.
+Ask the person to open the `--url` page in the same window after signing in, so the watch
+ends early.
+
 ## Capturing a logged-in page as evidence
 
 `archive-document` fetches anonymously, so it cannot see a page behind a login. Until it

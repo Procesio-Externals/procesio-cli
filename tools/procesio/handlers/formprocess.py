@@ -24,6 +24,7 @@ import os
 import time
 import uuid
 
+from tools._lib import fileroot
 from tools._lib.io import log
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.client import parse_json_arg
@@ -231,7 +232,7 @@ def _args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--form-id", dest="form_id", required=True, help="form template id")
     p.add_argument("--process-id", dest="process_id", required=True,
                    help="process (flow template) id the form submits to")
-    p.add_argument("--file", action="append",
+    p.add_argument("--file", type=fileroot.keyed_arg, action="append",
                    help="VARNAME=PATH for a File input variable (repeatable)")
     p.add_argument("--payload", help="non-file input variables as a JSON object")
     p.add_argument("--synchronous", action="store_true", default=True,

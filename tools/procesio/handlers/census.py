@@ -17,6 +17,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from tools._lib import fileroot
+from tools.procesio import processread
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.errors import ProcesioAPIError, UsageError
 from tools.procesio.flowmodel import callers as _c
@@ -89,7 +91,7 @@ def _read_workspace(client, search: str | None, limit: int, forms: bool, schedul
     for i, p in enumerate(procs, 1):
         pid = p.get("id")
         try:
-            raw = client.get(f"/api/Projects/{pid}")
+            raw = processread.read_draft(client, pid)
         except ProcesioAPIError as e:
             read["errors"].append({"process": pid, "title": p.get("title"), "error": str(e)})
             continue
@@ -146,7 +148,9 @@ def load_dump(path: str) -> dict:
     index = _load_json(index_path, read["errors"]) if index_path.exists() else None
     if isinstance(index, dict) and isinstance(index.get("files"), list):
         read.update(index=True, search=index.get("search"), truncated=index.get("truncated") or {})
-        files = [root / str(f.get("file")) for f in index["files"] if isinstance(f, dict) and f.get("file")]
+        # The index is a file the caller supplied: a name in it is judged like a path argument.
+        files = [fileroot.resolve(root / str(f.get("file")))
+                 for f in index["files"] if isinstance(f, dict) and f.get("file")]
     else:
         files = [p for p in sorted([*root.rglob("*.json"), *root.rglob("*.procesio")])
                  if p.name not in ("INDEX.json", "SCHEDULES.json") and not p.name.endswith(".code.json")]
@@ -167,7 +171,7 @@ def load_dump(path: str) -> dict:
 
 def _dump_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
-    p.add_argument("--out", required=True,
+    p.add_argument("--out", type=fileroot.arg, required=True,
                    help="folder to write processes/<id>.json, forms/<id>.json, SCHEDULES.json and "
                         "INDEX.json into. The files hold the definitions as stored, literal values "
                         "and webhook ids included: keep the folder private and out of version control")
@@ -204,7 +208,7 @@ def workspace_dump(client, args) -> dict:
 def _callers_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="process (project) id whose callers to list")
-    p.add_argument("--in", dest="in_path",
+    p.add_argument("--in", type=fileroot.arg, dest="in_path",
                    help="a workspace-dump folder to read offline instead of the live workspace")
     p.add_argument("--limit", type=int, default=_LIMIT,
                    help=f"live: read at most this many processes and forms (default {_LIMIT})")
@@ -219,7 +223,7 @@ def process_callers(client, args) -> dict:
     flow = next((f for f in read["flows"] if _c.low(f.get("id")) == target.lower()), None)
     if flow is None and not args.in_path:
         try:
-            flow = (_c.flows_of(client.get(f"/api/Projects/{target}")) or [None])[0]
+            flow = (_c.flows_of(processread.read_draft(client, target)) or [None])[0]
         except ProcesioAPIError:
             flow = None
         if flow is not None:

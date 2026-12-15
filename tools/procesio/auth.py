@@ -1,6 +1,8 @@
-"""PROCESIO authentication: API-key headers and username/password cookie session.
+"""PROCESIO authentication: API-key headers, username/password cookie session, and an
+access token handed in by a host.
 
-Two auth modes, both validated live (2026-06-23) against the production Web API.
+Three auth modes. The first two were validated live (2026-06-23) against the production
+Web API.
 
   * **API key** (workspace-scoped): three request headers on every Web-API call -
     `key` (key name), `value` (key value) and `workspaceid` (workspace GUID).
@@ -20,6 +22,12 @@ Two auth modes, both validated live (2026-06-23) against the production Web API.
     subsequent call carries those cookies plus the `x-requested-by` header. This
     is exactly what the procesio.app SPA does (captured from a real login HAR);
     the old auth.procesio.app / OAuth-grant flow in the docs is obsolete.
+
+  * **bearer** (an access token obtained elsewhere): `Authorization: Bearer <token>` on
+    every call, plus `workspaceid` when the profile names one. The tool never logs in or
+    refreshes for it - a host (the OAuth-mode MCP server) obtains the token by token
+    exchange and hands it in through an environment credential backend. It must NOT send
+    `x-requested-by`, which switches the Web API to cookie mode.
 
 The HTTP `session` is always injected so tests never touch the network. It must
 expose `.request(method, url, data=, json=, params=, headers=, timeout=) -> resp`
@@ -351,4 +359,13 @@ def auth_headers(name: str, profile: dict, session) -> dict[str, str]:
         cookies = get_valid_cookies(name, profile, session)
         cookie_header = "; ".join(f"{k}={v}" for k, v in cookies.items())
         return {"Cookie": cookie_header, "x-requested-by": requested_by(profile)}
+    if kind == "bearer":
+        token = profile.get("token")
+        if not token:
+            raise AuthError("bearer profile is missing its token")
+        headers = {"Authorization": f"Bearer {token}"}
+        wsid = profile.get("workspace_id")
+        if wsid:
+            headers["workspaceid"] = wsid
+        return headers
     raise AuthError(f"unknown profile type: {kind!r}")

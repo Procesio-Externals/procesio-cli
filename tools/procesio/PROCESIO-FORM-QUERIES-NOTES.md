@@ -302,6 +302,12 @@ form supplies the value:
   happens to look like a Guid (a job or request id the page made with a uuid generator) reaches
   `WHERE JobId = @job` as 16 bytes and never matches the text column, with no error. Give such
   ids a prefix (`job-...`) or another shape, so they stay text.
+  ⚠ **"Guid-shaped" includes 32 bare hex digits** (the .NET `N` format), not only the dashed form
+  (measured 2026-11-23). A random 16-byte value written as hex (a password salt, a token, a hash
+  prefix) is bound as a Guid, and `CONCAT`, `SHA2` or `REGEXP` over it then fails the whole call with
+  the opaque 502 code 100 "The query could not be executed.", which names neither the parameter nor
+  the statement. Use another length (24 or 48 hex digits) or a text prefix (`s-`, `t-`) for every
+  random value a page sends. A 64-digit hex hash is safe.
 - **Where the form gets it.** `@who` is mapped like any input, so the form needs a field that
   holds a user id: a read-only field with a fixed id as its default, or a control the person
   picks a user in. On a public form the visitor has no account, so the id is one the designer
@@ -424,6 +430,17 @@ Response:
   default is unlimited, and the form route adds no cap of its own.
 - The 1..600 seconds range is the deployment's maximum, 600 unless configured lower.
 - Nothing meters or rate-limits the route.
+- **Measured from a non-browser client on a public form (2026-11-23, 17 queries, ~90 calls):**
+  95 to 140 ms per call for scripts of up to eight statements. In the same scripts these ran
+  without trouble: `SHA2`, `RAND()`, `UTC_TIMESTAMP() + INTERVAL n DAY`, `TIMESTAMPDIFF`, `POW`,
+  `REGEXP` with `{m,n}` quantifiers, `MOD`, `SET @v = (scalar subquery)`, a text user variable
+  compared with a text column (stores created after 2026-11-02), multi-table `JOIN`s with
+  aliases, `INSERT ... SELECT ... FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM <same table> ...)`, and a
+  `COUNT(*)` over the target table inside `INSERT ... SELECT`. A subquery over the table an
+  `UPDATE` changes is stock MySQL error 1093: read it into a user variable first.
+- **A public form's queries are public endpoints, all of them.** A maintenance query (a cleanup by
+  name prefix, a reset) saved on a public form can be run by anyone who opens the form. Keep
+  such statements off the form: run them with the `datastore-*` actions under your own key.
 
 **Who runs it, and when it answers**
 

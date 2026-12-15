@@ -16,10 +16,11 @@ from __future__ import annotations
 import argparse
 import re
 
+from tools._lib import fileroot
 from tools._lib.io import log
-from tools.procesio import reliability
+from tools.procesio import processread, reliability
 from tools.procesio.actiondef import ActionDef
-from tools.procesio.client import parse_json_arg
+from tools.procesio.client import VARIABLES_ONLY, parse_json_arg
 from tools.procesio.errors import ProcesioAPIError, UsageError
 from tools.procesio.handlers.common import add_paging_args, add_profile_arg, upload_retrying_lock
 
@@ -50,6 +51,7 @@ def _get_process_args(p: argparse.ArgumentParser) -> None:
                    help="a structural summary (nodes, edges, variables) instead of the "
                         "full flow DTO - the full DTO can be tens of KB and bloats a "
                         "small context; use the default for editing/validation")
+    p.add_argument("--version", help=processread.VERSION_HELP)
 
 
 def _ci(d, *keys):
@@ -63,9 +65,12 @@ def _ci(d, *keys):
 
 
 def get_process(client, args) -> dict:
-    res = client.get(f"/api/Projects/{args.id}")
+    asked = getattr(args, "version", None)
+    res = processread.read(client, args.id, asked)
+    about = processread.about(res, asked)          # only when a version is active
+    beside = {"versions": about} if about else {}
     if not getattr(args, "compact", False):
-        return {"result": res}
+        return {**beside, "result": res}
     flow = _ci(res, "flow") if isinstance(res, dict) and _ci(res, "flow") else res
     actions = _ci(flow, "actions") or []
     nodes = [{"name": _ci(a, "actionName") or _ci(a, "actionTemplateName"),
@@ -74,7 +79,7 @@ def get_process(client, args) -> dict:
     variables = [_ci(v, "name") for v in (_ci(flow, "variables") or [])
                  if isinstance(v, dict)]
     ports = _ci(flow, "ports") or _ci(flow, "connections") or []
-    return {"result": {
+    return {**beside, "result": {
         "id": _ci(flow, "id"), "title": _ci(flow, "title") or _ci(flow, "name"),
         "isValid": _ci(flow, "isValid"),
         "node_count": len(nodes), "nodes": nodes,
@@ -90,6 +95,33 @@ def get_process_payload(client, args) -> dict:
 
 # -- run --------------------------------------------------------------------
 
+_RUN_VERSION_HELP = ("which definition to run: `draft` (to check an edit before it is put in use), a "
+                     "saved version by number, name or id, or `active` (default: what every caller "
+                     "runs, which is the draft while no version is active)")
+
+
+def _run_target(client, args) -> dict | None:
+    """The definition a run was asked for, as `{"id", "shown"}`, or None for the one callers run.
+    The platform takes the process id itself as the version id of the draft."""
+    ref = (getattr(args, "version", None) or processread.ACTIVE).strip()
+    if ref.lower() == processread.ACTIVE:
+        return None
+    if ref.lower() == processread.DRAFT:
+        return {"id": args.id, "shown": processread.DRAFT}
+    found = processread.find_version(client, args.id, ref)
+    return {"id": found["id"], "shown": {"number": found.get("number"), "name": found.get("name")}}
+
+
+def _version_that_ran(client, process_id: str) -> dict | None:
+    """After a plain run: the active version, when there is one. Said because an edit changes the
+    draft, so a run right after it answers from a definition that does not have the edit. It is
+    information beside the run's answer, so a failed look-up says nothing."""
+    try:
+        return processread.active_of(processread.read_as_caller(client, process_id, VARIABLES_ONLY))
+    except Exception:  # noqa: BLE001 - the run already happened; its answer must not be lost
+        return None
+
+
 def _run_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="process (project) id to run")
@@ -101,6 +133,7 @@ def _run_args(p: argparse.ArgumentParser) -> None:
                         "(runSynchronous=true). Without it the call only STARTS the run and "
                         "returns its instanceId")
     p.add_argument("--timeout", type=int, help="secondsTimeOut for synchronous runs")
+    p.add_argument("--version", help=_RUN_VERSION_HELP)
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
                    help="show the request that WOULD be sent; do not run")
 
@@ -133,7 +166,12 @@ def run_process(client, args) -> dict:
     query = {"runSynchronous": "true" if args.synchronous else None,
              "secondsTimeOut": args.timeout}
     query = {k: v for k, v in query.items() if v is not None}
+    target = _run_target(client, args)
     if args.dry_run:
+        if target:
+            return {"dry_run": True, "version": target["shown"], "method": "POST",
+                    "path": f"/api/Projects/{args.id}/instances/publish/{target['id']}", "query": query,
+                    "body": payload, "then": "POST /api/Projects/instances/{instanceId}/launch"}
         return {"dry_run": True, "method": "POST",
                 "path": f"/api/Projects/{args.id}/run", "query": query, "body": body}
     # An execution is EXEMPT from the client's total wall-clock deadline: a
@@ -145,9 +183,25 @@ def run_process(client, args) -> dict:
     read_timeout = reliability.READ_TIMEOUT
     if args.synchronous:
         read_timeout = (args.timeout + 30) if args.timeout else None
-    result = client.post(f"/api/Projects/{args.id}/run", body, query,
-                         deadline=None, read_timeout=read_timeout)
-    out = {"result": result}
+    if target:
+        # `/run` always starts what callers start, so a chosen definition goes the two-step way:
+        # publish that version, then launch the instance. The answer has the same shape.
+        published = client.post(f"/api/Projects/{args.id}/instances/publish/{target['id']}", payload)
+        instance_id = _instance_id_from_publish(published)
+        result = client.post(f"/api/Projects/instances/{instance_id}/launch",
+                             {"flowTemplateId": args.id, "connectionId": args.connection_id}, query,
+                             deadline=None, read_timeout=read_timeout)
+        if not isinstance(result, dict) or not result.get("instanceId"):
+            result = {"instanceId": instance_id}
+        out = {"version": target["shown"], "result": result}
+    else:
+        result = client.post(f"/api/Projects/{args.id}/run", body, query,
+                             deadline=None, read_timeout=read_timeout)
+        ran = _version_that_ran(client, args.id)
+        out = {"version": {"number": ran["number"], "name": ran["name"],
+                           "note": "the active version. The draft may differ: run it with "
+                                   "--version draft"}} if ran else {}
+        out["result"] = result
     # `next` sits BESIDE `result`, never in it: callers read result.instanceId as is.
     hint = _run_next_hint(args.id, result, args.synchronous)
     if hint:
@@ -208,7 +262,7 @@ def _instance_id_from_publish(published) -> str:
 def _run_with_files_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="process (project) id to run")
-    p.add_argument("--file", action="append", metavar="VARNAME=PATH",
+    p.add_argument("--file", type=fileroot.keyed_arg, action="append", metavar="VARNAME=PATH",
                    help="bind a local file to a File input variable; repeatable")
     p.add_argument("--payload", help="the NON-file input variables as a JSON object")
     p.add_argument("--timeout", type=int, default=300,
@@ -217,6 +271,7 @@ def _run_with_files_args(p: argparse.ArgumentParser) -> None:
                    help="seconds between status polls (default 3)")
     p.add_argument("--no-wait", dest="no_wait", action="store_true",
                    help="launch and return the instance id without polling")
+    p.add_argument("--version", help=_RUN_VERSION_HELP)
 
 
 def run_process_with_files(client, args) -> dict:
@@ -246,7 +301,9 @@ def run_process_with_files(client, args) -> dict:
         staged.append({"var": var_name, "path": path, "name": name,
                        "size": size, "mime": mime, "file_id": file_id})
 
-    published = client.post(f"/api/Projects/{args.id}/instances/publish", payload)
+    target = _run_target(client, args)
+    published = client.post(f"/api/Projects/{args.id}/instances/publish"
+                            + (f"/{target['id']}" if target else ""), payload)
     instance_id = _instance_id_from_publish(published)
     log(f"published instance {instance_id}")
 
@@ -780,7 +837,9 @@ ACTIONS = {
     ),
     "get-process": ActionDef(
         func=get_process, add_args=_get_process_args, needs_client=True,
-        description="Get one process by id (GET /api/Projects/{id}).",
+        description="Get one process by id (GET /api/Projects/{id}). Answers the DRAFT, which is what "
+                    "an edit changes; --version active reads the version callers run, or a saved one "
+                    "by number or name. When a version is active the answer says so under `versions`.",
     ),
     "get-process-payload": ActionDef(
         func=get_process_payload, add_args=_id_args, needs_client=True,
@@ -789,7 +848,9 @@ ACTIONS = {
     "run-process": ActionDef(
         func=run_process, add_args=_run_args, needs_client=True,
         description="Run a process (POST /api/Projects/{id}/run). Async by default: returns "
-                    "only an instanceId; add --synchronous to wait and get the outputs. "
+                    "only an instanceId; add --synchronous to wait and get the outputs. Runs what "
+                    "every caller runs: the active version, or the draft while none is active. To "
+                    "check an edit on a process with an active version use --version draft. "
                     "Supports --dry-run.",
     ),
     "run-process-with-file": ActionDef(

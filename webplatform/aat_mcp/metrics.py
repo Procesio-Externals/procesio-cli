@@ -61,21 +61,27 @@ CALL_BUCKETS = STEP_BUCKETS + (180, 300)
 # as `other`. Where each comes from:
 #   dashboard.server.runner._normalize   timeout, no_json, nonzero_exit
 #   bridge                               host_runner_unreachable, procesio_key_unavailable,
-#                                        workspace_out_of_turn, managed_turn (a refusal's reason)
-#   bridge._AUTH_FAILURE_CODES           auth_required, permission_denied, unauthorized, forbidden
+#                                        workspace_out_of_turn, managed_turn (a refusal's reason),
+#                                        oauth_exchange_failed
+#   bridge._AUTH_FAILURE_CODES           auth_required, auth_expired, permission_denied, unauthorized,
+#                                        forbidden
 #   here                                 exception (the call raised instead of answering)
 ERROR_CODES = frozenset({
     "timeout", "no_json", "nonzero_exit",
     "host_runner_unreachable", "procesio_key_unavailable", "workspace_out_of_turn", "managed_turn",
-    "auth_required", "permission_denied", "unauthorized", "forbidden",
+    "oauth_exchange_failed",
+    "auth_required", "auth_expired", "permission_denied", "unauthorized", "forbidden",
     "exception",
 })
 
 # Why a call was answered without starting anything. `irreversible_denied` is the confirmed path
-# under AAT_MCP_DENY_IRREVERSIBLE, which has no code of its own in the payload.
+# under AAT_MCP_DENY_IRREVERSIBLE, which has no code of its own in the payload, and an irreversible
+# action on the public server. `credential_denied` and `local_only_denied` are the public server's
+# own (public_server.py).
 REFUSAL_CODES = frozenset({
     "approval_required", "irreversible_denied", "managed_turn",
     "workspace_out_of_turn", "procesio_key_unavailable",
+    "credential_denied", "local_only_denied",
 })
 
 # What a capabilities call asked for, and how it was answered (see capability_lookup).

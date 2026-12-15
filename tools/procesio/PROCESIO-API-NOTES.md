@@ -244,6 +244,16 @@ body as the symptom). Query: `?isArchived=false`. Headers (+ normal auth):
 (`content-disposition: attachment; filename=...`). Confirmed against the browser HAR
 "download file from instance". **Shipped** as the `file-download` action (`tools/procesio/handlers/files.py`; `--from-run` derives the ids from a run-process result).
 
+**The three ids are required, not optional (verified 2026-12-06).** `uploadFilePath` alone answers
+**400** with `[{"statusCode":502,"value":"Invalid request due to missing or incorrect resource
+parameters.","target":"Unauthorized"}]`; the same path plus `flowTemplateId`, `instanceId` and
+`variableId` returns the bytes. A File value stored in a data store (as a process wrote it) usually
+carries only `id`, `hash`, `name`, `path`, `size`, `mimeType`, so a page or tool that downloads it must
+parse the ids out of the path (`^flow/flow-<flowTemplateId>/flow-instance-<instanceId>/variable-<variableId>/`)
+before calling. Seen as a "Download failed (400)" on a form page that passed the stored value straight
+through. Instance files also follow the process's data retention, so keep the bytes elsewhere (for
+example base64 in a store) when a document must stay downloadable for months.
+
 ### `Call API` -> a TYPED model output = the way to feed a typed list
 A `Call API` whose **Response Body** targets a variable typed as a **data model**
 DESERIALIZES the JSON into it by **`jsonProperty`**, INCLUDING `List<itemModel>`:
@@ -1371,14 +1381,17 @@ variable,error}`; `status 50` = finished) or read the instance in the UI. Bind a
 `Error` output variable on every scripting node so failures surface in `variable`.
 
 ### Node scripting can do outbound HTTPS + crypto
-> **No longer true on prod (measured 2026-11-22):** the Node engine has no DNS (`EAI_AGAIN` for every
-> host) and Python V2 refuses `socket`. Outbound calls go through `Call API`; see
-> [PROCESIO-NODE-MODULE-WHITELIST.md](PROCESIO-NODE-MODULE-WHITELIST.md) for the probe and the
-> per-request-header pattern. The paragraph below is the earlier record.
+> **Network history.** Measured 2026-11-22 the Node engine had no DNS (`EAI_AGAIN` for every host).
+> Fixed in node-engine v1.12.0 (PRC-6084, 2026-12-02): measured on production 2026-12-15,
+> `require('https')` and `axios` get HTTP 200 from a public host and a returned Promise is awaited;
+> plain `http` on port 80 times out. The network policy in the repo allows TCP 443 only, to public
+> addresses. Python V2 still refuses `socket` (measured 2026-11-22). The module list, the globals and
+> the limits are in [PROCESIO-NODE-MODULE-WHITELIST.md](PROCESIO-NODE-MODULE-WHITELIST.md).
 (Module availability table: [PROCESIO-NODE-MODULE-WHITELIST.md](PROCESIO-NODE-MODULE-WHITELIST.md). The two files disagreed until 31/08/2026;
 that file carried the narrower rule and has been corrected.)
 Proven live: `require('crypto')` (sha1) and `require('https')` both work, and an
-async `return new Promise(...)` resolves correctly. `fetch` is NOT defined. So a
+async `return new Promise(...)` resolves correctly. `fetch` is NOT defined (re-measured
+2026-12-15: `typeof fetch` and `typeof URL` are `'undefined'`; use `axios` or `https`). So a
 single Node node can do a full signed API dance - but prefer Call API + a credential
 when the point is a maintainable, credential-managed integration.
 
@@ -3786,11 +3799,13 @@ indistinguishable, and `status` is **50 = finished** in both cases.
 **Always declare the Error variable as `output` while developing.** One line
 (`"probe is not defined"`) replaced several rounds of guessing here.
 
-### Node `Timeout` is constrained to 60..300
+### Node `Timeout` is constrained to 10..180
 
-A value outside it is refused at save with a designer error that names the
-action and the range: `LIMIT_RANGE  "Please make sure that the value is between
-60 and 300."`
+Since Process-Execution v0.25.0 the Node action declares `Min 10`, `Max 180`, default 60 (read in
+source, `NodeAction.cs`; tooltip "Minimum 10, maximum 180"), and node-engine clamps a request to
+1..180 s. A value outside the range is refused at save with a designer `LIMIT_RANGE` error that names
+the action and the range (`"Please make sure that the value is between 10 and 180."`; the wording is
+the designer's pattern, not re-measured). The earlier 60..300 range is gone.
 
 ### Instance status codes
 
@@ -5989,6 +6004,18 @@ and any link you were given already contains both. Extract the workspace from th
 rather than hoping the default scope is right, and re-scope before the read - the same
 order the designer uses.
 
+### Not every admin route reads the fragment: the Document Designer reads `localStorage`
+
+The Process Designer re-scopes from `#<WORKSPACE_ID>`. The Document Designer's edit route
+(`/admin/document-designer/edit/<TEMPLATE_ID>`) does not: on load it takes the workspace
+from the browser's `localStorage["workspace"]` (a plain workspace id), so a fresh browser,
+or one last used in another workspace, sends the template read with the wrong scope, gets
+the HTTP 400 above, and the app drops back to the template list with no error shown. A
+deep link or a headless screenshot of such a route has to set that key on the app origin
+first and only then open the route. `procesio ui-screenshot` does exactly that for every
+route (open the app root, set `localStorage["workspace"]`, then open the target), so it
+works whichever routes honour the fragment.
+
 ### What a form's load actually costs, and how to measure it
 
 Reading a form's load as one number ("it takes twelve seconds") hides where the time goes. The
@@ -6839,48 +6866,78 @@ Least privilege *within* a workspace is still available across entity types
 can write rows but not alter schemas) - just not between two stores of the same
 type.
 
-## ⚠ Importing `tools.procesio.main` as a library RE-EXECUTES the CLI (measured 2026-09-22)
+## Importing `tools.procesio.main` as a library is safe; the venv re-exec runs only for the program
 
-`main.py` carries a venv re-exec preamble that runs **at import time**, before
-the `if __name__ == "__main__"` guard is ever reached:
+`tools/procesio/main.py` and `agents/procesio/main.py` run themselves again under the framework
+`.venv` when another interpreter started them. That step runs only when the file is the program
+(`__name__ == "__main__"`). An import never starts a process and never ends the one that imports,
+so `from tools.procesio.main import dispatch` works under any interpreter that has the
+dependencies, and `main.dispatch(action, argv, client_builder=...)` is the in-process entry point.
 
-```python
-if _VENV_PY.exists() and Path(sys.executable).resolve() != _VENV_PY.resolve():
-    sys.exit(subprocess.run([str(_VENV_PY), __file__, *sys.argv[1:]]).returncode)
-```
+A host that runs the file as the program under an interpreter it chose itself (a container image
+with its own environment, for example) sets `AAT_NO_VENV_REEXEC=1`. The file then runs where it
+was started.
 
-So `from tools.procesio.main import dispatch`, run under ANY interpreter that is
-not the framework `.venv` - a second venv, the system Python, a tool's own
-environment - spawns the CLI as a subprocess with **the importing script's own
-argv forwarded**, then `sys.exit()`s the importing process.
+**Why the step must sit behind that condition.** At module level it runs on import, with the
+arguments of the importing script:
 
-**The two failure shapes, and the second one is the dangerous one:**
-
-| the caller's argv | what happens |
+| the caller's arguments | what happens |
 |---|---|
-| has arguments | the child reports `unknown action: <your first argument>` and exits non-zero |
-| is empty | the child prints the action list to stderr and exits **0** - so the caller looks like it SUCCEEDED and silently did nothing |
+| some | the child reports `unknown action: <the first argument>` and exits non-zero |
+| none | the child prints the action list to stderr and exits **0**: the caller looks as if it succeeded and did nothing |
 
-The empty-argv case is why this can sit unnoticed: a provisioning or rebinding
-script that imports the tool, takes no CLI arguments and edits a credential
-will report success and never have run. Blanking `sys.argv` before the import
-does not help - it converts the loud shape into the silent one.
+The general form: **a module whose import has a side effect on the process cannot be imported
+defensively.** A preamble that may `sys.exit`, start a process or change global state belongs
+behind `__name__ == "__main__"` or behind a function the caller invokes.
 
-**The rule: a script that imports a framework tool as a library must assert its
-interpreter before the import**, because after the import there is no process
-left to assert in:
+Other tools in this framework still carry the preamble at module level. Before you import one as a
+library, check its `main.py`. If the preamble is unconditional, either give it the same condition
+or check the interpreter before the import: after the import there is no process left to check in.
 
-```python
-_VENV = Path(r'C:\AAT\.venv\Scripts\python.exe')
-if _VENV.exists() and Path(sys.executable).resolve() != _VENV.resolve():
-    raise SystemExit('run this with %s' % _VENV)
-from tools.procesio.main import dispatch
-```
+## A host can confine a call's files to one folder (`AAT_FILE_ROOT`)
 
-The general form: **a module whose import has a side effect on the process
-cannot be imported defensively.** Any preamble that may `sys.exit`, re-exec or
-mutate global state belongs behind a function the caller invokes, not at module
-scope - and where it already exists, every library consumer has to guard for it.
+When `AAT_FILE_ROOT` is unset, an action reads and writes wherever the caller points it. When a
+host sets it to a folder, every path the caller names must resolve inside that folder
+(`tools/_lib/fileroot.py`):
+
+| the caller gives | what happens |
+|---|---|
+| a relative path | it is taken from the root, not from the current directory |
+| an absolute path | accepted only inside the root |
+| `..` | followed, and refused when it leaves the root |
+| a symbolic link or a junction | followed, and refused when it leads out of the root |
+
+A refusal is the error `path_outside_root` (exit code 2). Its message and details repeat what the
+caller wrote and say nothing about where the path led. A file the result names is named relative
+to the root, with forward slashes.
+
+The rule covers every way a caller names a file:
+
+- **A path argument** (`--file`, `--out`, `--config-file`, ...) is declared with
+  `type=fileroot.arg`, so the handler receives a path that is already inside the root.
+  `NAME=PATH` arguments use `fileroot.keyed_arg`. Arguments where `-` means standard input use
+  `fileroot.arg_or_stdin`.
+- **`@path` in a JSON argument** goes through the shared loader `client.parse_json_arg`.
+- **An argument that is a path or something else** (a process id, raw JSON) is resolved in its
+  handler, at the point where the value is treated as a path. Under a root, a value that starts
+  with `{` or `[` is raw JSON and is never tried as a path.
+- **A path the handler builds from something the caller wrote**: a script named inside a plan
+  file, a file named in a dump's index, a file name the server sends for a download.
+- **A default place**: an export without `--output`, a download without `--out` and the usage
+  guide without `--out` land in the root, not in the current directory or the tool folder.
+
+**When you add an argument that is a path, give it one of the three types.** The test
+`tools/procesio/tests/test_file_root.py` fails for an argument whose name looks like a path and
+that is neither typed, nor resolved in its handler and listed there, nor listed as not a path with
+a reason. The same file tries every typed argument with an absolute path, `..`, a link that leads
+out and a valid relative path.
+
+**What the root does not cover.** Files the tool reads as part of itself (package data), and the
+state it keeps for itself: the user-data folder (`AAT_USERDATA_DIR`) and the edit-lock files in
+the temp folder. No caller names those, so a host places them itself. The check is made when the
+path is resolved, so the root must be a folder that only the call writes to: something that swaps
+a link between the check and the use is not caught. On Windows, a reserved device name (`NUL`,
+`CON`, `COM1`, ...) is refused in any folder, because Windows opens the device, not a file.
 
 ## A save can be refused by a limit the action's own metadata says is legal
 
@@ -7162,7 +7219,9 @@ is live from `/health`.
 - ⚠ **An empty string for a non-string input becomes null** (TypeConverter), for every type, not
   only numbers. A REQUIRED non-nullable value type (bool, Guid, enum) left empty fails the action
   with "Input 'X' is required but was empty." This applies to custom actions too: declare an
-  optional value-type input nullable (`bool?`, `Guid?`).
+  optional `DateTime` / `Guid` / enum input nullable, since an optional non-nullable one silently
+  receives `default(T)`; a check box stays `bool` with `DefaultValue = false` (a `DefaultValue` on
+  `bool?` fails upload, Error 259).
 - **Send Email (SMTP):** an attachment that resolves to null is skipped; the mail goes out without
   it and the action reports success. A credential select value that is not a GUID is skipped
   instead of throwing.
@@ -7194,9 +7253,13 @@ a capital letter gave 401).
   already archived (a file read from a Data Store row, for example) blocked that instance's move to
   history on every attempt. It now uses the existing cleanup copy, which is also what keeps a File
   stored in a Data Store row readable after its first instance is archived.
-- **Query Store at run time:** the Timeout is clamped to [60, 1800] s without a message; the
-  designer's range check is the only refusal, so a value written over the API outside it runs
-  clamped. The raw-query path of Data-Store skips the per-table row cap (`MaxRowsPerTable`) and the
+- **Query Store at run time:** the Timeout is clamped to [60, 1800] s without a message (as measured
+  then; the Data-Store runtime code was not read since). For Execute Query V3 the engine clamps only
+  the lower bound (`Timeout ?? 1800`, `0` = no timeout, below 60 becomes 60, no upper clamp, read in
+  source `DbExecuteQueryActionV3.cs`); the 60..1800 range comes from the template property `Limits`
+  and is enforced at save by the designer and Web-Api, not by the action. The designer's range check
+  is the only refusal, so a value written over the API outside it may run clamped (Query Store) or
+  unclamped (Execute Query). The raw-query path of Data-Store skips the per-table row cap (`MaxRowsPerTable`) and the
   system-column stamping (its own known-issues list).
 - **Resource-Tracking v3.0.0:** with `ExecutionEnvironmentAnalytics:Enabled = false` (an on-prem
   setting) the analytics endpoints answer empty objects: empty analytics there is not proof of no
@@ -8452,7 +8515,8 @@ Read in the source, or not measured:
 
 - The next Action-Execution release moves to Process-Execution's HTTP client. Its known-issues entry
   says date-like strings in a custom action's request body will be sent as written instead of being
-  reinterpreted as dates. Re-test a generated connector at that wave.
+  reinterpreted as dates. (Measured since: true from Action-Execution v3.2.0, see the 2026-11-16 wave
+  section, "Date-like strings on the way into a custom action".)
 - Upload codes 270 to 273 for `CredentialDefaults` start at v3.3.0-rc.2. `errors.py` already prints
   coded lists, so they need no code.
 - Main-QA could not be measured: the tool has no working login there, so v3.3.0-rc.2 is unverified live.
@@ -8552,7 +8616,8 @@ title without one, or decode it before comparing names.
   {"value": {"value": "3", "interval": 1}}}`) -> second `Call API` into the SAME body variable and a
   second status variable -> `Join` -> the parser, which takes `[retry][0] || [first][0]`. Give the
   first call `onError` -> the retry `Join`, so a connection failure or time-out also retries.
-- **Never point an action's normal edge and its `onError` at the same node.** The back end rejects
+- **Never point an action's normal edge and its `onError` at the same node, a `Join` included** (measured
+  on production 2026-12-15). The back end rejects
   the save with `Duplicate connection port! SourceId:<action>, DestinationId:<node>`. Route the error
   edge into a `Join` of its own, then that `Join` into the shared one.
 - **`Call API` follows redirects.** A URL the server answers with 302 comes back as the 200 of the
@@ -8835,6 +8900,22 @@ had already run them.
   the child's current action no longer risks running twice (PRC-6039/6040/6054).
 - Action-Execution v3.2.0 runs the same HTTP client as Process-Execution (custom actions follow the Call API rules;
   date-like strings in an object body are sent as written). Recorded in `PROCESIO-CUSTOM-ACTION-NOTES.md`.
+- **Date-like strings on the way into a custom action (measured on prod 2026-11-30).** A builder-generated
+  action compiled against Action-Core 2.2.0 POSTed two string inputs to an echo service, which returned the
+  body it received. Only the HTTP client is clean; two earlier steps rewrite a timestamp that carries an offset:
+  - **Built inside the process** (Concatenate of two non-date pieces into a string variable, bound to the
+    action): `2026-11-30T10:00:00+02:00` was sent exactly as written. So the action's HTTP client keeps
+    date-like strings.
+  - ⚠ **Through the run payload** (`POST /api/Projects/{id}/run`, `payload` value for a `string` input
+    variable): `2026-11-30T10:00:00+02:00` was STORED in the variable as `2026-11-30T08:00:00+00:00`
+    (normalized to UTC) before any action ran; the action then sent that value unchanged. A date-only
+    `2026-11-30` survived. The AAT tool sends the payload untouched (`run-process --dry-run` shows it), so the
+    rewrite is server-side.
+  - ⚠ **As a literal on the action's string input** in the flow: the same timestamp reached the action as
+    `11/30/2026 08:00:00`, i.e. parsed as a date, moved to UTC and printed in the invariant culture.
+  So a process that must pass a timestamp with an offset through verbatim gets it from inside the process
+  (a data source, a script, or pieces that are not date-like) rather than from a run input or a node literal,
+  or the receiver has to accept the UTC form.
 - Process-History v3.3.0: a file whose original is gone reuses its cleanup copy, so the move to history stops
   failing. Process-Monitor v3.2.0 turns the archive off on on-prem too (archive reads answer 403 "Archive storage
   not enabled." where it is off). Scheduler / Resource-Tracking read Redis readiness live. The rest is deployment
@@ -8846,23 +8927,231 @@ had already run them.
   `queries` and still requires the REST URL.
 - Front ends: see FORM-DEV-GUIDE 06 (Data Store events lock the form), 08 (condition GROUPS in an event's
   conditions are dropped by form-runtime v1.34.0, so a group-only guard always runs, PRC-6000, fixed in
-  v1.35.0-rc.1; the `#procesio-splash` overlay; large integers), 09 (the stylesheet's inline `onload` needs
+  form-runtime v1.35.0 (2026-12-10, on production); the `#procesio-splash` overlay; large integers), 09 (the stylesheet's inline `onload` needs
   `'unsafe-inline'` under a CSP), 11 (signing) and 12 (the designer's "Copy trigger ID" only from ui-builder
   0.202; `submit()` needs a footer submit button), and the prefill rules in `dto/form/description.md`. The
   designer refuses a carousel inside a carousel; `formlint` now flags one. user-playground also prefills a new
   credential from an action's `credentialDefaults`, filters the dropdown by label and selects the credential it
   created; no change to the process JSON, canvas data or the designer's save checks was found.
 
-**Coming (pre-releases):** Web-Api v3.4.0-rc.3 adds an audit log API (`api/AuditLog`, `/export`, `/settings`,
-`/users`, and `.../audit-history` on about twelve resource types) and AAT integration routes behind an `Aat`
-feature flag; process versions are in the code but `ProcessVersionController` is `[NonController]`, so no
-version route exists yet (`todo/procesio-process-versioning.md`). Process-Execution v3.3.0-rc.4: an Execute Query
-to File action (XLSX / CSV, streamed), streamed exports, and a run whose action crashes its host three times within
-6 h ends in error without taking the error port. node-engine v1.12.0-rc.1 restores DNS in the Node sandbox
-(PRC-6084), so "no scripting step can reach the network" (`PROCESIO-NODE-MODULE-WHITELIST.md`) goes stale when it
-ships: re-measure then. form-runtime v1.35.0-rc.1 / ui-builder 1.52: page requests for embedded forms (set values,
-validate, focus, submit, run a trigger) and the condition-group fix.
+**Coming (pre-releases, as of 2026-11-30):** every item listed then has shipped: see the section
+"v3.4.0 / v3.5.0 production wave (2026-12-09 to 2026-12-15)" at the end of this file (process versions,
+the audit log, Execute Query to File, the crash guard, DNS in the Node sandbox, the condition-group fix
+and the page requests for embedded forms).
 
 **What the tool changed:** the credential label limit (schema, hint, tests); `formlint` drops the signing dead-end
 warning and adds the nested-carousel rule (tests); the Call API, Verb, repeated-query, sub-workspace, instance
 status, custom-action and signing notes; the advisor roadmap; the process-versioning and Action-Core 2.2 specs.
+
+## Credentials - what each read returns, and which one is safe to show a caller that may not read a credential
+
+Read from the Web-Api source, not from a live answer:
+
+- **`GET /api/Credentials`** (the list) returns the base object of each credential: `gid`,
+  `gtid` (its type), `gtpid`, `name`, `tname` (the name of its type), `type`, `status`,
+  `description`, and the ownership fields. No `properties`, and the service reads the rows
+  without decrypting them.
+- **`GET /api/Credentials/types`** returns each type WITH its `properties`, and a property
+  has a `value` beside its `label`, `placeholder`, `options` and `configurations`. A type is
+  a template, so the value is a default and not a user's secret, but nothing in the contract
+  says a derived type never ships one worth keeping. Do not pass this answer on whole.
+- **`GET /api/Credentials/list/{typeId}`** and its `/restricted` twin return base objects
+  too, except for the REST API family, where each row keeps the one property that holds the
+  base URL.
+- **`GET /api/Credentials/{id}`** returns the protected fields decrypted.
+
+`list-connection-names` and `list-connection-type-names` are the two actions for a caller
+that only has to know WHICH credentials and types exist. Each builds its rows from named
+fields (`id`, `name`, `type`, `typeName`, `typeId`; for a type `id`, `name`, `type`,
+`parentId`) instead of copying the answer, so a field the API returns today or adds later
+cannot be in the output. `tests/test_connection_names.py` plants a marker in every other
+field and fails when it comes out. `list-connections` and `list-connection-types` stay the
+whole answers, for a local caller with its own account.
+
+
+## v3.4.0 / v3.5.0 production wave (2026-12-09 to 2026-12-15): process versions, audit log, Execute Query to File, the crash guard
+
+Aligned 2026-12-15. Prod runs Web-Api v3.5.0 (`procesio-release prod-build`). Spec: `todo/done/procesio-2026-12-release-alignment.md`.
+"Measured" means measured on production on 2026-12-15 with throwaway resources; "read in source" means read in the
+tagged repositories, not exercised live.
+
+**Released.** Web-Api v3.4.0 (2026-12-09 / 12-10), Process-Execution v3.3.0 (12-10), Process-Monitor v3.3.0 and
+Process-History v3.5.0 (12-09), user-playground v1.119.0, node-engine v1.12.0 (2026-12-02), Web-Api v3.5.0
+(tagged 12-11, on production 12-15), System-Notifications v3.2.0 and the AI assistant (12-15), External-Adapters
+v2.2.0 (11-19, backs the streamed file). form-runtime v1.35.0 (12-10) is the public form host and, as every time,
+was not announced. Contents: process versions (PRC-1037), the Entity Audit Log (PRC-4668), the action
+`Execute Query to File` and streamed Export To XLSX / CSV (PRC-5956), the crash guard (PRC-6092), host names
+resolving again in the Node sandbox (PRC-6084), condition groups and page requests in the form runtime.
+
+**Breaking for an API client** (read in source; item 1 also measured):
+1. `GET api/Projects/{id}` answers the ACTIVE version's design when the process has an active version; `?draft=true`
+   answers the draft. `PUT api/Projects` always writes the draft. A read-modify-`PUT` loop that reads without
+   `draft=true` overwrites the draft with the active version's design, silently.
+2. A process answer lost `parentId`, `status`, `currentActionId`, `debugMode`; an instance answer (publish,
+   status, lists, history) lost `description`, `isValid`, `active`, `isNotification`, `canvasData`. Both gained
+   `versionId`, `versionNumber`, `versionName` (null = the draft ran); a process answer also `activeVersionId`,
+   `activeVersionNumber`, `activeVersionName`. Read with `.get`, never by key.
+3. `isValid` is forced true in the reads and restricted lists of a process that has an active version; `PUT` still
+   stores the `isValid` it is sent (the back end never computes it).
+4. `PATCH api/FormApplication/{id}?state=` accepts only `ENABLED` or `DISABLED` (400, code 502); a missing `state`
+   used to disable the application and answer 200. `POST`/`PUT api/FormApplication` with a `type` outside
+   `FormApplicationType` is 400 (502).
+5. `POST api/Projects/{id}/duplicate`: unexpected failures are now 500 (the catch-all `BadRequest(ex.Message)` is gone);
+   not authorized is the standard error array (501, target `flow`), no longer plain text.
+6. Bearer tokens: see PROCESIO-AUTH-NOTES.md. Only clients in `BearerClients:AllowedClients` (shipped:
+   `procesio-ui`, `procesio-mcp-server`) are accepted since Web-Api v3.5.0; any other client gets 403 and cleared cookies.
+7. A Call Subprocess child, a schedule, a webhook and a form run the ACTIVE version of their process (read in source).
+
+### Process versions (PRC-1037)
+
+How the tool handles it: see PROCESIO-PROCESS-VERSIONS.md. The platform contract:
+
+- **Draft vs active.** The draft is the process itself (what the designer edits and `PUT api/Projects` writes). A
+  version is an immutable copy of Variables, Actions, Ports, CustomResponse, CanvasData and Timeout; it does not copy
+  title, description, `Active` or data retention. Until a user sets a version active, every trigger runs the draft;
+  once one is active the process never goes back to running the draft, and editing the draft changes no live run until
+  a new version is saved and set active. Only a person or a client call to `set-active` activates one.
+- **Routes** (entity ProcessDesigner; no feature flag and no `[NonController]` left in v3.4.0 and v3.5.0, switched on
+  by commit 7494ea55 on 2026-12-03; they were off in the rc builds):
+
+  | Call | Notes |
+  |---|---|
+  | `POST api/Projects/{id}/versions` body `{name (required, max 50), description?}` | saves the draft as a new version; needs a saved, valid draft; Update permission |
+  | `GET api/Projects/{id}/versions` | summaries, highest number first; an unreadable process answers an empty list |
+  | `GET api/Projects/{id}/versions/{versionId}` | `{version, flow}`; the process id as `versionId` is not found |
+  | `PATCH api/Projects/{id}/versions/{versionId}` body `{name, description?}` | rename; a missing description stores "" |
+  | `POST .../versions/{versionId}/restore` | copies the version onto the DRAFT; empty 200 |
+  | `POST .../versions/{versionId}/set-active` | answers the summary with `isActive` true; the draft cannot be set active |
+  | `DELETE .../versions/{versionId}` | the active version cannot be deleted |
+  | `POST api/Projects/{id}/instances/publish/{versionId}` | runs that version; the PROCESS id as `versionId` runs the draft; plain `instances/publish` runs the active version, or the draft if none |
+  | `GET api/Projects/{id}?draft=` / `restricted?versionId=` | see above; for `restricted` the process id means the draft |
+  | `POST api/Projects/{id}/duplicate?versionId=` | the copy gets that version as its own draft and as its own version 1, not active |
+
+- **Limits and errors** (400 with `[{statusCode, value, target}]`): at most 20 versions per process (472
+  ENTITY_LIMIT_REACHED; the import does not enforce it, so a later save is refused), name at most 50 characters
+  (146 OVER_NAME_SIZE_LIMIT; empty name 461 EMPTY_NAME), description column 21845, unknown version or process 450
+  DB_ENTRY_NOT_FOUND / 502 INVALID_REQUEST (target `flow`), invalid draft on save 373 FLOW_IS_INVALID, concurrent
+  change 474 ENTITY_CONCURRENT_CHANGE (retry), deleting the active version 473 ENTITY_IN_USE, the Data Store, Query
+  Store or Form Trigger actions with their feature flag off 1013 FEATURE_DISABLED. A `restore` of a version that no
+  longer validates still restores into the draft (stored with `IsValid` false) and answers 400 with the validation
+  errors: only 502, 450 and 1013 mean nothing changed.
+- **Measured.** With an active version `GET api/Projects/{id}` answers that version and `?draft=true` the draft;
+  `PUT api/Projects` writes the draft; a run with no version runs the active one; `POST .../versions {name,
+  description}`, `set-active`, `restore` (onto the draft) and `PATCH` work; deleting the active version is 400, code 473.
+- **Read in source.** These reads also answer the active version: `restricted`, `restricted/schedules`, `payload`,
+  `POST /run`, schedule create / update / enable, the schedule file routes, `GET api/FormTemplate/processTemplate/{id}`
+  and `GET api/FormProcess/{formTemplate}/{processTemplate}`. These still act on the draft: create, `PUT`,
+  `validate`, notification, data retention, toggle, delete (deleting a process deletes its versions) and `duplicate`
+  without `versionId`. The designer list `GET api/Projects` still answers the row's own flag.
+- **Export and import.** `POST api/Transport/export-entities` takes `flowVersionIds` (guid list; the empty guid means
+  every version of every exported process; ids that fit no exported process are dropped; without `flowIds` nothing
+  is exported). Each process item of a `.procesio` file gains `Versions[]` (Id, Number, Name, Description, Variables,
+  Actions, Ports, CustomResponse, CanvasData as JSON strings, Timeout); the file carries the draft plus versions, not
+  the active flag. Import keeps version ids, may renumber, never sets one active, never validates, never deletes;
+  an overwritten process keeps its `ActiveVersionId`. A file without `Versions` still imports.
+- **Instances.** An instance keeps the number and name it ran with (copied at publish into the runtime, history and
+  archive rows). `POST api/ProjectInstance/{id}/publish` of Process-Execution and Process-Monitor takes an optional
+  header `versionId`; a Call Subprocess child always runs the active version of the called process.
+- **Before an upgrade (self-hosted).** Three database scripts must run first, under `Process_Versioning`: the
+  Web-Api table `flows.flow_versions` and column `flows.ActiveVersionId` (the routes fail without it), and the
+  Version columns on `flows_history.flows` and `flows_runtime.flows` (marked run-before-release: until they have run,
+  every publish and every history move fails). The version routes fail until the Web-Api script has run. An
+  installation on an older Web-Api is expected to ignore `?draft=true` and to answer 404 on the version routes (an
+  assumption, not measured), so a client must handle both.
+
+### Entity Audit Log, Execute Query to File
+
+The audit log (15 read routes, CSV export, `Mcp` as an auth method since v3.5.0) is in
+PROCESIO-AUDIT-LOG-NOTES.md. `Execute Query to File` (class `DbExecuteQueryToFileAction`, template Gid
+`9e9e9e9e-0000-0000-0000-aaaaaaaaaaaa`, in the "SQL Server" designer folder) is in PROCESIO-SQL-ACTIONS-NOTES.md;
+Export To XLSX / CSV now stream, see PROCESIO-FILE-ACTIONS-NOTES.md, and the output file cap is in
+PROCESIO-CUSTOM-ACTION-NOTES.md. A process that uses the new action cannot be imported into an environment whose
+`actions_template` lacks that Gid (the script was still pending for one hosted installation).
+
+### Time Out ranges
+
+- **Execute Query (V2, V3), Execute Command, Query Store:** the template property declares `Limits {"Max":1800,"Min":60}`.
+  A value outside it is refused at save by the designer (`LIMIT_RANGE "Please make sure that the value is between 60
+  and 1800."`) and by the back end (statusCode 151, `Value of Timeout: <n>, is not within the allowed limits: [60,
+  1800]`; an earlier contributor measurement, the Web-Api validator itself was not read). The engine does not enforce
+  the top: Execute Query V3 runs `Timeout ?? 1800`, `0` means no timeout, below 60 becomes 60, nothing caps it
+  (read in source). So 30 minutes is a save rule, not a guarantee of the engine.
+- **Execute Query to File:** no `Limits` in its registration script, so 60..1800 does not apply. Run time: no value
+  1800, `0` no timeout, below 60 becomes 60, no upper clamp (read in source).
+- **Node:** 10..180, default 60 (see above). Python V2 and Ruby: 10..180.
+
+### `stop-instance` needs the process id
+
+`POST api/ProjectInstance/{id}/stop` needs the headers `flowTemplateId`, `userId` and `workspaceId`; the engine throws
+"User is not authorized to stop the flow instance." when `flowTemplateId` is not the instance's process id (the
+PROCESS id, not a version id) or the workspace differs (read in source). Through Web-Api, `stop-instance` with the
+instance id alone answers 400 `{"body":"Stopping process failed."}` (a contributor measurement; the wrapper text is
+not in the engine repositories). Pass `--flow-template-id <process>` as well: success sets status 6
+(STOP_BY_USER). Stopping an instance that does not exist logs and answers success, so a wrong instance id is not
+reported. The flag looks optional in `--help` and is mandatory in practice.
+
+### Holding a pod for a test
+
+To keep a process-execution pod busy for an operator-chosen time (testing a graceful restart, a handover or a pod
+delete), build a loop that never ends and stop it with `stop-instance`: a `Join` (the loop-back target, since a plain
+action accepts only one incoming port) then an always-true Decisional (`when:[{left:"1",op:"equals",right:"1"}]`) then
+a `Delay` of 30 seconds or less, with the back edge `["delay","join"]`. A Decisional routes only through its
+`branches`, never through an `edges` entry. A short Delay is held on the pod, which keeps the instance pod-owned (a
+longer one is parked in the database and frees the pod) and also stops the loop from spinning the CPU; both are a
+contributor measurement on a development environment, not re-measured. The loop has no Time Out ceiling, and any number
+of restarts can happen before the stop. The topology passes the front-end and back-end save checks.
+
+### The crash guard (PRC-6092, Process-Execution v3.3.0)
+
+Read in source (`CrashRedeliveryGuard.cs`, `InstanceCrashGuardConfig.cs`, AGENTS.md of the service); the stop and the
+message are also a contributor measurement at one replica.
+
+- **What it counts.** A redelivery of the launch message of an instance in status RUNNING that has no handover marker
+  and did not wait on the failure-state flag. The counter (Redis hash `ILR:{rootInstanceId}`) increments when the
+  current action is the same as the stored one and restarts at 1 when the action differs. So the rule is "the same
+  action was the current action at N consecutive pod losses", on any pod, not "N crashes on the same pod". For a
+  Call Subprocess action the guard follows the deepest running child and counts that child's action.
+- **Limit.** `InstanceCrashGuard:MaxCrashRedeliveries`, default 3 (a value below 1 falls back to 3); the hash lives
+  `RedisCache:FlowInstanceCrashRedeliveryTtl` seconds, default 21600 (6 h). The count is cleared when the launch message is
+  acknowledged (progress was made) and on stop.
+- **At the limit.** The action is set to error (90) with the fixed message "This action stopped the process engine {N}
+  times, most likely because it ran out of memory while handling too much data. The process was stopped so that it does
+  not interrupt other processes. Reduce the amount of data this action loads, for example by filtering or paging it, and
+  run the process again." The action's error variable, if bound, gets `{Message, Code 500, ActionName}`. The instance
+  ends with status 40 (finished with errors, terminal; it is not resumed). It deliberately bypasses the action's error
+  port, because an error branch that retried would rerun the action and kill the next pod. The normal end-of-run effects
+  run once: the OnFail error mail, the notification, the webhook and the slot release. A subprocess child's error reaches
+  the parent's Call Subprocess action.
+- **Not counted.** A graceful shutdown: on stop the pod writes a handover marker for every launch message it holds, so
+  the next redelivery is not counted (an out-of-memory kill writes none, so it counts). A pod that waits on the flag is
+  never counted. A Redis failure while counting lets the launch proceed as before (fail open).
+- **Bystanders.** The guard counts redeliveries, not who used the memory: every instance co-located on the lost pod gets
+  one crash counted on its current action. An innocent instance is stopped only if it stays on the same action across
+  `MaxCrashRedeliveries` pod losses within 6 hours (for example a long Delay or a slow call on pods that one heavy
+  process keeps killing). At one replica every redelivery returns to the crashing pod, the worst case; with two or more
+  pods a bystander may land on a healthy pod and survive, so the false positive is not shown to be routine.
+- **Companion.** While an old pod still runs its current action after losing its consumer, a flag `FRB:{root}` (TTL 60 s,
+  refreshed every 20 s, at most 6 h) stops the redelivered launch from running the same action twice in parallel, so the
+  redelivered launch starts about 61 seconds later with the defaults. An instance already in status 40 that is redelivered
+  is closed out without resending the mail, the notification or the webhook.
+- **Test advice.** Keep a retry counter or an error branch out of any action you expect to crash: the guard ends the run
+  without it. For data volume, filter or page the query; the file actions stream (see the file notes).
+
+### Front ends and the form runtime (form-runtime v1.35.0, on production)
+
+Read in source. Condition groups are evaluated again (PRC-6000, a group row counts as configured when any nested row
+is); old forms with a group-only guard now fire only when the group is true. Embedded forms answer page requests
+(`run-trigger`, `set-values`, `validate`, `focus`, `submit`; see FORM-DEV-GUIDE/12-EMBEDDING.md). A hash prefill value
+keeps `%26` as `&` and `%2B` as `+` (before, it was cut at `&` and `+` became a space). The public host pins ui-builder
+1.52.0, the designer's form preview pins 0.203.0 (user-playground v1.119.0).
+
+### Coming (release candidates seen on 2026-12-15)
+
+- form-runtime v1.36.0-rc.2 and ui-builder 1.53.0: after-submit events run before the success message and before the
+  embed `submit` message (PRC-6250). Public forms still pin ui-builder 1.52.0, so this is not live; the designer
+  preview (ui-builder 0.203.0) does not have it.
+- Web-Api v3.6.0-rc.1, Process-History v3.6.0-rc.1, Process-Monitor v3.4.0-rc.1 (PRC-6249): a run moved through history
+  keeps `variableErrorId` and the Data Store binding of a parameter (`type`, `dataStoreId`, `columnId`); until they are
+  stable a history read of a moved run can show them degraded.
+- Credential type `AI_PROVIDER` (11) is not in any released enum yet; the AI assistant's database scripts are not on the
+  main branch of the database repository (read in source).

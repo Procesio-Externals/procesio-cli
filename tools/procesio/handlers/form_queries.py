@@ -25,6 +25,7 @@ import argparse
 import copy
 import uuid
 
+from tools._lib import fileroot
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.client import parse_json_arg
 from tools.procesio.dto.form import queries as form_queries
@@ -272,7 +273,7 @@ def _set_args(p: argparse.ArgumentParser) -> None:
                                  "Store table or column and @name for each parameter; or "
                                  "name them as {{ds:Store}} / {{col:Store.Column}} and "
                                  "leave out --bindings")
-    p.add_argument("--sql-file", dest="sql_file", help="path to a file holding the statement")
+    p.add_argument("--sql-file", type=fileroot.arg, dest="sql_file", help="path to a file holding the statement")
     p.add_argument("--bindings",
                    help="JSON array, one binding per numbered tag: {id, type: dataStoreTable, "
                         "dataStoreId} or {id, type: dataStoreColumn, dataStoreId, columnId}")

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 
+from tools._lib import fileroot
 from tools.procesio import formlint
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.errors import NotPersisted, UsageError
@@ -256,17 +257,17 @@ def _verify_persisted(client, form_id: str, key: str, css: str, js: str, previou
 def _get_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="form template id")
-    p.add_argument("--css-out", dest="css_out", help="also write the CSS to this file")
-    p.add_argument("--js-out", dest="js_out", help="also write the JavaScript to this file")
+    p.add_argument("--css-out", type=fileroot.arg, dest="css_out", help="also write the CSS to this file")
+    p.add_argument("--js-out", type=fileroot.arg, dest="js_out", help="also write the JavaScript to this file")
 
 
 def _set_args(p: argparse.ArgumentParser) -> None:
     add_profile_arg(p)
     p.add_argument("--id", required=True, help="form template id")
     p.add_argument("--css", help="CSS source as an inline string")
-    p.add_argument("--css-file", dest="css_file", help="path to a .css file")
+    p.add_argument("--css-file", type=fileroot.arg, dest="css_file", help="path to a .css file")
     p.add_argument("--javascript", help="JavaScript source as an inline string")
-    p.add_argument("--js-file", dest="js_file", help="path to a .js file")
+    p.add_argument("--js-file", type=fileroot.arg, dest="js_file", help="path to a .js file")
     p.add_argument("--clear", action="store_true",
                    help="remove the form's code entirely without decrypting it - the only repair "
                         "for a blob the stored form-code-key cannot open")

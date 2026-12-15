@@ -1,8 +1,9 @@
 """ProcesioClient - thin REST wrapper over the PROCESIO Web API.
 
 One instance per CLI invocation, bound to a single credential profile. Every
-request is authenticated by tools.procesio.auth (Bearer for userpass profiles,
-key/value/workspaceid headers for apikey profiles). The HTTP session is
+request is authenticated by tools.procesio.auth (a cookie session for userpass
+profiles, key/value/workspaceid headers for apikey profiles, an `Authorization:
+Bearer` header for bearer profiles). The HTTP session is
 injectable so the whole test suite runs with zero live calls.
 
 `request()` is the universal entrypoint - it can reach any of the ~247
@@ -18,7 +19,8 @@ from typing import Any
 
 from tools._lib import httptrace
 from tools.procesio import auth, config, environments, profiles, reliability
-from tools.procesio.errors import DeadlineExceeded, DesignerUnrenderable, ProcesioAPIError
+from tools.procesio.errors import (BearerRejected, DeadlineExceeded, DesignerUnrenderable,
+                                   ProcesioAPIError)
 
 
 def _refuse_unrenderable(body) -> None:
@@ -70,6 +72,10 @@ class ProcesioClient:
         # config.web_base/app_base/forms_base/auth_base pick them up. An explicit
         # per-profile URL override (rare) still wins via setdefault.
         self.env = environments.resolve(environment, self.profile)
+        # The hosts the profile named itself, before the environment's are folded in. A profile
+        # that names its own Web API host and no forms host (a platform profile that reaches
+        # Web-Api inside a cluster) is not described by the environment's other hosts.
+        self.own_urls = frozenset(k for k in environments.URL_KEYS if self.profile.get(k))
         for key in environments.URL_KEYS:
             val = self.env.get(key)
             if val:
@@ -163,6 +169,14 @@ class ProcesioClient:
     # refresh round-trip on a genuine permission denial, and it is one-shot.
     _REAUTH_STATUSES = frozenset({401, 403})
 
+    def _api_error(self, status, details: dict) -> ProcesioAPIError:
+        """The exception for a non-2xx answer. A bearer profile cannot re-authenticate,
+        so its 401/403 is final and gets its own type (auth_expired / forbidden)."""
+        status = int(status or 0)
+        if self.profile.get("type") == "bearer" and status in self._REAUTH_STATUSES:
+            return BearerRejected(status, f"HTTP {status}", details)
+        return ProcesioAPIError(status, f"HTTP {status}", details)
+
     def _send_once(self, method: str, url: str, params, body, read_timeout,
                    deadline_at, _retry_on_auth: bool,
                    extra_headers: dict | None = None) -> tuple[int, Any]:
@@ -210,6 +224,9 @@ class ProcesioClient:
             path = "/" + path
         if method_u in ("POST", "PUT") and path.split("?")[0].rstrip("/").lower() == "/api/projects":
             _refuse_unrenderable(body)
+            if method_u == "PUT":
+                from tools.procesio.processread import refuse_version_over_draft
+                refuse_version_over_draft(body)
         url = f"{config.web_base(self.profile)}{path}"
         clean = {k: v for k, v in (query or {}).items() if v is not None}
 
@@ -246,7 +263,7 @@ class ProcesioClient:
                               f"{method_u} {path}: HTTP {status}")
                 continue
             details = parsed if isinstance(parsed, dict) else {"body": parsed}
-            raise ProcesioAPIError(int(status or 0), f"HTTP {status}", details)
+            raise self._api_error(status, details)
 
     @staticmethod
     def _budget_ok(deadline_at: float | None) -> bool:
@@ -305,7 +322,12 @@ class ProcesioClient:
         self._clear_jar()
         resp = self._session.request(method.upper(), url, params=clean, json=body,
                                      headers=hdrs, timeout=timeout or 120)
-        return (getattr(resp, "status_code", 0),
+        status = getattr(resp, "status_code", 0)
+        if self.profile.get("type") == "bearer" and status in self._REAUTH_STATUSES:
+            # Callers of this method read the status themselves; a rejected bearer token is
+            # final for all of them, so it is raised here once instead of in each caller.
+            raise self._api_error(status, {"body": self._parse_body(resp)})
+        return (status,
                 getattr(resp, "content", b""),
                 dict(getattr(resp, "headers", {}) or {}))
 
@@ -336,7 +358,7 @@ class ProcesioClient:
             return self.request_multipart(path, files=files, query=query,
                                           headers=headers, _retry_on_auth=False)
         details = parsed if isinstance(parsed, dict) else {"body": parsed}
-        raise ProcesioAPIError(int(status or 0), f"HTTP {status}", details)
+        raise self._api_error(status, details)
 
 
 def parse_json_arg(raw: str | None, what: str) -> Any:
@@ -366,7 +388,9 @@ def parse_json_arg(raw: str | None, what: str) -> Any:
 
         from tools.procesio.errors import UsageError
 
-        p = _Path(raw[1:])
+        from tools._lib import fileroot
+
+        p = _Path(fileroot.resolve(raw[1:]))
         if not p.is_file():
             raise UsageError(f"--{what} points at {p}, which is not a file")
         raw = p.read_text(encoding="utf-8")

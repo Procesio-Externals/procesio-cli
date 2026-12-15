@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import copy
 
+from tools.procesio import processread
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.dto.process import docwrite
 from tools.procesio.errors import UsageError
@@ -38,7 +39,7 @@ def _enabled(node: dict) -> bool:
 
 
 def _fetch_flow(client, pid: str) -> dict:
-    flow = client.get(f"/api/Projects/{pid}")
+    flow = processread.read_draft(client, pid)
     return flow.get("flow") if isinstance(flow, dict) and "flow" in flow else flow
 
 

@@ -245,3 +245,10 @@ def test_an_oversized_result_is_capped_with_an_actionable_hint():
     assert capped["truncated"] is True
     assert "search" in capped["hint"]  # names the argument that narrows THIS tool
     assert len(capped["preview"]) <= 2000
+
+
+def test_the_cap_counts_utf8_bytes_not_characters():
+    spec = {"name": "t", "max_response_bytes": 1000}
+    # 600 characters, 1200 bytes: within the cap in characters, over it in bytes.
+    capped = chat_server.surface.cap({"text": "ă" * 600}, spec, 1000)
+    assert capped["truncated"] is True and capped["bytes"] > 1000

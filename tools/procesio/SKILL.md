@@ -1,11 +1,11 @@
 ---
 name: procesio
-description: 'PROCESIO low-code automation platform (procesio.app/.com). Full 1:1 coverage of the Web API: every endpoint is an action (<method>-<path> names) plus ergonomic shortcuts, a generic `request`, and an `export` (.procesio Transport). Dual auth (API key per-workspace, or username/password cookie session) with a multi-credential profile store; --profile picks the account/key, --workspace-id sets the…'
+description: 'PROCESIO low-code automation platform (procesio.app/.com). Full 1:1 coverage of the Web API: every endpoint is an action (<method>-<path> names) plus ergonomic shortcuts, a generic `request`, and an `export` (.procesio Transport). Auth by API key (per-workspace), username/password (cookie session), or a bearer access token a host supplies through the environment credential backend, with a…'
 ---
 
 # procesio
 
-PROCESIO low-code automation platform (procesio.app/.com). Full 1:1 coverage of the Web API: every endpoint is an action (<method>-<path> names) plus ergonomic shortcuts, a generic `request`, and an `export` (.procesio Transport). Dual auth (API key per-workspace, or username/password cookie session) with a multi-credential profile store; --profile picks the account/key, --workspace-id sets the active workspace. Multi-environment: named <Client>-<ENV> environments (Main-PROD/QA/DEV built in, client envs added at runtime) each carry their own host URLs and bound credentials; switch the default with set-environment or per-call with --environment (unbound credentials stay on Main-PROD).
+PROCESIO low-code automation platform (procesio.app/.com). Full 1:1 coverage of the Web API: every endpoint is an action (<method>-<path> names) plus ergonomic shortcuts, a generic `request`, and an `export` (.procesio Transport). Auth by API key (per-workspace), username/password (cookie session), or a bearer access token a host supplies through the environment credential backend, with a multi-credential profile store; --profile picks the account/key, --workspace-id sets the active workspace. Multi-environment: named <Client>-<ENV> environments (Main-PROD/QA/DEV built in, client envs added at runtime) each carry their own host URLs and bound credentials; switch the default with set-environment or per-call with --environment (unbound credentials stay on Main-PROD).
 
 ## How to call it
 
@@ -44,6 +44,16 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 |---|---|---|
 | `add-credential` | `--name`, `--type` | Store a new credential profile (apikey or userpass) in Credential Manager. |
 | `add-environment` | `--name`, `--web-base`, `--app-base`, `--forms-base` | Add a client environment (<Client>-<ENV> + its host URLs) to the registry. |
+
+### audit
+
+| action | required args | what it does |
+|---|---|---|
+| `audit-export` | `--out`, `--date-from`, `--date-to` | Team workspaces only (the personal workspace writes no events and answers 400 1014). Export the audit log as a CSV file (GET /api/AuditLog/export) for a… |
+| `audit-history` | `--kind` | Team workspaces only (the personal workspace writes no events and answers 400 1014). The audit history of one resource (--kind, --id), or of every custom… |
+| `audit-log` | — | Team workspaces only (the personal workspace writes no events and answers 400 1014). The workspace audit log, newest first (GET /api/AuditLog), paged, filtered… |
+| `audit-settings` | — | Team workspaces only (the personal workspace writes no events and answers 400 1014). Audit retention and export limits of this installation: retentionDays,… |
+| `audit-users` | — | Team workspaces only (the personal workspace writes no events and answers 400 1014). The users that have events in this workspace's log (former members… |
 
 ### check
 
@@ -94,7 +104,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `datastore-get-rows` | `--id` | Read rows (POST /api/DataStore/{id}/rows/filter): paging on the query string, filter tree + sort in the body (--filters/--filter/--sort). |
 | `datastore-import-failures` | `--id`, `--job-id` | Get a CSV import job's failures (GET /api/DataStore/{id}/import-failures/{jobId}). |
 | `datastore-import-start` | `--id`, `--file` | Start a CSV import job (POST /api/DataStore/{id}/import-start) from a --file. |
-| `datastore-list` | — | List data stores (GET /api/DataStore). |
+| `datastore-list` | — | List data stores (GET /api/DataStore). --brief for id, name and column names only. |
 | `datastore-list-restricted` | — | List data stores the caller is restricted to (GET /api/DataStore/restricted). |
 | `datastore-modify-column` | `--id`, `--payload` | Modify one column (PATCH /api/DataStore/{id}/column) from --payload. |
 | `datastore-update` | `--payload` | Update a data store's metadata (PUT /api/DataStore) from --payload (include id). Same column rules as datastore-create (type names, primary key). |
@@ -118,6 +128,8 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 
 | action | required args | what it does |
 |---|---|---|
+| `delete-aat-settings-ai-credential` | — | DELETE /api/aat/settings/ai-credential [AatSettings] - Remove the workspace's AI credential: the assistant stops working until another is chosen. |
+| `delete-aat-settings-api-key` | — | DELETE /api/aat/settings/api-key [AatSettings] - Revoke the calling user's AI assistant API key; it is deleted from the API keys list too. |
 | `delete-actions-by-id` | `--id` | DELETE /api/Actions/{id} [Actions] - Permission required: CustomActions.Delete |
 | `delete-actions-folders-by-id` | `--id` | DELETE /api/Actions/folders/{id} [Actions] - Permission required: ProcessDesigner.Delete |
 | `delete-actions-templates-by-id` | `--id` | DELETE /api/Actions/templates/{id} [Actions] - Permission required: ProcessDesigner.Delete |
@@ -144,6 +156,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `delete-formapplication-by-id` | `--id` | DELETE /api/FormApplication/{id} [FormApplication] - Permission required: FormTemplate.Delete |
 | `delete-formtemplate-by-id` | `--id` | DELETE /api/FormTemplate/{id} [FormTemplate] - Permission required: FormTemplate.Delete |
 | `delete-projects-by-id` | `--id` | DELETE /api/Projects/{id} [ProcessTemplate] - Permission required: ProcessDesigner.Delete |
+| `delete-projects-by-processtemplateid-versions-by-versionid` | `--processTemplateId`, `--versionId` | DELETE /api/Projects/{processTemplateId}/versions/{versionId} [ProcessVersion] - Permission required: ProcessDesigner.Delete |
 | `delete-projects-instances-by-id-dataretention` | `--id`, `--flowTemplateId` | DELETE /api/Projects/instances/{id}/dataRetention [ProcessInstance] - Permission required: ProcessInstance.Delete |
 | `delete-schedule` | `--id` | Delete a schedule (DELETE /api/Schedules/{id}). |
 | `delete-schedules-by-scheduleid` | `--scheduleId` | DELETE /api/Schedules/{scheduleId} [Schedules] - Permission required: Schedule.Delete |
@@ -235,7 +248,15 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 
 | action | required args | what it does |
 |---|---|---|
+| `get-aat-messages-by-messageid` | `--messageId` | GET /api/aat/messages/{messageId} [AatMessages] - Status + result of one message — the console polls this while the AI works. |
+| `get-aat-runs-by-runid` | `--runId` | GET /api/aat/runs/{runId} [AatRuns] - Progress of one run — status, current step, notes so far. |
+| `get-aat-sessions` | — | GET /api/aat/sessions [AatSessions] - One page of this tenant's sessions, most recently updated first. |
+| `get-aat-sessions-by-sessionid-messages` | `--sessionId` | GET /api/aat/sessions/{sessionId}/messages [AatSessions] - One page of a conversation's chat lines, oldest first. |
+| `get-aat-settings-ai-credential` | — | GET /api/aat/settings/ai-credential [AatSettings] - The workspace's AI credential: which credential, never its secret. |
+| `get-aat-settings-api-key` | — | GET /api/aat/settings/api-key [AatSettings] - The calling user's AI assistant API key: its name, never its value. |
+| `get-aat-tool-credentials-by-templateid` | `--templateId` | GET /api/aat/tool-credentials/{templateId} [AatToolCredentials] - The caller's credentials of one template (its id or its parent's), with their secrets, as… |
 | `get-actions` | — | GET /api/Actions [Actions] - Permission required: ProcessDesigner.Read |
+| `get-actions-audit-history` | — | GET /api/Actions/audit-history [Actions] - Get one page of the audit history of the custom actions: the changes recorded for every custom action of the… |
 | `get-actions-by-id` | `--id` | GET /api/Actions/{id} [Actions] - Permission required: ProcessDesigner.Read |
 | `get-actions-category-by-category` | `--category` | GET /api/Actions/category/{category} [Actions] - Permission required: ProcessDesigner.Read |
 | `get-actions-event-by-id` | `--id` | GET /api/Actions/event/{id} [Actions] - Permission required: ProcessDesigner.Update |
@@ -248,12 +269,18 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `get-analytics-executionenvironment-concurrency` | — | GET /api/analytics/executionEnvironment/concurrency [Resources] - Permission required: MasterWorkspace.Read |
 | `get-analytics-executionenvironment-topprocesses` | — | GET /api/analytics/executionEnvironment/topProcesses [Resources] - Permission required: MasterWorkspace.Read |
 | `get-apikey` | — | GET /api/ApiKey [ApiKey] - Permission required: ApiKey.Read |
+| `get-apikey-audit-history` | — | GET /api/ApiKey/audit-history [ApiKey] - Get one page of the audit history of the API keys: the changes recorded for every API key of the workspace |
 | `get-apikeymaster-by-subworkspaceid` | `--subWorkspaceId` | GET /api/ApiKeyMaster/{subWorkspaceId} [ApiKeyMaster] - Permission required: MasterWorkspace.Read |
+| `get-auditlog` | — | GET /api/AuditLog [EntityAudit] - Get one page of the workspace audit log, newest first. |
+| `get-auditlog-export` | — | GET /api/AuditLog/export [EntityAudit] - Export a period of the workspace audit log as a CSV file. |
+| `get-auditlog-settings` | — | GET /api/AuditLog/settings [EntityAudit] - Get the retention of the audit log and the export limits. |
+| `get-auditlog-users` | — | GET /api/AuditLog/users [EntityAudit] - Get the users who have events in the workspace audit log. |
 | `get-by-masterworkspaceurl-by-workspaceurl-by-entityurl` | `--masterWorkspaceUrl`, `--workspaceUrl`, `--entityUrl` | GET /{masterWorkspaceUrl}/{workspaceUrl}/{entityUrl} [CustomUrl] - Permission required: None |
 | `get-by-tinyurl` | `--tinyUrl` | GET /{tinyUrl} [TinyUrlLaunch] |
 | `get-credentials` | — | GET /api/Credentials [Credentials] - Permission required: Credentials.Read |
 | `get-credentials-authorize-by-id` | `--id` | GET /api/Credentials/authorize/{id} [Credentials] - Permission required: Credentials.Update |
 | `get-credentials-by-id` | `--id` | GET /api/Credentials/{id} [Credentials] - Permission required: Credentials.Read |
+| `get-credentials-by-id-audit-history` | `--id` | GET /api/Credentials/{id}/audit-history [Credentials] - Get one page of the audit history of a credential: the changes recorded for it in the workspace |
 | `get-credentials-by-id-restricted` | `--id` | GET /api/Credentials/{id}/restricted [Credentials] - Permission required: ProcessInstance.Read |
 | `get-credentials-count` | — | GET /api/Credentials/count [Credentials] - Permission required: Credentials.Read |
 | `get-credentials-list-by-typeid` | `--typeId` | GET /api/Credentials/list/{typeId} [Credentials] - Permission required: Credentials.Read |
@@ -272,8 +299,10 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `get-datastore-by-datastoreid-export-download-by-jobid` | `--dataStoreId`, `--jobId` | GET /api/DataStore/{dataStoreId}/export-download/{jobId} [DataStore] - Download a completed CSV export job |
 | `get-datastore-by-datastoreid-import-failures-by-jobid` | `--dataStoreId`, `--jobId` | GET /api/DataStore/{dataStoreId}/import-failures/{jobId} [DataStore] - Download failed rows for a completed CSV import job |
 | `get-datastore-by-id` | `--id` | GET /api/DataStore/{id} [DataStore] - Get a data store by id |
+| `get-datastore-by-id-audit-history` | `--id` | GET /api/DataStore/{id}/audit-history [DataStore] - Get one page of the audit history of a data store: the changes recorded for it in the workspace |
 | `get-datastore-restricted` | — | GET /api/DataStore/restricted [DataStore] - Get all restricted data stores with pagination. Works signed in and anonymously: an anonymous caller is scoped by… |
 | `get-datatypes` | — | GET /api/DataTypes [DataTypes] - Permission required: DataModels.Read |
+| `get-datatypes-by-id-audit-history` | `--id` | GET /api/DataTypes/{id}/audit-history [DataTypes] - Get one page of the audit history of a data model: the changes recorded for it in the workspace |
 | `get-datatypes-by-id-by-type` | `--id`, `--type` | GET /api/DataTypes/{id}/{type} [DataTypes] - Permission required: DataModels.Read |
 | `get-datatypes-by-value` | `--value` | GET /api/DataTypes/{value} [DataTypes] - Permission required: DataModels.Read |
 | `get-datatypes-count` | — | GET /api/DataTypes/count [DataTypes] - Permission required: DataModels.Read |
@@ -284,6 +313,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `get-datatypes-restricted` | — | GET /api/DataTypes/restricted [DataTypes] - Permission required: None |
 | `get-documenttemplate` | — | GET /api/DocumentTemplate [DocumentTemplate] - Permission required: DocumentDesigner.Read |
 | `get-documenttemplate-by-id` | `--id` | GET /api/DocumentTemplate/{id} [DocumentTemplate] - Permission required: DocumentDesigner.Read |
+| `get-documenttemplate-by-id-audit-history` | `--id` | GET /api/DocumentTemplate/{id}/audit-history [DocumentTemplate] - Get one page of the audit history of a document template: the changes recorded for it in the… |
 | `get-documenttemplate-by-id-restricted` | `--id` | GET /api/DocumentTemplate/{id}/restricted [DocumentTemplate] - Permission required: ProcessInstance.Read |
 | `get-documenttemplate-restricted` | — | GET /api/DocumentTemplate/restricted [DocumentTemplate] - Permission required: ProcessDesigner.Read |
 | `get-features` | — | GET /api/Features [Features] - Get which optional features are active |
@@ -310,22 +340,25 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `get-formapplication-all-by-pid` | `--pid` | GET /api/FormApplication/all/{pid} [FormApplication] - Permission required: FormTemplate.None |
 | `get-formapplication-all-filter` | — | GET /api/FormApplication/all/filter [FormApplication] - Permission required: FormTemplate.None |
 | `get-formapplication-by-id` | `--id` | GET /api/FormApplication/{id} [FormApplication] - Permission required: FormTemplate.None |
+| `get-formapplication-by-id-audit-history` | `--id` | GET /api/FormApplication/{id}/audit-history [FormApplication] - Get one page of the audit history of a form application: the changes recorded for it in the… |
 | `get-formprocess-by-formtemplateid-by-processtemplateid` | `--formTemplateId`, `--processTemplateId` | GET /api/FormProcess/{formTemplateId}/{processTemplateId} [FormProcess] - Permission required: None |
 | `get-formprocess-by-formtemplateid-by-processtemplateid-by-processinstanceid-variables` | `--formTemplateId`, `--processTemplateId`, `--processInstanceId` | GET /api/FormProcess/{formTemplateId}/{processTemplateId}/{processInstanceId}/variables [FormProcess] - Permission required: None |
 | `get-formprocess-download` | — | GET /api/FormProcess/download [FileFormProcess] - Permission required: None |
 | `get-formtemplate` | — | GET /api/FormTemplate [FormTemplate] - Permission required: FormTemplate.Read |
 | `get-formtemplate-all-basic` | — | GET /api/FormTemplate/all/basic [FormTemplate] - Permission required: FormTemplate.None |
 | `get-formtemplate-by-id` | `--id` | GET /api/FormTemplate/{id} [FormTemplate] - Permission required: FormTemplate.Read |
+| `get-formtemplate-by-id-audit-history` | `--id` | GET /api/FormTemplate/{id}/audit-history [FormTemplate] - Get one page of the audit history of a form template: the changes recorded for it in the workspace |
 | `get-formtemplate-by-workspaceid-by-id` | `--workspaceId`, `--id` | GET /api/FormTemplate/{workspaceId}/{id} [FormTemplate] - Permission required: None |
 | `get-formtemplate-processtemplate-by-id` | `--id` | GET /api/FormTemplate/processTemplate/{id} [FormTemplate] - Permission required: FormTemplate.Read |
 | `get-formtemplate-processtemplate-list` | — | GET /api/FormTemplate/processTemplate/list [FormTemplate] - Permission required: FormTemplate.Read |
 | `get-instance-output` | `--id`, `--flow-template-id` | Get an instance's output (GET /api/Projects/instances/{id}/output). |
 | `get-instance-status` | `--id`, `--flow-template-id` | Get an instance's status/variables (GET /api/Projects/instances/{id}/status). Drops isValid/description, which the platform does not fill on a run. |
 | `get-notifications` | — | GET /api/Notifications [Notifications] - Permission required: None |
-| `get-process` | `--id` | Get one process by id (GET /api/Projects/{id}). |
+| `get-process` | `--id` | Get one process by id (GET /api/Projects/{id}). Answers the DRAFT, which is what an edit changes; --version active reads the version callers run, or a saved… |
 | `get-process-payload` | `--id` | Get a process's input-variable payload shape for run-process. |
 | `get-projects` | — | GET /api/Projects [ProcessTemplate] - Permission required: ProcessDesigner.Read |
 | `get-projects-by-id` | `--id` | GET /api/Projects/{id} [ProcessTemplate] - Permission required: ProcessDesigner.Read |
+| `get-projects-by-id-audit-history` | `--id` | GET /api/Projects/{id}/audit-history [ProcessTemplate] - Get one page of the audit history of a process: the changes recorded for it in the workspace |
 | `get-projects-by-id-history` | `--id` | GET /api/Projects/{id}/history [ProcessInstance] - Permission required: ProcessInstance.Read |
 | `get-projects-by-id-instances` | `--id` | GET /api/Projects/{id}/instances [ProcessInstance] - Permission required: ProcessInstance.Read |
 | `get-projects-by-id-instances-by-instanceid-customresponse` | `--id`, `--instanceId` | GET /api/Projects/{id}/instances/{instanceId}/customResponse [ProcessInstance] - Permission required: ProcessInstance.Read |
@@ -334,6 +367,8 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `get-projects-by-id-restricted` | `--id` | GET /api/Projects/{id}/restricted [ProcessInstance] - Permission required: ProcessInstance.Read |
 | `get-projects-by-id-restricted-schedules` | `--id` | GET /api/Projects/{id}/restricted/schedules [ProcessTemplate] - Permission required: Schedule.Read |
 | `get-projects-by-id-used` | `--id` | GET /api/Projects/{id}/used [ProcessTemplate] - Permission required: ProcessDesigner.Read |
+| `get-projects-by-processtemplateid-versions` | `--processTemplateId` | GET /api/Projects/{processTemplateId}/versions [ProcessVersion] - Permission required: None |
+| `get-projects-by-processtemplateid-versions-by-versionid` | `--processTemplateId`, `--versionId` | GET /api/Projects/{processTemplateId}/versions/{versionId} [ProcessVersion] - Permission required: ProcessDesigner.Read |
 | `get-projects-count` | — | GET /api/Projects/count [ProcessTemplate] - Permission required: ProcessDesigner.Read |
 | `get-projects-instances-by-id-output` | `--id`, `--flowTemplateId` | GET /api/Projects/instances/{id}/output [ProcessInstance] - Permission required: ProcessInstance.Read |
 | `get-projects-instances-by-id-status` | `--id`, `--flowTemplateId` | GET /api/Projects/instances/{id}/status [ProcessInstance] - Permission required: ProcessInstance.Read |
@@ -348,6 +383,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `get-schedule` | `--id` | Get one schedule by id; use --redact-process-inputs for safe evidence. |
 | `get-schedule-notifications` | `--id` | Get a schedule's notifications (GET /api/Schedules/notifications/{id}). |
 | `get-schedules` | — | GET /api/Schedules [Schedules] - Permission required: Schedule.Read |
+| `get-schedules-by-id-audit-history` | `--id` | GET /api/Schedules/{id}/audit-history [Schedules] - Get one page of the audit history of a schedule: the changes recorded for it in the workspace |
 | `get-schedules-by-scheduleid` | `--scheduleId` | GET /api/Schedules/{scheduleId} [Schedules] - Permission required: Schedule.Read |
 | `get-schedules-notifications-by-scheduleid` | `--scheduleId` | GET /api/Schedules/notifications/{scheduleId} [Schedules] - Permission required: Schedule.Read |
 | `get-subscriptions` | — | GET /api/Subscriptions [Subscriptions] - Permission required: MasterWorkspace.Read |
@@ -362,6 +398,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `get-userpreferences` | — | GET /api/UserPreferences [UserPreferences] - Permission required: None |
 | `get-users-me` | — | GET /api/Users/me [Users] - Permission required: None |
 | `get-webhooks` | — | GET /api/Webhooks [Webhooks] - Permission required: Webhook.Read |
+| `get-webhooks-by-id-audit-history` | `--id` | GET /api/Webhooks/{id}/audit-history [Webhooks] - Get one page of the audit history of a webhook: the changes recorded for it in the workspace |
 | `get-webhooks-by-webhookid` | `--webhookId` | GET /api/Webhooks/{webhookId} [Webhooks] - Permission required: Webhook.Read |
 | `get-webhooks-by-webhookid-used` | `--webhookId` | GET /api/Webhooks/{webhookId}/used [Webhooks] - Permission required: Webhook.Read |
 | `get-webhooks-datamodels-by-webhookid` | `--webhookId` | GET /api/Webhooks/datamodels/{webhookId} [Webhooks] - Permission required: Webhook.Read |
@@ -400,6 +437,8 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 |---|---|---|
 | `list-actions-catalog` | — | List the action/connector catalog (GET /api/Actions): compact by family. --template <name or actionId> for one action's input/output property labels (the names… |
 | `list-api-keys` | — | List API keys in the workspace (GET /api/ApiKey). |
+| `list-connection-names` | — | List the workspace's credentials as id, name and type only (GET /api/Credentials): which ones exist, for an action that takes the id of one. No property and no… |
+| `list-connection-type-names` | — | List the credential types as id, name and type only (GET /api/Credentials/types). The properties of a type, which carry values, are not returned. |
 | `list-connection-types` | — | List supported connection types (GET /api/Credentials/types). |
 | `list-connections` | — | List stored connection credentials (GET /api/Credentials). |
 | `list-credentials` | — | List stored credential profiles (names/types/workspaces only - no secrets). |
@@ -418,13 +457,13 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 
 | action | required args | what it does |
 |---|---|---|
-| `login` | — | Acquire (userpass) or confirm (apikey) authentication; caches the token. |
+| `login` | — | Acquire (userpass) or confirm (apikey, bearer) authentication; caches the userpass session. |
 
 ### logout
 
 | action | required args | what it does |
 |---|---|---|
-| `logout` | — | Clear the cached Bearer token for a userpass profile. |
+| `logout` | — | Clear the cached session cookies of a userpass profile. |
 
 ### node
 
@@ -456,6 +495,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `patch-notifications` | — | PATCH /api/Notifications [Notifications] - Permission required: None |
 | `patch-projects-by-id-dataretention` | `--id` | PATCH /api/Projects/{id}/dataRetention [ProcessTemplate] - Permission required: ProcessDesigner.Update |
 | `patch-projects-by-id-toggle-activation` | `--id` | PATCH /api/Projects/{id}/toggle-activation [ProcessTemplate] - Permission required: ProcessDesigner.Update |
+| `patch-projects-by-processtemplateid-versions-by-versionid` | `--processTemplateId`, `--versionId` | PATCH /api/Projects/{processTemplateId}/versions/{versionId} [ProcessVersion] - Permission required: ProcessDesigner.Update |
 | `patch-schedules-by-scheduleid-status` | `--scheduleId` | PATCH /api/Schedules/{scheduleId}/status [Schedules] - Permission required: Schedule.Update |
 | `patch-webhooks-launch-by-id` | `--id` | PATCH /api/Webhooks/launch/{id} [WebhookLaunch] - Permission required: None |
 
@@ -463,6 +503,11 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 
 | action | required args | what it does |
 |---|---|---|
+| `post-aat-messages` | — | POST /api/aat/messages [AatMessages] - Send one chat turn to the assistant. Returns immediately with the message id to poll. |
+| `post-aat-messages-by-messageid-cancel` | `--messageId` | POST /api/aat/messages/{messageId}/cancel [AatMessages] - Stop a turn that is running. |
+| `post-aat-runs` | — | POST /api/aat/runs [AatRuns] - Start an autonomous run. Returns immediately with the run id to poll. |
+| `post-aat-runs-by-runid-cancel` | `--runId` | POST /api/aat/runs/{runId}/cancel [AatRuns] - Stop a run: it closes so no further step is dispatched, and the step in flight is stopped. |
+| `post-aat-settings-api-key` | — | POST /api/aat/settings/api-key [AatSettings] - Generate the calling user's AI assistant API key. It appears in the API keys list like any other key; its value… |
 | `post-actions` | — | POST /api/Actions [Actions] - Permission required: CustomActions.Write |
 | `post-actions-event` | — | POST /api/Actions/event [Actions] - Permission required: ProcessDesigner.Update |
 | `post-actions-folders` | — | POST /api/Actions/folders [Actions] - Permission required: ProcessDesigner.Write |
@@ -527,6 +572,10 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `post-projects-by-id-duplicate` | `--id` | POST /api/Projects/{id}/duplicate [ProcessTemplate] - Permission required: ProcessDesigner.Write |
 | `post-projects-by-id-instances-publish` | `--id` | POST /api/Projects/{id}/instances/publish [ProcessInstance] - Permission required: ProcessInstance.Write |
 | `post-projects-by-id-run` | `--id` | POST /api/Projects/{id}/run [ProcessInstance] - Permission required: ProcessInstance.Write |
+| `post-projects-by-processtemplateid-instances-publish-by-versionid` | `--processTemplateId`, `--versionId` | POST /api/Projects/{processTemplateId}/instances/publish/{versionId} [ProcessInstance] - Publish a chosen version of the process to new runtime instance. The… |
+| `post-projects-by-processtemplateid-versions` | `--processTemplateId` | POST /api/Projects/{processTemplateId}/versions [ProcessVersion] - Permission required: ProcessDesigner.Update |
+| `post-projects-by-processtemplateid-versions-by-versionid-restore` | `--processTemplateId`, `--versionId` | POST /api/Projects/{processTemplateId}/versions/{versionId}/restore [ProcessVersion] - Permission required: ProcessDesigner.Update |
+| `post-projects-by-processtemplateid-versions-by-versionid-set-active` | `--processTemplateId`, `--versionId` | POST /api/Projects/{processTemplateId}/versions/{versionId}/set-active [ProcessVersion] - Permission required: ProcessDesigner.Update |
 | `post-projects-instances-by-id-launch` | `--id` | POST /api/Projects/instances/{id}/launch [ProcessInstance] - Permission required: ProcessInstance.Write |
 | `post-projects-instances-by-id-stop` | `--id`, `--flowTemplateId` | POST /api/Projects/instances/{id}/stop [ProcessInstance] - Permission required: ProcessInstance.Update |
 | `post-projects-notifications` | — | POST /api/Projects/notifications [ProcessTemplate] - Permission required: ProcessDesigner.Update |
@@ -568,11 +617,18 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `process-screenshot` | `--id`, `--out` | Screenshot a live process in the Process Designer, as a person sees it: opens the designer headless with the profile's own sign-in (a userpass profile; no… |
 | `process-toggle-activation` | `--id`, `--state` | Activate or deactivate a process (PATCH /api/Projects/{id}/toggle-activation). --state true|false is REQUIRED: despite its name the endpoint is a setter, and… |
 | `process-validate` | `--id` | Validate a process with PROCESIO's own validator (POST /api/Projects/validate). |
+| `process-version-activate` | `--id`, `--version` | Make a saved version the active one. Every form, webhook, schedule, parent process and plain run starts it from then on, so ask the owner before using it on a… |
+| `process-version-delete` | `--id`, `--version` | Delete a saved version for good. The active version cannot be deleted. |
+| `process-version-list` | `--id` | List the saved versions of a process and which one is active, meaning the one every form, webhook, schedule, parent process and plain run starts. With none… |
+| `process-version-rename` | `--id`, `--version` | Change the name or the description of a saved version. |
+| `process-version-restore` | `--id`, `--version` | Write a saved version over the draft, to go on editing from it. Refused when the draft holds changes that no saved version has, unless --discard-draft. What… |
+| `process-version-save` | `--id` | Save the draft of a process as a new version (--name, --description). The draft must be valid. Callers do not run it until process-version-activate. At most 20… |
 
 ### put
 
 | action | required args | what it does |
 |---|---|---|
+| `put-aat-settings-ai-credential` | — | PUT /api/aat/settings/ai-credential [AatSettings] - Choose the workspace's AI credential (an AI OpenAI Compatible credential of this workspace). |
 | `put-apikey-by-id-label` | `--id` | PUT /api/ApiKey/{id}/label [ApiKey] - Permission required: ApiKey.Update |
 | `put-apikeymaster-by-subworkspaceid-by-id-label` | `--subWorkspaceId`, `--id` | PUT /api/ApiKeyMaster/{subWorkspaceId}/{id}/label [ApiKeyMaster] - Permission required: MasterWorkspace.Update |
 | `put-by-masterworkspaceurl-by-workspaceurl-by-entityurl` | `--masterWorkspaceUrl`, `--workspaceUrl`, `--entityUrl` | PUT /{masterWorkspaceUrl}/{workspaceUrl}/{entityUrl} [CustomUrl] - Permission required: None |
@@ -647,7 +703,7 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | action | required args | what it does |
 |---|---|---|
 | `run-form-with-files` | `--form-id`, `--process-id` | Submit a form the way a browser does: publish -> upload files -> launch -> read variables, through the public FormProcess endpoints. Proves the form's own… |
-| `run-process` | `--id` | Run a process (POST /api/Projects/{id}/run). Async by default: returns only an instanceId; add --synchronous to wait and get the outputs. Supports --dry-run. |
+| `run-process` | `--id` | Run a process (POST /api/Projects/{id}/run). Async by default: returns only an instanceId; add --synchronous to wait and get the outputs. Runs what every… |
 | `run-process-with-file` | `--id` | Run a process that takes File input variable(s): publish -> upload bytes -> launch -> poll -> output. --file VARNAME=PATH (repeatable). |
 
 ### server
@@ -691,6 +747,12 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | action | required args | what it does |
 |---|---|---|
 | `strip-webhook-bindings` | `--in` | Strip webhook bindings from a .procesio pack (offline). A binding lives in the process definition, so it TRAVELS - and the launch endpoint is anonymous, so the… |
+
+### ui
+
+| action | required args | what it does |
+|---|---|---|
+| `ui-screenshot` | `--path`, `--out` | Screenshot any page of the PROCESIO app as a signed-in person sees it (the Document Designer with a template open, the Form Designer, a list or details page):… |
 
 ### update
 

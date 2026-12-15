@@ -24,6 +24,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from tools._lib import fileroot
+from tools.procesio import processread
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.errors import ProcesioAPIError, UsageError
 from tools.procesio.flowmodel import callers as _c
@@ -234,13 +236,13 @@ def _args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--in", dest="in_path", required=True,
                    help="the form: a form-get JSON file (a sibling <name>.code.json from form-get-code "
                         "adds its CSS/JS), or a live form id")
-    p.add_argument("--procs", help="a folder of process definitions (get-process answers, exports or a "
+    p.add_argument("--procs", type=fileroot.arg, help="a folder of process definitions (get-process answers, exports or a "
                                    "workspace-dump); default: read each RUN_PROCESS target live")
-    p.add_argument("--mocks", help='JSON file: {"<process id or title>": {"<variable>": value}, '
+    p.add_argument("--mocks", type=fileroot.arg, help='JSON file: {"<process id or title>": {"<variable>": value}, '
                                    '"scenario": {"<process>": "fail" | "delay:<ms>" | "status:<n>"}}')
-    p.add_argument("--code-css", dest="code_css", help="CSS file to use instead of the form's own (test a build)")
-    p.add_argument("--code-js", dest="code_js", help="JS file to use instead of the form's own (test a build)")
-    p.add_argument("--plan", help='JSON file of config values to apply first: {"<element id|name>": {"<config>": value}}')
+    p.add_argument("--code-css", type=fileroot.arg, dest="code_css", help="CSS file to use instead of the form's own (test a build)")
+    p.add_argument("--code-js", type=fileroot.arg, dest="code_js", help="JS file to use instead of the form's own (test a build)")
+    p.add_argument("--plan", type=fileroot.arg, help='JSON file of config values to apply first: {"<element id|name>": {"<config>": value}}')
     p.add_argument("--port", type=int, default=8765, help="local port (default 8765; 0 picks a free one)")
     p.add_argument("--sandbox-idle-ms", dest="sandbox_idle_ms", type=int, default=60000,
                    help="how long a script run may stay silent before it counts as over (default 60000, "
@@ -252,25 +254,30 @@ def _args(p: argparse.ArgumentParser) -> None:
                    help="print the routes and the chain inventory, then exit without serving")
 
 
-def _live(args, path: str):
+def _client(args):
     from tools.procesio.client import ProcesioClient
     client = ProcesioClient(getattr(args, "profile", None), environment=getattr(args, "environment", None))
     if getattr(args, "workspace_id", None):
         client.workspace_id = args.workspace_id
-    return client.get(path)
+    return client
+
+
+def _live(args, path: str):
+    return _client(args).get(path)
 
 
 def load_inputs(args) -> dict:
     """Everything `build` needs, from the arguments."""
     guid = re.fullmatch(_GUID, str(args.in_path or ""))
     code = {"css": _read_text(args.code_css, "--code-css"), "js": _read_text(args.code_js, "--code-js")}
-    if guid and not Path(args.in_path).exists():
+    in_file = fileroot.resolve(args.in_path)      # an id resolves to a name that is not on disk
+    if guid and not in_file.exists():
         if args.offline:
             raise UsageError("--in is a form id, but --offline reads nothing live: pass a form-get file")
         form_raw = _live(args, f"/api/FormTemplate/{args.in_path}")
     else:
-        form_raw = _read_json(args.in_path, "--in")
-        sibling = Path(args.in_path).with_name(Path(args.in_path).stem + ".code.json")
+        form_raw = _read_json(str(in_file), "--in")
+        sibling = in_file.with_name(in_file.stem + ".code.json")
         if sibling.exists():
             own = _read_json(str(sibling), "code") or {}
             code = {"css": code["css"] or own.get("css") or "",
@@ -286,7 +293,7 @@ def load_inputs(args) -> dict:
     elif not args.offline:
         for pid in _r.process_targets(_r.form_data(form)):
             try:
-                flows = _c.flows_of(_live(args, f"/api/Projects/{pid}"))
+                flows = _c.flows_of(processread.read_as_caller(_client(args), pid))
             except ProcesioAPIError:
                 flows = []
             if flows:

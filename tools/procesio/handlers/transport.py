@@ -14,6 +14,7 @@ import argparse
 import json
 import re
 
+from tools._lib import fileroot
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.errors import ProcesioAPIError, UsageError
 from tools.procesio.handlers.common import add_profile_arg
@@ -95,6 +96,10 @@ def _export_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--data-models", dest="data_models",
                    help="data-model names/ids/all (comma-separated)")
     p.add_argument("--processes", help="process names (title)/ids/all (comma-separated)")
+    p.add_argument("--process-versions", dest="process_versions",
+                   help="saved versions to put in the file beside each process: `all`, or version "
+                        "ids (comma-separated). Without it the file holds the draft and the active "
+                        "version. `versions` in the result lists what went in")
     p.add_argument("--documents", help="document names/ids/all (comma-separated)")
     p.add_argument("--webhooks", help="webhook names/ids/all (comma-separated)")
     p.add_argument("--forms", help="form names/ids/all (comma-separated)")
@@ -107,9 +112,18 @@ def _export_args(p: argparse.ArgumentParser) -> None:
                         "dangling reference")
     p.add_argument("--export-sensitive-data", dest="export_sensitive_data",
                    action="store_true", help="include credential secrets (default off)")
-    p.add_argument("--output", help="output .procesio path (default procesio-export.procesio)")
+    p.add_argument("--output", type=fileroot.arg, help="output .procesio path (default procesio-export.procesio)")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
                    help="resolve names + build the selection, but do not export or save")
+
+
+_EVERY_VERSION = "00000000-0000-0000-0000-000000000000"
+
+
+def _versions_in(doc) -> dict:
+    """{process title: [version numbers]} for the processes in the file that carry versions."""
+    return {f.get("Title") or f.get("Id"): sorted(v.get("Number") or 0 for v in f["Versions"])
+            for f in doc.get("Flows") or [] if isinstance(f, dict) and f.get("Versions")}
 
 
 def export(client, args) -> dict:
@@ -125,6 +139,13 @@ def export(client, args) -> dict:
             resolved[dest] = {"spec": spec, "ids": ids, "matched": matched}
     for k in _BODY_KEYS:
         body.setdefault(k, [])
+    versions = (getattr(args, "process_versions", None) or "").strip()
+    if versions:
+        if not body.get("flowIds"):
+            raise UsageError("--process-versions needs --processes: a version travels with its process")
+        # the empty id asks for every version of every exported process
+        body["flowVersionIds"] = [_EVERY_VERSION] if versions.lower() == "all" else [
+            v.strip() for v in versions.split(",") if v.strip()]
     if not any(body[k] for k in _BODY_KEYS):
         raise UsageError("nothing selected to export — pass at least one of "
                          "--data-models/--processes/--documents/--webhooks/"
@@ -138,19 +159,21 @@ def export(client, args) -> dict:
     if not (200 <= status < 300):
         raise ProcesioAPIError(status, "export failed",
                                {"body": content[:300].decode("utf-8", "replace")})
-    out = args.output or "procesio-export.procesio"
+    out = args.output or fileroot.arg("procesio-export.procesio")
     with open(out, "wb") as f:
         f.write(content)
-    sections = {}
+    sections, versions_in = {}, {}
     try:
         doc = json.loads(content)
         for sec in ("DataTypes", "Flows", "DocumentTemplates", "Credentials",
                     "Webhooks", "Forms", "DataStores"):
             sections[sec] = len(doc.get(sec, []) or [])
+        versions_in = _versions_in(doc)
     except Exception:  # noqa: BLE001
         sections = {"_note": "saved, but response was not parseable JSON"}
     return {"saved": out, "bytes": len(content), "workspace_id": client.workspace_id,
-            "sections": sections, "resolved": resolved}
+            "sections": sections, **({"versions": versions_in} if versions_in else {}),
+            "resolved": resolved}
 
 
 # ---------------------------------------------------------------------------
@@ -223,9 +246,9 @@ def repair_datastore_mapper_pack(pack: dict) -> tuple[dict, int]:
 
 
 def _repair_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--in", dest="in_path", required=True,
+    p.add_argument("--in", type=fileroot.arg_or_stdin, dest="in_path", required=True,
                    help="the .procesio pack to repair (a path, or '-' for stdin)")
-    p.add_argument("--out", dest="out_path",
+    p.add_argument("--out", type=fileroot.arg, dest="out_path",
                    help="write the repaired pack here (omit to print it)")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
                    help="report what would change without writing anything")
@@ -395,9 +418,9 @@ def strip_webhook_bindings_pack(pack: dict) -> tuple[dict, dict]:
 
 
 def _strip_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--in", dest="in_path", required=True,
+    p.add_argument("--in", type=fileroot.arg_or_stdin, dest="in_path", required=True,
                    help="the .procesio pack to strip (a path, or '-' for stdin)")
-    p.add_argument("--out", dest="out_path",
+    p.add_argument("--out", type=fileroot.arg, dest="out_path",
                    help="write the stripped pack here (omit to print it)")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
                    help="report what would change without writing anything")

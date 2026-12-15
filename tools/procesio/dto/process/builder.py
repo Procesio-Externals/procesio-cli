@@ -25,6 +25,7 @@ import uuid
 from functools import lru_cache
 from pathlib import Path
 
+from tools.procesio import processread
 from tools.procesio.dto import refdata
 from tools.procesio.dto.framework import Component
 from tools.procesio.dto.process import baseline, naming, selfdoc
@@ -869,6 +870,11 @@ def _action_parameters(template: dict, params: dict, ctx: dict, counter: list | 
         if prop.get("type") == "map-parameters" and isinstance(binding, dict) and "map" in binding:
             out.append(_map_parameters(prop["id"], binding["map"], ctx, counter))
             continue
+        if prop.get("type") == "map-process-data" and isinstance(binding, dict) and "map" in binding:
+            # {"params": {"Map Process Variables": {"map": {...}}}} is `mapData` under the
+            # property's own label: one builder for both spellings
+            out.append(_build_map_data(template, binding["map"], ctx, counter))
+            continue
         out.append(_make_parameter(prop["id"], binding, ctx, counter))
     return out
 
@@ -1176,11 +1182,50 @@ def _ensure_sql_bind_property(template: dict, params: list) -> list:
         pid = sqlparam.PID_BIND
     elif family == "execute command":
         pid = sqlparam.EC_PID_BIND
+    elif family == "execute query to file":     # exact name: never an "Execute Query" alias
+        pid = sqlparam.EQF_PID_BIND
     else:
         return params
     if any(p.get("TabPropertyId") == pid for p in params):
         return params
     return params + [{"TabPropertyId": pid, "Variable": [], "Value": []}]
+
+
+def _check_query_to_file(template: dict, params: list) -> list:
+    """Normalise and check the literal options of an `Execute Query to File` node.
+
+    The designer stores `File format` as the option VALUE (`XLSX` / `CSV`); the engine matches it
+    without case, but the designer's select shows nothing for `csv`, and any other word only fails
+    at run time ("File format '<v>' is not supported"). So a literal is upper-cased here and refused
+    unless it is one of the two. `Time Out` has NO 60..1800 range on this action (0 = no limit, a
+    value below 60 runs as 60, no upper clamp), so only a negative or non-integer literal is refused.
+    A value bound to a variable is left alone: it cannot be judged at build time.
+    """
+    from tools.procesio.flowmodel import sqlparam
+
+    if (template.get("name") or "").strip().lower() != "execute query to file":
+        return params
+    out = []
+    for p in params:
+        pid, literal = p.get("TabPropertyId"), not p.get("Variable")
+        if pid == sqlparam.EQF_PID_FILE_FORMAT and literal and isinstance(p.get("Value"), str):
+            fmt = p["Value"].strip().upper()
+            if fmt not in sqlparam.EQF_FILE_FORMATS:
+                raise UsageError(f"Execute Query to File: File format {p['Value']!r} is not supported; "
+                                 f"use one of {list(sqlparam.EQF_FILE_FORMATS)}")
+            p = {**p, "Value": fmt}
+        elif pid == sqlparam.EQF_PID_TIMEOUT and literal and p.get("Value") not in (None, ""):
+            v = p["Value"]
+            try:
+                n = int(str(v).strip()) if not isinstance(v, bool) else None
+            except ValueError:
+                n = None
+            if n is None or n < 0:
+                raise UsageError(f"Execute Query to File: Time Out {v!r} must be a whole number of "
+                                 "seconds, 0 for no limit (a value below 60 runs as 60)")
+            p = {**p, "Value": n}
+        out.append(p)
+    return out
 
 
 def _ensure_engine_state_properties(template: dict, params: list) -> list:
@@ -1544,6 +1589,7 @@ def build(config: dict, ctx: dict) -> dict:
         # Generate GUID) stays shared across nodes, exactly as before auto-naming.
         name_entries.append((cid, node_name, derived is not None))
         params = _ensure_sql_bind_property(tpl, params)
+        params = _check_query_to_file(tpl, params)
         params = _ensure_engine_state_properties(tpl, params)
         params = _ensure_input_defaults(tpl, params)
         params = _ensure_call_api_properties(tpl, params)
@@ -1577,6 +1623,18 @@ def build(config: dict, ctx: dict) -> dict:
     if not edges:
         chain = (["start"] if not has_start else []) + order + (["stop"] if not has_stop else [])
         edges = [[chain[i], chain[i + 1]] for i in range(len(chain) - 1)]
+    # An error port and a success edge from the same action to the same target are two
+    # connections between one pair of nodes: the BE refuses the save with "Duplicate
+    # connection port!" (seen when a Call Subprocess's failure was routed straight to the
+    # Join its success edge also reaches). Refuse it here, with the fix, before the round trip.
+    success_pairs = {(e["from"], e["to"]) if isinstance(e, dict) else (e[0], e[1]) for e in edges}
+    for cid, handler in error_ports:
+        if (cid, handler) in success_pairs:
+            raise UsageError(
+                f"action {cid!r} sends both its success edge and its error port (onError) to "
+                f"{handler!r}: PROCESIO refuses two connections between the same pair of nodes "
+                f"('Duplicate connection port!'). Route the error to its own action (e.g. a Node "
+                f"that records the failure) and connect that action to {handler!r}.")
     # A Decisional's OUTGOING routing is defined entirely by its `branches` (added below),
     # so it must never also get a linear/explicit outgoing edge - that double-ports the
     # node and the BE validator rejects it ("multiple incoming"/"duplicate connection").
@@ -2106,7 +2164,7 @@ def _read_live_flow(client, resource_id) -> dict:
     refused here, because an empty body reads as success at the HTTP layer."""
     needs_ids = "an edit needs its live variable ids, so nothing was written"
     try:
-        cur = client.get(f"/api/Projects/{resource_id}")
+        cur = processread.read_draft(client, resource_id)
     except ProcesioAPIError as exc:
         # An id it does not know gets a 400 saying the user is not authorized, not a 404, so the reply
         # alone would not say what failed. Same status and body: the error code callers branch on stays.
@@ -2177,7 +2235,7 @@ def _edit(client, resource_id, config, ctx):
     ctx["_doc_report"] = selfdoc.gate(ctx)  # refuse an undocumented / stale save
     _save_gate(client, dto, ctx)
     client.put("/api/Projects", dto)
-    return client.get(f"/api/Projects/{resource_id}")
+    return processread.read_draft(client, resource_id)
 
 
 COMPONENT = Component(
@@ -2195,4 +2253,5 @@ COMPONENT = Component(
     save_gate=_save_gate,
     doc_gate=selfdoc.gate,
     after_save=baseline.record,
+    edit_note=processread.after_edit,
 )

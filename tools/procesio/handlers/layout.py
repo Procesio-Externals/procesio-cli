@@ -15,6 +15,7 @@ import argparse
 import json
 from pathlib import Path
 
+from tools._lib import fileroot
 from tools.procesio.actiondef import ActionDef
 from tools.procesio import errors
 from tools.procesio.handlers.common import add_profile_arg
@@ -30,7 +31,7 @@ def _flow_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--in", dest="in_path", required=True, help=_IN_HELP)
     p.add_argument("--flow-id", dest="flow_id",
                    help="which flow when the bundle has more than one")
-    p.add_argument("--out", dest="out_path",
+    p.add_argument("--out", type=fileroot.arg, dest="out_path",
                    help="write the re-laid-out bundle here (omit to print it)")
     p.add_argument("--only", dest="only",
                    help="comma-separated action ids to reposition WITHOUT reshuffling the "

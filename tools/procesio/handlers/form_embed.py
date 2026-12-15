@@ -22,6 +22,7 @@ import json
 import re
 from pathlib import Path
 
+from tools._lib import fileroot
 from tools.procesio import config, formlint
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.dto.form import fieldpath, publicurl
@@ -273,7 +274,7 @@ def _args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--values", help="JSON {field name: value} to prefill, checked against the form's fields")
     p.add_argument("--sdk-url", dest="sdk_url",
                    help="where the page loads the SDK's UMD build from (default: the npm CDN)")
-    p.add_argument("--out", help="also write a complete test page here (open it over http(s))")
+    p.add_argument("--out", type=fileroot.arg, help="also write a complete test page here (open it over http(s))")
 
 
 ACTIONS = {

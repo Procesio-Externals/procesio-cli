@@ -74,6 +74,10 @@ def _actions_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--by-family", dest="by_family", action="store_true",
                    help="(default already groups by family; kept for back-compat)")
     p.add_argument("--family", help="return only one family's actions")
+    p.add_argument("--brief", action="store_true",
+                   help="the compact view with only what a build needs: each action's name, and "
+                        "its one-line description where it has one (no icon, no shape). About a "
+                        "quarter of the compact view")
     p.add_argument("--template",
                    help="one action template's INPUT and OUTPUT property labels (with type, "
                         "data type, required, list, setting id, select options, side-panel "
@@ -222,17 +226,23 @@ def list_actions_catalog(client, args) -> dict:
         return {"result": res}
     items = res.get("actions") if isinstance(res, dict) else res
     items = items if isinstance(items, list) else []
+    brief = getattr(args, "brief", False)
     buckets: dict[str, list] = {}
     for a in items:
         name = a.get("name") or a.get("Name")
-        buckets.setdefault(families.classify(name), []).append(
-            {"name": name, "icon": a.get("icon"), "shape": a.get("shape"),
-             "desc": families.describe(name)})
+        desc = families.describe(name)
+        if brief:
+            row = {"name": name, "desc": desc} if desc else {"name": name}
+        else:
+            row = {"name": name, "icon": a.get("icon"), "shape": a.get("shape"), "desc": desc}
+        buckets.setdefault(families.classify(name), []).append(row)
     if args.family:
         return {"result": {args.family: buckets.get(args.family, [])}}
-    return {"result": {"families": buckets,
-                       "hint": "property labels are not in this view: list-actions-catalog "
-                               "--template <name> gives one action's input and output labels"}}
+    hint = ("property labels are not in this view: ask again with template set to one action's "
+            "name for its input and output labels" if brief else
+            "property labels are not in this view: list-actions-catalog "
+            "--template <name> gives one action's input and output labels")
+    return {"result": {"families": buckets, "hint": hint}}
 
 
 def list_connections(client, args) -> dict:
@@ -244,6 +254,55 @@ def list_connections(client, args) -> dict:
 
 def list_connection_types(client, _args) -> dict:
     return {"result": client.get("/api/Credentials/types")}
+
+
+# --- credentials, by name only ---------------------------------------------------------------
+#
+# What a builder needs of a credential is which ones exist: an action that connects somewhere
+# takes the id of one. These two actions answer that and nothing else. Each row is BUILT from
+# the fields named here and never copied from the answer, so a field the API adds later, or one
+# it already returns (a type carries its `properties` with their `value`), is not passed on.
+
+def _text(value) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _connection_row(item) -> dict | None:
+    if not isinstance(item, dict) or not _text(item.get("gid")):
+        return None
+    row = {"id": item["gid"], "name": _text(item.get("name")), "type": _text(item.get("type")),
+           "typeName": _text(item.get("tname")), "typeId": _text(item.get("gtid"))}
+    return {k: v for k, v in row.items() if v is not None}
+
+
+def _connection_type_row(item) -> dict | None:
+    if not isinstance(item, dict) or not _text(item.get("gid")):
+        return None
+    row = {"id": item["gid"], "name": _text(item.get("name")), "type": _text(item.get("type"))}
+    parent = _text(item.get("pid"))
+    if parent and parent != item["gid"] and parent.strip("0-"):
+        row["parentId"] = parent          # a type derived from another one
+    return {k: v for k, v in row.items() if v is not None}
+
+
+def _rows(answer, build) -> list:
+    items = answer.get("pageItems") if isinstance(answer, dict) else answer
+    return [row for row in map(build, items if isinstance(items, list) else []) if row]
+
+
+def list_connection_names(client, args) -> dict:
+    """The workspace's credentials as id, name and type (GET /api/Credentials)."""
+    answer = client.get("/api/Credentials", {"pageNumber": args.page, "pageItemCount": args.page_size,
+                                             "searchName": args.search})
+    out = {"credentials": _rows(answer, _connection_row)}
+    if isinstance(answer, dict):         # the page counters, which are whole numbers
+        out.update({k: v for k, v in answer.items() if type(v) is int})
+    return {"result": out}
+
+
+def list_connection_type_names(client, _args) -> dict:
+    """The credential types as id, name and type (GET /api/Credentials/types)."""
+    return {"result": {"types": _rows(client.get("/api/Credentials/types"), _connection_type_row)}}
 
 
 def list_api_keys(client, _args) -> dict:
@@ -271,7 +330,8 @@ ACTIONS = {
         func=list_actions_catalog, add_args=_actions_args, needs_client=True,
         description="List the action/connector catalog (GET /api/Actions): compact by family. "
                     "--template <name or actionId> for one action's input/output property "
-                    "labels (the names a build binds by); --full for the raw ~280KB catalog.",
+                    "labels (the names a build binds by); --brief for names and descriptions "
+                    "only; --full for the raw ~280KB catalog.",
     ),
     "list-connections": ActionDef(
         func=list_connections, add_args=_search_args, needs_client=True,
@@ -280,6 +340,18 @@ ACTIONS = {
     "list-connection-types": ActionDef(
         func=list_connection_types, add_args=add_profile_arg, needs_client=True,
         description="List supported connection types (GET /api/Credentials/types).",
+    ),
+    "list-connection-names": ActionDef(
+        func=list_connection_names, add_args=_search_args, needs_client=True,
+        description="List the workspace's credentials as id, name and type only "
+                    "(GET /api/Credentials): which ones exist, for an action that takes the id "
+                    "of one. No property and no secret of a credential is returned.",
+    ),
+    "list-connection-type-names": ActionDef(
+        func=list_connection_type_names, add_args=add_profile_arg, needs_client=True,
+        description="List the credential types as id, name and type only "
+                    "(GET /api/Credentials/types). The properties of a type, which carry "
+                    "values, are not returned.",
     ),
     "list-api-keys": ActionDef(
         func=list_api_keys, add_args=add_profile_arg, needs_client=True,

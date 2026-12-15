@@ -7,9 +7,11 @@ source of truth; this module just reads them.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 KB_DIR = Path(__file__).resolve().parent
+REPO_ROOT = KB_DIR.parents[1]
 
 # The form-building guide lives beside the TOOL it documents (form DTO, event config,
 # field paths), not in this folder. Serving it from here rather than copying it keeps
@@ -110,6 +112,15 @@ CONFIG_TOPICS: dict[str, tuple[str, str, str]] = {
     "form-config": ("form", "form",
                     "The shape of the config that form-create and form-edit take: "
                     "the JSON Schema and a config that works"),
+    "webhook-config": ("webhook", "webhook",
+                       "The shape of the config that webhook-create and webhook-edit take: "
+                       "the JSON Schema and a config that works"),
+    "document-config": ("document", "document template",
+                        "The shape of the config that document-create and document-edit take: "
+                        "the JSON Schema and a config that works"),
+    "datatype-config": ("datatype", "data model",
+                        "The shape of the config that datatype-create and datatype-edit take: "
+                        "the JSON Schema and a config that works"),
 }
 
 
@@ -164,13 +175,120 @@ def topics() -> list[str]:
     return list(TOPICS.keys()) + list(CONFIG_TOPICS.keys())
 
 
+def _source(path: Path) -> str:
+    """Where a topic comes from, as a path inside the repository. Never the absolute path: that
+    one names the machine or the image the answer was written on, and a caller on another
+    machine can do nothing with it."""
+    try:
+        return path.resolve().relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        return path.name
+
+
+# --- sections ---------------------------------------------------------------------------------
+#
+# A chapter of the form guide runs to tens of kilobytes, and a caller that needs one recipe of
+# it pays for all of it, on every later step of its run. So a topic can be read by section: the
+# outline names the sections and their sizes, and a section is asked for by its number.
+#
+# A section is a `## ` heading and what follows it, up to the next one. A large section also
+# lists its `### ` parts, numbered under it (`3.2`), so that it can be read in pieces too.
+
+# A `## ` section over this many bytes lists its `### ` parts in the outline.
+DEEP_OVER = 8000
+
+_FENCE = re.compile(r"^\s*(```|~~~)")
+_HEADING = re.compile(r"^(##|###) +(.*?)\s*#*\s*$")
+
+
+def _size(text: str) -> int:
+    return len(text.encode("utf-8"))
+
+
+def sections(content: str) -> tuple[str, list[dict]]:
+    """(the introduction before the first section, the sections).
+
+    Each section: {id, title, text, parts}. `parts` are its `### ` parts in the same shape,
+    with ids like `3.2`. A heading inside a fenced code block is not a heading."""
+    lines = content.splitlines(keepends=True)
+    marks: list[tuple[int, int, str]] = []        # (line index, level, title)
+    fenced = False
+    for i, line in enumerate(lines):
+        if _FENCE.match(line):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        m = _HEADING.match(line.rstrip("\n"))
+        if m:
+            marks.append((i, len(m.group(1)), m.group(2)))
+    tops = [k for k, mark in enumerate(marks) if mark[1] == 2]
+    if not tops:
+        return content, []
+    intro = "".join(lines[:marks[tops[0]][0]])
+    out = []
+    for n, k in enumerate(tops, start=1):
+        start = marks[k][0]
+        nxt = tops[n] if n < len(tops) else None
+        end = marks[nxt][0] if nxt is not None else len(lines)
+        inner = marks[k + 1:nxt] if nxt is not None else marks[k + 1:]
+        parts = []
+        for j, (line_no, _, title) in enumerate(inner, start=1):
+            stop = inner[j][0] if j < len(inner) else end
+            parts.append({"id": f"{n}.{j}", "title": title,
+                          "text": "".join(lines[line_no:stop]), "parts": []})
+        out.append({"id": str(n), "title": marks[k][2], "text": "".join(lines[start:end]),
+                    "parts": parts})
+    return intro, out
+
+
+def outline(content: str) -> dict:
+    """The map of a topic: its introduction, and each section's number, title and size."""
+    intro, found = sections(content)
+    listed = []
+    for sec in found:
+        row = {"section": sec["id"], "title": sec["title"], "bytes": _size(sec["text"])}
+        if row["bytes"] > DEEP_OVER and sec["parts"]:
+            row["parts"] = [{"section": p["id"], "title": p["title"], "bytes": _size(p["text"])}
+                            for p in sec["parts"]]
+        listed.append(row)
+    return {"bytes": _size(content), "intro": intro, "sections": listed}
+
+
+def pick(content: str, wanted: str) -> list[dict]:
+    """The sections `wanted` names: numbers from the outline (`3`, `3.2`), several separated by
+    commas, or a piece of ONE heading's text. Raises KeyError with the reason otherwise."""
+    _, found = sections(content)
+    flat = {sec["id"]: sec for top in found for sec in [top, *top["parts"]]}
+    refs = [r.strip() for r in str(wanted).split(",") if r.strip()]
+    if not refs:
+        raise KeyError("no section was named")
+    if all(re.fullmatch(r"\d+(\.\d+)?", r) for r in refs):
+        missing = [r for r in refs if r not in flat]
+        if missing:
+            raise KeyError(f"no section {', '.join(missing)}: the outline lists the numbers")
+        return [flat[r] for r in dict.fromkeys(refs)]
+    low = str(wanted).strip().lower()
+    hits = [sec for sec in flat.values() if low in sec["title"].lower()]
+    if len(hits) == 1:
+        return hits
+    # a title that names a section and its own parts: the section is the one meant
+    tops = [sec for sec in hits if "." not in sec["id"]]
+    if len(tops) == 1 and all(h["id"].startswith(tops[0]["id"] + ".") for h in hits if h is not tops[0]):
+        return tops
+    if hits:
+        raise KeyError(f"{wanted!r} is in {len(hits)} headings: use a number ("
+                       + ", ".join(h["id"] for h in hits[:12]) + ")")
+    raise KeyError(f"no heading contains {wanted!r}: the outline lists the sections")
+
+
 def load(topic: str) -> dict:
     if topic in CONFIG_TOPICS:
         shape = config_shape(topic)
         return {
             "topic": topic,
             "label": CONFIG_TOPICS[topic][2],
-            "source": str(shape["source"]),
+            "source": _source(shape["source"]),
             "content": _config_content(topic, shape),
         }
     if topic not in TOPICS:
@@ -183,7 +301,7 @@ def load(topic: str) -> dict:
     return {
         "topic": topic,
         "label": label,
-        "source": str(path),
+        "source": _source(path),
         "content": path.read_text(encoding="utf-8"),
     }
 
