@@ -95,8 +95,12 @@ def tools_digest(tools) -> str:
 
 
 def handle(req: dict, *, tools: list, call_tool: Callable[[str, dict], tuple[dict, bool]],
-           server_info: dict, modern: bool = True) -> dict | None:
-    """Dispatch one JSON-RPC request. Returns a response, or None for a notification."""
+           server_info: dict, modern: bool = True, instructions: str | None = None) -> dict | None:
+    """Dispatch one JSON-RPC request. Returns a response, or None for a notification.
+
+    `instructions` is what the server tells a client about itself before any tool is called
+    (the `instructions` of an `initialize` or a `server/discover` result). A server that has
+    none leaves it out."""
     method = req.get("method") or ""
     req_id = req.get("id")
     is_notification = "id" not in req
@@ -138,14 +142,20 @@ def handle(req: dict, *, tools: list, call_tool: Callable[[str, dict], tuple[dic
     if method == "server/discover":
         if not modern:
             return err(METHOD_NOT_FOUND, f"method not found: {method}")
-        return complete({"supportedVersions": list(MODERN_VERSIONS),
-                         "capabilities": {"tools": {}},
-                         "_meta": {META_TOOLS_DIGEST: tools_digest(tools)}}, cacheable=True)
+        discovered = {"supportedVersions": list(MODERN_VERSIONS),
+                      "capabilities": {"tools": {}},
+                      "_meta": {META_TOOLS_DIGEST: tools_digest(tools)}}
+        if instructions:
+            discovered["instructions"] = instructions
+        return complete(discovered, cacheable=True)
 
     if method == "initialize":
-        return ok({"protocolVersion": negotiate_legacy(params.get("protocolVersion")),
-                   "capabilities": {"tools": {"listChanged": False}},
-                   "serverInfo": server_info})
+        answer = {"protocolVersion": negotiate_legacy(params.get("protocolVersion")),
+                  "capabilities": {"tools": {"listChanged": False}},
+                  "serverInfo": server_info}
+        if instructions:
+            answer["instructions"] = instructions
+        return ok(answer)
 
     if method == "ping":  # removed in the modern era; harmless to keep answering for legacy
         return ok({})

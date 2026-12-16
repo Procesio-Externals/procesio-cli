@@ -49,6 +49,13 @@
 #     model to ask the user first: publishing, opening a form to anonymous visitors,
 #     activating or deactivating a process.
 #   - `read_only: true` means the call changes nothing, anywhere.
+#   - A tool that is not read-only says `destructive`. true: the call can overwrite, replace,
+#     stop or switch something that exists, or it starts a run (a process does whatever it
+#     was built to do, so nothing here can promise that a run only adds). false: the call
+#     only adds something new and leaves what exists as it is. This is the meaning MCP gives
+#     `destructiveHint`, and a client reads it to decide when to ask its user first. It is
+#     not the reversibility gate: that one answers whether a change can be undone, and an
+#     edit that can be undone still overwrites.
 #
 # When this file and the registry disagree, CI fails (tests/test_platform_surface.py).
 
@@ -145,6 +152,7 @@ tools:
       checks it cannot run. A build is done when this passes with run true.
     target: {agent: procesio, action: verify}
     read_only: false
+    destructive: true
     args:
       - {flag: process-id, type: string, required: true, expose: process_id, description: "The process id."}
       - {flag: run, type: boolean, description: "Also run the process once."}
@@ -176,6 +184,7 @@ tools:
       process: it lists the variables and the actions by name.
     target: {tool: procesio, action: process-create}
     read_only: false
+    destructive: false
     fixed: {brief: true}
     args:
       - {flag: config, type: object, required: true, shape_topic: process-config,
@@ -197,6 +206,7 @@ tools:
       the variables and the actions by name.
     target: {tool: procesio, action: process-edit}
     read_only: false
+    destructive: true
     fixed: {brief: true}
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
@@ -218,6 +228,7 @@ tools:
       for the process. A text replaces; true confirms that the current text is still right.
     target: {tool: procesio, action: node-edit-batch}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
       - {flag: changes, type: array, items: object, required: true, schema_from_manifest: true,
@@ -232,6 +243,7 @@ tools:
       together. Write the statement with {{ds:Store}} and {{col:Store.Column}} tokens.
     target: {tool: procesio, action: node-set-query}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
       - {flag: node, type: string, required: true, description: "The Query Store node's name (canvas label) or id."}
@@ -263,6 +275,7 @@ tools:
       more than one outgoing port. A new action needs its purpose, so pass doc.
     target: {tool: procesio, action: node-insert}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
       - {flag: after, type: string, required: true, description: "The node to insert after: its name (canvas label) or id."}
@@ -280,6 +293,7 @@ tools:
       and receive, so pass doc with the process purpose.
     target: {tool: procesio, action: variable-add}
     read_only: false
+    destructive: false
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
       - {flag: name, type: string, required: true, description: "The variable name. It must be new in the process."}
@@ -298,6 +312,7 @@ tools:
       refused unless allow_contract_change is set, because callers depend on its shape.
     target: {tool: procesio, action: variable-set-type}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
       - {flag: variable, type: string, required: true, description: "The variable name or id."}
@@ -315,6 +330,7 @@ tools:
       form. Ask the user before you change it, unless they asked for exactly that.
     target: {tool: procesio, action: process-toggle-activation}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
       - {flag: state, type: string, required: true, enum: ["true", "false"], description: "true activates the process, false deactivates it."}
@@ -341,6 +357,7 @@ tools:
       later.
     target: {tool: procesio, action: run-process}
     read_only: false
+    destructive: true
     fixed: {synchronous: true}
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
@@ -355,6 +372,7 @@ tools:
       with procesio_get_instance_status.
     target: {tool: procesio, action: run-process}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
       - {flag: payload, type: object, description: "The input variables, by name."}
@@ -447,6 +465,7 @@ tools:
       before you create a form that is open, unless they asked for exactly that.
     target: {tool: procesio, action: form-create}
     read_only: false
+    destructive: false
     fixed: {brief: true}
     args:
       - {flag: config, type: object, required: true, shape_topic: form-config,
@@ -476,6 +495,7 @@ tools:
       process variable name and a form field name.
     target: {tool: procesio, action: form-set-element-event}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The form id."}
       - {flag: element, type: string, required: true, description: "The element's id or its designer name."}
@@ -511,6 +531,7 @@ tools:
       it was read.
     target: {tool: procesio, action: form-set-element-config}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The form id."}
       - {flag: element, type: string, required: true, description: "The element's id or its designer name."}
@@ -526,6 +547,7 @@ tools:
       element.
     target: {tool: procesio, action: form-add-element}
     read_only: false
+    destructive: false
     args:
       - {flag: id, type: string, required: true, description: "The form id."}
       - {flag: elements, type: array, items: object, required: true, description: "The elements to add, as authoring-config objects."}
@@ -541,6 +563,7 @@ tools:
       names it.
     target: {tool: procesio, action: form-set-element-chains}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The form id."}
       - {flag: plan, type: object, required: true, description: 'The plan: {"chains": [{"element": "<name or id>", "on": "<trigger>", "events": [...]}]}. An event is {"keep": "<existing event id>"} to keep an event as it is, {"map": {"set": {"<element>.<configKey>": value, "@<variable>": value}, "when": [{"field" or "variable": ..., "op": ..., "value": ...}], "match": "all" or "any"}} to set form data, {"js": "<code>"} to run JavaScript, or {"raw": {...}} for a complete event.'}
@@ -563,6 +586,7 @@ tools:
       do not pass stays as it is, and the answer returns the previous code.
     target: {tool: procesio, action: form-set-code}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The form id."}
       - {flag: css, type: string, description: "The whole CSS source."}
@@ -589,6 +613,7 @@ tools:
       in the designer drops it.
     target: {tool: procesio, action: form-set-saved-statement}
     read_only: false
+    destructive: true
     args:
       - {flag: form-id, expose: id, type: string, required: true, description: "The form id."}
       - {flag: query-id, expose: query_id, type: string, description: "The id of the query to change. With no match it is the id of the new query."}
@@ -611,6 +636,7 @@ tools:
       they asked for exactly that.
     target: {tool: procesio, action: form-update}
     read_only: false
+    destructive: true
     fixed: {changes-only: true}
     args:
       - {flag: id, type: string, required: true, description: "The form id."}
@@ -634,6 +660,7 @@ tools:
       elements by name.
     target: {tool: procesio, action: form-edit}
     read_only: false
+    destructive: true
     fixed: {brief: true}
     args:
       - {flag: id, type: string, required: true, description: "The form id."}
@@ -686,6 +713,7 @@ tools:
       find it with procesio_list_data_types.
     target: {tool: procesio, action: datastore-create}
     read_only: false
+    destructive: false
     args:
       - {flag: payload, type: object, required: true, description: 'The Data Store: {"name", "description"?, "columns"?: [{"name", "dataTypeId", "isList"?, "isPrimaryKey"?, "isRequired"?}]}.'}
 
@@ -709,6 +737,7 @@ tools:
       returns JSON.
     target: {tool: procesio, action: datastore-from-json}
     read_only: false
+    destructive: false
     args:
       - {flag: payload, type: object, required: true, description: 'The request: {"name", "description"?, "content": "<raw JSON, or a URL that returns JSON>", "primaryKeyAttributeNames"?: [...]}.'}
 
@@ -719,6 +748,7 @@ tools:
       procesio_get_data_store_model: a row is keyed by their display names.
     target: {tool: procesio, action: datastore-add-rows}
     read_only: false
+    destructive: false
     args:
       - {flag: id, type: string, required: true, description: "The Data Store id."}
       - {flag: rows, type: array, items: object, required: true, description: 'The rows, each keyed by the display name of the column: [{"Name": "...", "Status": "..."}].'}
@@ -733,6 +763,7 @@ tools:
       procesio_rename_process.
     target: {tool: procesio, action: duplicate-process}
     read_only: false
+    destructive: false
     args:
       - {flag: id, type: string, required: true, description: "The id of the process to copy."}
       - {flag: version, type: string, description: "draft (default), active, or a saved version's number or name."}
@@ -744,6 +775,7 @@ tools:
       a process by its id.
     target: {tool: procesio, action: process-rename}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
       - {flag: title, type: string, required: true, description: "The new title."}
@@ -757,6 +789,7 @@ tools:
       not start in this conversation.
     target: {tool: procesio, action: stop-instance}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, expose: instance_id, description: "The instance id."}
       - {flag: flow-template-id, type: string, required: true, expose: process_id, description: "The id of the process the instance belongs to."}
@@ -780,6 +813,7 @@ tools:
       with procesio_activate_process_version.
     target: {tool: procesio, action: process-version-save}
     read_only: false
+    destructive: false
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
       - {flag: name, type: string, required: true, description: "What this version is, at most 50 characters."}
@@ -793,6 +827,7 @@ tools:
       activating that one takes the change back.
     target: {tool: procesio, action: process-version-activate}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
       - {flag: version, type: string, required: true, description: "The saved version: its number, name or id."}
@@ -832,6 +867,7 @@ tools:
       procesio_get_schedule and keep the shape of its recurrence block exactly.
     target: {tool: procesio, action: create-schedule}
     read_only: false
+    destructive: true
     args:
       - {flag: payload, type: object, required: true, description: 'The schedule: {"name", "description"?, "targetProcess": "<process id>", "processInputs": [], "notification": {"emailList": "a@example.com;b@example.com", "isEnabled", "onSuccess", "onFail"}, "recurrence"?}.'}
       - {flag: cron, type: string, description: "A 5-field crontab expression (minute hour day month weekday). It replaces payload.recurrence."}
@@ -845,6 +881,7 @@ tools:
       recurrence. To turn a schedule on or off, use procesio_set_schedule_status.
     target: {tool: procesio, action: update-schedule}
     read_only: false
+    destructive: true
     args:
       - {flag: payload, type: object, required: true, description: "The whole schedule, as procesio_get_schedule returns it, with its id and your changes."}
       - {flag: cron, type: string, description: "A 5-field crontab expression. It replaces payload.recurrence."}
@@ -857,6 +894,7 @@ tools:
       active and when it runs next. Turning one on starts runs: ask the user first.
     target: {tool: procesio, action: set-schedule-status}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The schedule id."}
       - {flag: active, type: string, required: true, enum: ["true", "false"], description: "true turns the schedule on, false turns it off."}
@@ -882,6 +920,7 @@ tools:
       call it: ask the user before you create one.
     target: {tool: procesio, action: webhook-create}
     read_only: false
+    destructive: false
     fixed: {brief: true}
     args:
       - {flag: config, type: object, required: true, shape_topic: webhook-config,
@@ -897,6 +936,7 @@ tools:
       field you remove from the sample stops finding it.
     target: {tool: procesio, action: webhook-edit}
     read_only: false
+    destructive: true
     fixed: {brief: true}
     args:
       - {flag: id, type: string, required: true, description: "The webhook id."}
@@ -926,6 +966,7 @@ tools:
       with procesio_get_guidance before your first use.
     target: {tool: procesio, action: datatype-create}
     read_only: false
+    destructive: false
     fixed: {brief: true}
     args:
       - {flag: config, type: object, required: true, shape_topic: datatype-config,
@@ -942,6 +983,7 @@ tools:
       Processes, forms and Data Stores that use the model see the change.
     target: {tool: procesio, action: datatype-edit}
     read_only: false
+    destructive: true
     fixed: {brief: true}
     args:
       - {flag: id, type: string, required: true, description: "The data model id."}
@@ -959,6 +1001,7 @@ tools:
       procesio_get_data_store_rows and the same conditions, to see what will change.
     target: {tool: procesio, action: datastore-update-row}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The Data Store id."}
       - {flag: values, type: object, required: true, description: 'The columns to set, by column name: {"Status": "Done"}.'}
@@ -973,6 +1016,7 @@ tools:
       that use the column by its old name stop finding it.
     target: {tool: procesio, action: datastore-modify-column}
     read_only: false
+    destructive: true
     args:
       - {flag: id, type: string, required: true, description: "The Data Store id."}
       - {flag: payload, type: object, required: true, description: 'The change: {"originalColumn": {the column as it is now}, "updatedColumn": {the same column with your changes}}. A column is {"name", "dataTypeId", "isList"?, "isPrimaryKey"?, "isRequired"?}; dataTypeId is a data type id or a name such as string, integer, double, boolean, datetime.'}
@@ -1005,6 +1049,7 @@ tools:
       topic document-config with procesio_get_guidance before your first use.
     target: {tool: procesio, action: document-create}
     read_only: false
+    destructive: false
     fixed: {brief: true}
     args:
       - {flag: config, type: object, required: true, shape_topic: document-config,
@@ -1020,6 +1065,7 @@ tools:
       topic document-config: load it with procesio_get_guidance before your first use.
     target: {tool: procesio, action: document-edit}
     read_only: false
+    destructive: true
     fixed: {brief: true}
     args:
       - {flag: id, type: string, required: true, description: "The document template id."}

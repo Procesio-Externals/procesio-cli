@@ -8,6 +8,8 @@ keeps only the first ~160 characters of a description.
 from __future__ import annotations
 
 import argparse
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -35,3 +37,15 @@ def test_the_reference_it_points_to_exists(component):
     root = Path(dto_actions.__file__).resolve().parents[3]
     assert (root / "tools" / "procesio" / "dto" / component / "description.md").is_file()
     assert (root / "tools" / "procesio" / "dto" / component / "config.schema.json").is_file()
+
+
+def test_the_first_example_in_the_process_reference_builds():
+    """The reference is what --help sends a caller to, and its first example is what they copy.
+    It named an input the action does not have, so a copied config was refused."""
+    from tools.procesio.dto.process import builder as pb
+
+    text = (pb.DIR / "description.md").read_text(encoding="utf-8")
+    config = json.loads(re.search(r"```json\n(.*?)\n```", text, re.S).group(1))
+    dto = pb.build(config, {})
+    concat = next(a for a in dto["Actions"] if a["ActionName"] not in ("Start", "Stop"))
+    assert len(concat["Parameters"]) == len(config["actions"][0]["params"])

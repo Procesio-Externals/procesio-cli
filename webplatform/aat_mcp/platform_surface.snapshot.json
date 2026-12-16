@@ -175,7 +175,7 @@
     "annotations": {
       "title": "Run the self-test gate on a process",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -268,7 +268,7 @@
     "annotations": {
       "title": "Replace a process definition",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -363,7 +363,7 @@
     "annotations": {
       "title": "Change node parameters of a process",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -409,7 +409,7 @@
     "annotations": {
       "title": "Set the statement of a Query Store node",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -488,7 +488,7 @@
     "annotations": {
       "title": "Insert an action into a process",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -606,7 +606,7 @@
     "annotations": {
       "title": "Change the type of a process variable",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -639,7 +639,7 @@
     "annotations": {
       "title": "Activate or deactivate a process",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -699,7 +699,7 @@
     "annotations": {
       "title": "Run a process and wait for its result",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -731,7 +731,7 @@
     "annotations": {
       "title": "Start a process",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -1026,7 +1026,7 @@
     "annotations": {
       "title": "Set an event of a form element",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -1103,7 +1103,7 @@
     "annotations": {
       "title": "Set configs of a form element",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -1176,7 +1176,7 @@
     "annotations": {
       "title": "Rewrite event chains of form elements",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -1236,7 +1236,7 @@
     "annotations": {
       "title": "Set the CSS and JavaScript of a form",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -1318,7 +1318,7 @@
     "annotations": {
       "title": "Add or change a saved query of a form",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -1374,7 +1374,7 @@
     "annotations": {
       "title": "Patch a form",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -1411,7 +1411,7 @@
     "annotations": {
       "title": "Replace a form definition",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -1685,7 +1685,7 @@
     "annotations": {
       "title": "Rename a process",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -1714,7 +1714,7 @@
     "annotations": {
       "title": "Stop a running instance",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -1804,7 +1804,7 @@
     "annotations": {
       "title": "Make a process version active",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -1889,7 +1889,7 @@
     "annotations": {
       "title": "Create a schedule",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -1921,7 +1921,7 @@
     "annotations": {
       "title": "Update a schedule",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -1954,7 +1954,7 @@
     "annotations": {
       "title": "Turn a schedule on or off",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -2043,7 +2043,7 @@
     "annotations": {
       "title": "Replace a webhook definition",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -2132,7 +2132,7 @@
     "annotations": {
       "title": "Replace a data model definition",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -2177,7 +2177,7 @@
     "annotations": {
       "title": "Update rows of a Data Store",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -2206,7 +2206,7 @@
     "annotations": {
       "title": "Change a column of a Data Store",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }
@@ -2311,7 +2311,7 @@
     "annotations": {
       "title": "Replace a document template definition",
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
     }

@@ -148,7 +148,7 @@
   {
     "name": "procesio_run_process",
     "title": "Run a PROCESIO process",
-    "description": "Execute a process and return its run id. A process does real work - it can send mail, write to databases and call external systems - so this is never run unattended. Follow it with procesio_get_run_status and procesio_get_run_output.",
+    "description": "Execute a process and return its run id. A process does real work - it can send mail, write to databases and call external systems - so this is never run unattended. Follow it with procesio_get_run_status and procesio_get_run_output. After an edit on a process that has an active version, pass version draft: without it the active version runs, which does not have the edit.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -167,6 +167,10 @@
         "timeout": {
           "type": "integer",
           "description": "Seconds to wait when synchronous."
+        },
+        "version": {
+          "type": "string",
+          "description": "active (default), draft, or a saved version's number or name."
         },
         "workspace_id": {
           "type": "string",
@@ -297,6 +301,120 @@
     },
     "annotations": {
       "title": "Tidy a process canvas",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_list_process_versions",
+    "title": "List the versions of a process",
+    "description": "List the saved versions of a process and which one is active. Forms, webhooks, schedules, parent processes and plain runs use the active version, or the draft while none is active. An edit changes the draft only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The process id."
+        },
+        "workspace_id": {
+          "type": "string",
+          "description": "Workspace to act in. Omit to use the default workspace."
+        },
+        "environment": {
+          "type": "string",
+          "description": "Named environment, e.g. Internal-QA. Omit for the default."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "annotations": {
+      "title": "List the versions of a process",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_save_process_version",
+    "title": "Save a process version",
+    "description": "Save the valid draft of a process as a new version. What callers run changes only with procesio_activate_process_version.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The process id."
+        },
+        "name": {
+          "type": "string",
+          "description": "What this version is, at most 50 characters."
+        },
+        "description": {
+          "type": "string",
+          "description": "What changed in it."
+        },
+        "workspace_id": {
+          "type": "string",
+          "description": "Workspace to act in. Omit to use the default workspace."
+        },
+        "environment": {
+          "type": "string",
+          "description": "Named environment, e.g. Internal-QA. Omit for the default."
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "annotations": {
+      "title": "Save a process version",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "procesio_activate_process_version",
+    "title": "Make a process version active",
+    "description": "Make a saved version the one that every caller of the process runs, at once: ask the user before you call this. The answer names the version that was active before; activating that one takes the change back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The process id."
+        },
+        "version": {
+          "type": "string",
+          "description": "The saved version: its number, name or id."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "Say what would change; change nothing."
+        },
+        "workspace_id": {
+          "type": "string",
+          "description": "Workspace to act in. Omit to use the default workspace."
+        },
+        "environment": {
+          "type": "string",
+          "description": "Named environment, e.g. Internal-QA. Omit for the default."
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ]
+    },
+    "annotations": {
+      "title": "Make a process version active",
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false,

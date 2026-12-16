@@ -9,8 +9,26 @@ there, not here.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+### Added
+- The chat server (`uvx procesio-cli`) has the process versions too:
+  `procesio_list_process_versions`, `procesio_save_process_version` and
+  `procesio_activate_process_version`, and `procesio_run_process` takes `version`. After an
+  edit on a process with an active version, run `version: draft` to check it, then save and
+  activate a version to put it in use. The published tool list is now 0.2.0, with 24 tools; a
+  client that caches tool definitions sees them after it reconnects.
+
 ### Changed
 - The Claude Code plugin's README adds the MCP server as `uvx procesio-cli==0.2.0`.
+- In `platform_surface.yaml` each write tool declares whether it can overwrite what exists
+  (`destructive`), and a client reads it as `destructiveHint` to decide when to ask its user.
+
+### Fixed
+- The first example in the process reference (`dto/process/description.md`) used an input name
+  that `Concatenate` does not have, so a copied config was refused. A test now builds it.
+- The notes on the AI OpenAI Compatible credential recommended test settings that fail. Use the
+  method `GET` with the test endpoint `/v1/models`.
 
 ## [0.2.0] - 2026-12-15
 

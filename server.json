@@ -3,7 +3,7 @@
   "name": "io.github.Procesio-Externals/procesio-cli",
   "title": "PROCESIO",
   "description": "Lets your own AI assistant build, run, validate and audit PROCESIO processes, forms and documents.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "repository": {
     "url": "https://github.com/Procesio-Externals/procesio-cli",
     "source": "github"
@@ -12,15 +12,15 @@
   "_meta": {
     "io.modelcontextprotocol.registry/publisher-provided": {
       "com.procesio/toolsDigest": {
-        "procesio-mcp-chat": "sha256:805f389890e2ebb920e99d21f20178b403af5bcd705121bf0e52c3156ecc260c"
+        "procesio-mcp-chat": "sha256:c586a5eb0c0fb67c4c285c5b4647c0184633d4c392cf8e107f373b7877e20f1f"
       }
     }
   },
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/Procesio-Externals/procesio-cli/releases/download/v0.2.0/procesio-mcp-0.2.0.mcpb",
-      "version": "0.2.0",
+      "identifier": "https://github.com/Procesio-Externals/procesio-cli/releases/download/v0.3.0/procesio-mcp-0.3.0.mcpb",
+      "version": "0.3.0",
       "fileSha256": "FILLED-IN-BY-THE-RELEASE-WORKFLOW",
       "transport": {
         "type": "stdio"
@@ -30,7 +30,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "procesio-cli",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

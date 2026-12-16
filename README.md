@@ -183,7 +183,7 @@ different jobs. Both speak JSON-RPC over stdio.
 
 | | `procesio-mcp-chat` | `procesio-mcp` |
 |---|---|---|
-| tools | 21, one per operation | 6, generic |
+| tools | 24, one per operation | 6, generic |
 | picks up a tool you add | no, it is a declared list | yes, immediately |
 | what it is for | a chat client, where each tool has to say what it does | driving the whole registry |
 | launched by | the plugin, via `.mcp.json` | your own client config |
