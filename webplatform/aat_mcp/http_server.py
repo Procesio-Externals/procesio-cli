@@ -165,6 +165,13 @@ def _make_handler(token: str | None):
                     Tool=first[2] if len(first) > 2 else None,
                     Action=first[3] if len(first) > 3 else None,
                     McpCalls=[" ".join(call) for call in calls] if len(calls) > 1 else None)
+            # Who asked, where the handler knows it from a verified token (http_oauth.py): the
+            # account and the client application, never the token. Without them a log says
+            # what was called and not by whom.
+            who = getattr(self, "_who", None)
+            if who:
+                text += f" user={server.bridge._log_name(who[0])} client={server.bridge._log_name(who[1])}"
+                fields.update(UserId=who[0], ClientId=who[1])
             _log(text, fields=fields,
                  level=runtime_log.INFO if isinstance(status, int) and status < 500 else runtime_log.WARNING)
 

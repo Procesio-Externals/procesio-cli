@@ -140,6 +140,38 @@ def test_nothing_declared_is_irreversible():
     assert not bad, bad
 
 
+def test_every_tool_that_writes_says_whether_it_overwrites():
+    """`destructive` is a decision somebody made for each tool, not a default it fell into: a
+    client reads the hint to decide when to ask its user first, so a new write tool must say."""
+    undecided = [s["name"] for s in SPECS
+                 if not s["read_only"] and not isinstance(s.get("destructive"), bool)]
+    assert not undecided, undecided
+    contradiction = [s["name"] for s in SPECS if s["read_only"] and s.get("destructive")]
+    assert not contradiction, contradiction
+
+
+def test_the_destructive_hint_is_what_the_declaration_says():
+    hints = {t["name"]: t["annotations"] for t in platform_server.TYPED_TOOLS}
+    for spec in SPECS:
+        a = hints[spec["name"]]
+        assert a["destructiveHint"] is bool(spec.get("destructive", False)), spec["name"]
+        assert not (a["readOnlyHint"] and a["destructiveHint"]), spec["name"]
+    # One of each kind, by name: a replace, a run, a stop, and two that only add.
+    assert hints["procesio_edit_process"]["destructiveHint"] is True
+    assert hints["procesio_run_process"]["destructiveHint"] is True
+    assert hints["procesio_stop_instance"]["destructiveHint"] is True
+    assert hints["procesio_create_process"]["destructiveHint"] is False
+    assert hints["procesio_add_data_store_rows"]["destructiveHint"] is False
+
+
+def test_a_tool_declared_read_only_and_destructive_is_refused():
+    declaration = {"tools": [{"name": "x", "title": "X", "description": "x",
+                              "target": {"tool": "procesio", "action": "list-processes"},
+                              "read_only": True, "destructive": True}]}
+    with pytest.raises(ValueError, match="read_only and destructive"):
+        surface.build_tools(declaration)
+
+
 def test_no_tool_takes_a_workspace_an_environment_a_profile_or_a_file():
     """A turn runs in one workspace with one credential, and the model's files are not on
     this machine. An argument for any of them is a call that can only fail."""

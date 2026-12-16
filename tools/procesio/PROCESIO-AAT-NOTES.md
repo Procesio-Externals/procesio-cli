@@ -65,9 +65,22 @@ labelling the fields it ignores. Until that ships, only an OpenAI key on OpenAI'
 **Test connection with a relative Test endpoint calls the wrong URL.** `TryBuildTestUri` (Web-Api,
 `CredentialsAIOpenAICompatible.cs`) REPLACES the base URL's path with a relative endpoint instead of
 appending it: `https://api.openai.com/v1` + `/models` -> `https://api.openai.com/models` -> 404 with
-an empty body, shown as the generic "AI provider error" (CONNECT_TO_API_ERROR). The deployed build on
-an environment may join differently from `main`, so the reliable setting is an **absolute** Test
-endpoint, e.g. `https://api.openai.com/v1/models`. A failed test leaves the credential `status:false`
+an empty body, shown as the generic "AI provider error" (CONNECT_TO_API_ERROR). The template's default
+Method is also wrong for OpenAI: POST, while `/v1/models` answers only to GET. Measured on QA
+2026-12-16 (the join rule itself read in Web-Api v3.6.0-rc.1), base URL `https://api.openai.com/v1/`, one working key:
+
+| Method | Test endpoint | Result |
+|---|---|---|
+| POST (default) | `/models` (default) | 400 |
+| GET | `/models` | 400 |
+| POST | `/v1/models` | 400 |
+| GET | `/v1/models` | 200 |
+| GET | empty (falls back to `/v1/models`) | 200 |
+
+So set **GET** and `/v1/models`. Once the platform appends the endpoint to the base path (the run time
+already does), `/v1/models` stops being right for a base URL that ends in `/v1`; an **absolute** Test
+endpoint, `https://api.openai.com/v1/models`, is right under both rules
+(read in the source, not measured). A failed test leaves the credential `status:false`
 but does not stop PROCESIO AI from answering (it uses the key only).
 
 To change one field of the credential without exposing the key: GET it, change the field, PUT the

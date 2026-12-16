@@ -501,11 +501,13 @@ Shipped as `customaction-upload` / `customaction-delete` / `customaction-list`
   Structured Output Mode(select), Supports Tool Choice/Strict Schema(checkbox), Max Tokens Param Name,
   Context Window Tokens, Max Recommended Input Tokens, Method(GET/POST test), Test endpoint. For OpenAI:
   URL `https://api.openai.com/v1`, Key `Authorization`, Prefix `Bearer `, Max Tokens Param Name
-  `max_completion_tokens`, test **Method GET + `/models`** (POST /models → 405).
+  `max_completion_tokens`, test **Method GET + `/v1/models`** (or an empty Test endpoint). The form's own defaults
+  (POST, `/models`) fail; see "Test connection" in `PROCESIO-AAT-NOTES.md`.
 - **Creating it over the API needs `Structured Output Mode` set explicitly** (e.g. `tools_strict_forced`): the
   template shows that option as the default in the designer, but a `credential-create` config that leaves it out
   is refused with `113 "Required credentials fields should not be empty." target "Structured Output Mode"`.
-  **Test connection is not a reliable signal for this type (2026-10-29):** with a working OpenAI key it answered
+  **Test connection with the form's defaults is not a reliable signal for this type (2026-10-29, cause found
+  2026-12-16):** with a working OpenAI key it answered
   `400 CONNECT_TO_API_ERROR` in the designer (Method GET, endpoint `/models`), and `POST /api/Credentials/test` gave
   `isSuccess false, statusCode 400` for GET and POST alike, while an AI Decisional run with the same credential
   routed correctly. So "not validated" in the list does not mean the credential is broken; prove it with a run.

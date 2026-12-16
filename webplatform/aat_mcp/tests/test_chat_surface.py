@@ -147,6 +147,50 @@ def test_excluded_operations_are_not_also_published():
         assert item.get("reason", "").strip(), f"{target} is excluded with no reason"
 
 
+VERSION_TOOLS = ("procesio_list_process_versions", "procesio_save_process_version",
+                 "procesio_activate_process_version")
+
+
+def test_the_version_tools_are_worded_as_on_the_platform_surface():
+    """The same operation under the same name on two surfaces has to mean the same thing: a
+    model, or a person, that learned it on one uses it on the other. Only the workspace
+    arguments differ, because a chat caller has no turn that fixes the workspace."""
+    platform = {s["name"]: s for s in chat_server.surface.load(_HERE / "platform_surface.yaml")["tools"]}
+    for name in VERSION_TOOLS:
+        ours, theirs = chat_server._BY_NAME[name], platform[name]
+        for field in ("title", "target", "read_only", "args"):
+            assert ours[field] == theirs[field], f"{name}: {field}"
+        assert ours["description"].split() == theirs["description"].split(), name
+        assert ours["common"] == ["workspace_id", "environment"], name
+
+
+def test_activating_a_version_can_be_previewed_and_asks_for_the_user_first():
+    """Activation changes what every form, webhook and schedule runs, and this surface has no
+    confirmed twin to hold it. What it has is the preview and the instruction to ask."""
+    tool = next(t for t in chat_server.TOOLS if t["name"] == "procesio_activate_process_version")
+    assert tool["inputSchema"]["properties"]["dry_run"]["type"] == "boolean"
+    assert tool["inputSchema"]["required"] == ["id", "version"]
+    assert "ask the user before you call this" in tool["description"]
+    assert tool["annotations"]["readOnlyHint"] is False  # a client never runs it unattended
+
+
+def test_a_caller_that_can_edit_a_process_can_also_run_its_draft_and_put_it_in_use(monkeypatch):
+    """An edit changes the draft, a plain run starts the active version. A surface that offers
+    the first without the rest leaves every edit on a versioned process stuck."""
+    calls = []
+    monkeypatch.setattr(chat_server.bridge, "run_tool",
+                        lambda who, action, args: calls.append((who, action, args)) or {"ok": True})
+    chat_server.call_tool("procesio_run_process", {"id": "p", "version": "draft"})
+    chat_server.call_tool("procesio_save_process_version", {"id": "p", "name": "n"})
+    chat_server.call_tool("procesio_activate_process_version",
+                          {"id": "p", "version": "2", "dry_run": True})
+    assert calls == [
+        ("procesio", "run-process", {"id": "p", "version": "draft"}),
+        ("procesio", "process-version-save", {"id": "p", "name": "n"}),
+        ("procesio", "process-version-activate", {"id": "p", "version": "2", "dry-run": True}),
+    ]
+
+
 # --- gate 2: snapshot ----------------------------------------------------
 
 def test_published_surface_matches_the_checked_in_snapshot():

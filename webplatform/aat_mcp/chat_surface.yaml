@@ -38,7 +38,7 @@
 # tightening a schema is a major bump, and rewording a description is a patch. It is
 # NOT the package version - server.json aligns that with the release - because a
 # client pins to a surface and a release can ship with the surface unchanged.
-surface_version: "0.1.0"
+surface_version: "0.2.0"
 
 # A tool result goes straight into a model's context, so an unbounded one is a
 # context leak rather than a large answer. Results over the cap are truncated and
@@ -128,6 +128,8 @@ tools:
       Execute a process and return its run id. A process does real work - it can
       send mail, write to databases and call external systems - so this is never
       run unattended. Follow it with procesio_get_run_status and procesio_get_run_output.
+      After an edit on a process that has an active version, pass version draft:
+      without it the active version runs, which does not have the edit.
     target: {tool: procesio, action: run-process}
     read_only: false
     common: [workspace_id, environment]
@@ -136,6 +138,7 @@ tools:
       - {flag: payload, type: string, description: "Input values for the run, as a JSON object."}
       - {flag: synchronous, type: boolean, description: "Wait for the run to finish instead of returning immediately."}
       - {flag: timeout, type: integer, description: "Seconds to wait when synchronous."}
+      - {flag: version, type: string, description: "active (default), draft, or a saved version's number or name."}
 
   - name: procesio_get_run_status
     pillar: process
@@ -178,6 +181,52 @@ tools:
     args:
       - {flag: id, type: string, required: true, description: "The process id."}
       - {flag: dry-run, type: boolean, expose: dry_run, description: "Report the new layout; change nothing."}
+
+  # Process versions. Names, arguments and wording are those of platform_surface.yaml, so a
+  # model that learned them on one surface uses them the same way on the other; a test
+  # compares the two. Without these three a caller here can edit a process that has an active
+  # version and never put the edit in use.
+  - name: procesio_list_process_versions
+    pillar: process
+    title: List the versions of a process
+    description: >
+      List the saved versions of a process and which one is active. Forms, webhooks,
+      schedules, parent processes and plain runs use the active version, or the draft
+      while none is active. An edit changes the draft only.
+    target: {tool: procesio, action: process-version-list}
+    read_only: true
+    common: [workspace_id, environment]
+    args:
+      - {flag: id, type: string, required: true, description: "The process id."}
+
+  - name: procesio_save_process_version
+    pillar: process
+    title: Save a process version
+    description: >
+      Save the valid draft of a process as a new version. What callers run changes only
+      with procesio_activate_process_version.
+    target: {tool: procesio, action: process-version-save}
+    read_only: false
+    common: [workspace_id, environment]
+    args:
+      - {flag: id, type: string, required: true, description: "The process id."}
+      - {flag: name, type: string, required: true, description: "What this version is, at most 50 characters."}
+      - {flag: description, type: string, description: "What changed in it."}
+
+  - name: procesio_activate_process_version
+    pillar: process
+    title: Make a process version active
+    description: >
+      Make a saved version the one that every caller of the process runs, at once: ask the
+      user before you call this. The answer names the version that was active before;
+      activating that one takes the change back.
+    target: {tool: procesio, action: process-version-activate}
+    read_only: false
+    common: [workspace_id, environment]
+    args:
+      - {flag: id, type: string, required: true, description: "The process id."}
+      - {flag: version, type: string, required: true, description: "The saved version: its number, name or id."}
+      - {flag: dry-run, type: boolean, expose: dry_run, description: "Say what would change; change nothing."}
 
   # --- Pillar 2: Form Designer ---------------------------------------------
   - name: procesio_list_forms
@@ -364,6 +413,11 @@ excluded:
       done" has no safe place on a surface a model drives. Confirm by listing the
       resource, never from the error. (Deletes of credentials and Data Stores return
       promptly; it is the instance history that costs the time.)
+  - target: "procesio/process-version-restore"
+    reason: >
+      Writes a saved version over the draft, so the draft's own changes are gone. Taking a
+      change back does not need it: activating the previous version does that. Restoring,
+      renaming and deleting versions stay with the command line and the full surface.
   - target: "procesio/<generated REST passthroughs>"
     reason: >
       Several hundred generated get-/post-/put-/delete- actions mirroring raw API

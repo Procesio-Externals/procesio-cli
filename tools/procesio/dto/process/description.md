@@ -17,7 +17,8 @@ per-action code.
   ],
   "actions": [
     {"id": "concat", "action": "Concatenate", "description": "Puts the visitor's name into the greeting.", "params": {
-        "List of strings to concatenate": {"template": "Hello <%0%>", "vars": ["name"]},
+        "Input String 1": "Hello ",
+        "Input String 2": {"var": "name"},
         "Result": {"var": "greeting"}
     }}
   ],

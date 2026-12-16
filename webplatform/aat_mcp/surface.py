@@ -67,6 +67,10 @@ def build_tools(surface: dict) -> list[dict]:
             props[key] = arg_schema(dict(common[key]))
 
         read_only = bool(spec["read_only"])
+        destructive = bool(spec.get("destructive", False))
+        if read_only and destructive:
+            raise ValueError(f"{spec['name']} is declared read_only and destructive: a call that "
+                             f"changes nothing cannot overwrite anything")
         title = spec["title"]
         schema: dict = {"type": "object", "properties": props}
         if required:
@@ -79,7 +83,10 @@ def build_tools(surface: dict) -> list[dict]:
             "annotations": {
                 "title": title,
                 "readOnlyHint": read_only,
-                "destructiveHint": False,   # every declared action is reversible; enforced in CI
+                # What the declaration says (`destructive`): whether the call can overwrite
+                # what exists, which is not whether it can be undone. A client reads it to
+                # decide when to ask its user first.
+                "destructiveHint": destructive,
                 "idempotentHint": read_only,
                 "openWorldHint": True,      # all of these reach the PROCESIO platform
             },
