@@ -25,8 +25,10 @@ reaches the public repo.
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -38,8 +40,40 @@ IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico"})
 AS_MARKDOWN = {".sql": "sql"}
 #: Frontmatter keys a community skill keeps.
 FRONTMATTER_KEYS = ("name", "description")
-#: Files the plugin root may not hold: a local MCP server, hooks, LSP, monitors.
-FORBIDDEN_NAMES = frozenset({".mcp.json", "hooks.json", ".lsp.json", "monitors.json"})
+#: Files the plugin root may not hold: hooks, LSP, monitors. An `.mcp.json` is read instead,
+#: because a remote server is allowed and a local one is not (see `mcp_problems`).
+FORBIDDEN_NAMES = frozenset({"hooks.json", ".lsp.json", "monitors.json"})
+#: What a server entry may say. Anything else is refused here and looked at by a person first:
+#: `command` / `args` / `env` run something on the user's computer, and a header or a client
+#: secret in a published file is a credential everybody has.
+MCP_SERVER_KEYS = frozenset({"type", "url", "oauth"})
+MCP_OAUTH_KEYS = frozenset({"clientId", "callbackPort", "scopes", "authServerMetadataUrl"})
+
+
+def mcp_problems(text: str) -> list[str]:
+    """Why an `.mcp.json` may not ship: every server must be a remote https one."""
+    try:
+        servers = json.loads(text)["mcpServers"]
+        entries = list(servers.items())
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return ["no mcpServers object"]
+    if not entries:
+        return ["declares no server"]
+    found = []
+    for name, entry in entries:
+        if not isinstance(entry, dict):
+            found.append(f"{name}: not an object")
+            continue
+        extra = sorted(set(entry) - MCP_SERVER_KEYS)
+        oauth = entry.get("oauth", {})
+        extra += sorted(f"oauth.{k}" for k in set(oauth) - MCP_OAUTH_KEYS) \
+            if isinstance(oauth, dict) else ["oauth (not an object)"]
+        if extra:
+            found.append(f"{name}: {', '.join(extra)} is not allowed, only a remote server is")
+        url = urlsplit(str(entry.get("url") or ""))
+        if entry.get("type") != "http" or url.scheme != "https" or not url.hostname:
+            found.append(f"{name}: needs type http and an https url")
+    return found
 
 
 def _decode(data: bytes) -> str:
@@ -164,6 +198,8 @@ def audit(plugin_dir: Path) -> list[str]:
             continue
         if text.startswith("#!"):
             problems.append(f"{rel}: starts with #!")
+        if name == ".mcp.json":
+            problems += [f"{rel}: {p}" for p in mcp_problems(text)]
         if name == "SKILL.md":
             m = _FM.match(text)
             if not m:

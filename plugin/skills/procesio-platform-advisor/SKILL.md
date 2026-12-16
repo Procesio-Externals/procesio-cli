@@ -9,9 +9,8 @@ Use this skill for a decision about PROCESIO, not for operating a workspace. Giv
 
 ## Boundary
 
-- A request to create, edit, run, inspect, or verify a platform resource belongs to `procesio-cli`.
+- A request to create, edit, run, inspect, or verify a platform resource belongs to `procesio-build`.
 - A request to optimize T-SQL belongs to `sql-server-optimizer`.
-- A request to change this repository belongs to `procesio-cli-maintainer`.
 
 ## Advisory workflow
 
@@ -51,7 +50,7 @@ Name the cheapest concrete test or evidence that resolves the largest uncertaint
 
 ## Verification
 
-If current sources are unavailable, give a provisional assessment, separate stable reasoning from unverified claims, and name the exact documentation, quote or measurement still needed. A suggested spike or proof run is a separately approved operational handoff to `procesio-cli`, not permission for the advisor to mutate a workspace. A registry entry proves a callable surface, not end-to-end product fit or a commercial capacity guarantee.
+If current sources are unavailable, give a provisional assessment, separate stable reasoning from unverified claims, and name the exact documentation, quote or measurement still needed. A suggested spike or proof run is a separately approved operational handoff to `procesio-build`, not permission for the advisor to mutate a workspace. A registry entry proves a callable surface, not end-to-end product fit or a commercial capacity guarantee.
 
 ## Non-negotiable rules
 

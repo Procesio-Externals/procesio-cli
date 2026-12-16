@@ -10,8 +10,7 @@ Optimize **measured bottlenecks while preserving semantics**. A shorter query, a
 ## Boundary
 
 - PostgreSQL, MySQL, Oracle, or generic database design without SQL Server: do not use this skill.
-- Operating the surrounding PROCESIO process belongs to `procesio-cli`; this skill owns the T-SQL analysis.
-- Authoring or evaluating this skill belongs to `agent-skill-engineer`; repository code and skill integration belong to `procesio-cli-maintainer`.
+- Operating the surrounding PROCESIO process belongs to `procesio-build`; this skill owns the T-SQL analysis.
 
 ## Required workflow
 

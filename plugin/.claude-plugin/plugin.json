@@ -2,14 +2,14 @@
   "name": "procesio",
   "displayName": "PROCESIO",
   "description": "Lets your own AI assistant build, run, validate and audit PROCESIO processes, forms and documents.",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "author": {
     "name": "Ringhel TEAM SRL (PROCESIO)",
     "url": "https://procesio.com"
   },
-  "homepage": "https://github.com/Procesio-Externals/procesio-cli#readme",
+  "homepage": "https://procesio.com",
   "repository": "https://github.com/Procesio-Externals/procesio-cli",
-  "documentationUrl": "https://github.com/Procesio-Externals/procesio-cli#readme",
+  "documentationUrl": "https://github.com/Procesio-Externals/procesio-cli/tree/main/plugin#readme",
   "supportUrl": "https://github.com/Procesio-Externals/procesio-cli/issues",
   "termsOfServiceUrl": "https://procesio.com/terms",
   "privacyPolicyUrl": "https://procesio.com/privacy",

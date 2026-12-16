@@ -37,4 +37,4 @@ Flag mapped-but-unused and referenced-but-unmapped parameters. Do not rename a m
 
 ## Verification
 
-SQL correctness is only half the proof. Return to `procesio-cli` to validate and run the surrounding process, inspect the instance, and query the actual database/result when safe.
+SQL correctness is only half the proof. Return to `procesio-build` to validate and run the surrounding process, inspect the instance, and query the actual database/result when safe.

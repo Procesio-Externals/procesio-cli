@@ -1,6 +1,6 @@
 {
   "name": "procesio-cli",
-  "description": "Source for the official PROCESIO plugin: the CLI, its MCP server and the Agent Skills that carry the build, verify and audit method.",
+  "description": "The official PROCESIO plugin for Claude: the MCP server PROCESIO hosts, and the skills to use it well.",
   "owner": {
     "name": "Ringhel TEAM SRL (PROCESIO)",
     "url": "https://procesio.com"
