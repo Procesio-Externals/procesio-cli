@@ -14,7 +14,7 @@ The connection is a server PROCESIO hosts, at `https://mcp.procesio.app/mcp`. No
 The person does this part; tell them the steps for the app they use.
 
 - **Claude Code:** type `/mcp`, choose `procesio`, then Authenticate. The browser opens the PROCESIO sign-in page.
-- **Claude in the browser, the desktop app or Cowork:** open the plugin's page. Under Connectors, open the three-dot menu next to `procesio`, enter the OAuth client ID `mcp-claude`, leave the client secret empty, then click Connect. The app does not read the client ID from the plugin, so it has to be typed once.
+- **Claude in the browser, the desktop app or Cowork:** open the plugin's page and connect `procesio` under Connectors. The app asks the same questions as for a custom connector: under OAuth client, choose your own client, enter the URL `https://mcp.procesio.app/mcp` and the client ID `mcp-claude`, and leave the secret empty. The app does not read the client ID from the plugin, so it has to be typed once.
 - **Without the plugin's connector:** in Claude's settings, Connectors > Add custom connector, with the URL `https://mcp.procesio.app/mcp`. Under OAuth client, choose your own client, enter `mcp-claude` and leave the secret empty. Claude Code signed in with the same Claude account loads this connector too.
 
 ## Check it
@@ -27,7 +27,7 @@ Call `procesio_list_workspaces` and tell the person which workspaces you can see
 |---|---|
 | There are no tools named `procesio_...` | The server is not connected yet. Give the sign-in steps above. |
 | It worked before, and now calls are refused | The sign-in expired. Disconnect PROCESIO in the app and connect it again. |
-| Claude says it couldn't register with procesio's sign-in service | The client ID is missing. Enter `mcp-claude` in the three-dot menu next to the connector, then connect again. |
+| Claude says it couldn't register with procesio's sign-in service | The client ID is missing. Connect again, choose your own OAuth client, and enter the URL `https://mcp.procesio.app/mcp` and the client ID `mcp-claude`. |
 | The PROCESIO page says "Invalid parameter: redirect_uri" | PROCESIO does not accept this app's return address, and signing in again will not help. In Claude Code, add the connector in Claude's settings instead (steps above). Otherwise report it at https://github.com/Procesio-Externals/procesio-cli/issues with the name of the app. |
 | The workspace the person wants is not in the list | They signed in with another account, or they are not a member. An administrator of that workspace can add them. |
 | One operation is refused and the others work | Their role in the workspace does not allow it. An administrator can change the role. |
