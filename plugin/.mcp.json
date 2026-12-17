@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "procesio": {
+      "type": "http",
+      "url": "https://mcp.procesio.app/mcp",
+      "oauth": {
+        "clientId": "mcp-claude"
+      }
+    }
+  }
+}

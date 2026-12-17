@@ -1,6 +1,6 @@
 # Database patterns for PROCESIO ↔ SQL Server (generalized)
 
-These are reusable techniques taken from a production PROCESIO workspace backed by Azure SQL. They contain no client names, no business table names and no data values. Each entry follows the same shape: **Pattern / Problem / Mechanics / When / Pitfalls**. The first group (1–14) is worth copying. The last section (15) lists anti-patterns found in the same database, so they are not repeated.
+These are reusable techniques<!-- hosted:strip --> taken from a production PROCESIO workspace backed by Azure SQL. They contain no client names, no business table names and no data values<!-- /hosted:strip -->. Each entry follows the same shape: **Pattern / Problem / Mechanics / When / Pitfalls**. The first group (1–14) is worth copying. The last section (15) lists anti-patterns<!-- hosted:strip --> found in the same database<!-- /hosted:strip -->, so they are not repeated.
 
 ---
 
@@ -184,7 +184,7 @@ These are reusable techniques taken from a production PROCESIO workspace backed 
 **Mechanics.**
 - Detect the column with `COL_LENGTH('schema.table','col') IS NOT NULL`, then touch it only through `sp_executesql` with typed parameters.
 - Truncate to the real width with `LEFT(x, ISNULL(NULLIF(COL_LENGTH(...), -1)/2, 4000))`, so a long value cannot abort the whole transaction.
-- Ship a read-only `00_verificare_*.sql` pre-check that lists missing columns before any deploy.
+- Ship a read-only <!-- hosted:strip -->`00_verificare_*.sql`<!-- /hosted:strip --><!-- hosted:add `00_precheck_*.sql` --> pre-check that lists missing columns before any deploy.
 
 **When.** Rolling schema changes across several environments.
 
@@ -237,7 +237,7 @@ These are reusable techniques taken from a production PROCESIO workspace backed 
 
 **Mechanics.**
 - Use the current `Execute Query` template with named `@params` in the SQL and the **Parameters config tab** mapping each `@param` to a flow variable, for example `EXEC schema.usp_X @id = @id`.
-- The repo tooling does the conversion: `procesio sql-scan` then `procesio sql-parameterize --dry-run`.
+- The <!-- hosted:strip -->repo tooling<!-- /hosted:strip --><!-- hosted:add tool --> does the conversion: `procesio sql-scan` then `procesio sql-parameterize --dry-run`.
 - **Runtime-verify** afterwards. Structural validation does not catch an unbound `@param`.
 
 **Stopgap, when binding is impossible.** A code node that does `JSON.stringify(obj).replace(/'/g, "''")`, while keeping the `N` prefix.
@@ -277,7 +277,7 @@ PROCESIO has no transaction that spans nodes. Any multi-statement write (for exa
 
 ---
 
-## 15. Anti-patterns seen in production (do not copy)
+## 15. Anti-patterns<!-- hosted:strip --> seen in production<!-- /hosted:strip --> (do not copy)
 
 | Anti-pattern | Why it hurts | Do instead |
 |---|---|---|

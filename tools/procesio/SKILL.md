@@ -244,6 +244,12 @@ Stored in the OS credential store, never in files. Missing ones are reported by 
 | `form-signing-upload-document` | `--form-id`, `--file` | Store the PDF a document-signing form element asks people to sign (POST /api/form/signing/template-document, multipart) -> {fileId, name, pageCount}. With… |
 | `form-update` | `--id` | Safely save an arbitrary change to a LIVE form: GET it, deep-merge a --data patch into its Data (and/or override --name/--status/--state/--is-private), then… |
 
+### formprocess
+
+| action | required args | what it does |
+|---|---|---|
+| `formprocess-bench` | `--form-id`, `--process-id` | Time a process through the FormProcess routes the way a page that calls processes from its own code does: publish, then a synchronous launch, N times… |
+
 ### get
 
 | action | required args | what it does |

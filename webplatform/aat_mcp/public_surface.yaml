@@ -1,0 +1,355 @@
+# The PUBLIC surface: what the hosted instance (http_server.py with AAT_MCP_AUTH=oauth) serves to
+# an MCP client outside PROCESIO, whose user signed in through the issuer.
+#
+# WHY IT IS DERIVED, NOT WRITTEN. The named tools are the platform's (platform_surface.yaml), the
+# ones the in-app assistant is measured to call. Copying their definitions here would give each a
+# second home to drift in. This file holds only what is different on a public server:
+#   - which of the platform's tools are served (`include`). The list is explicit, so a tool added
+#     to the platform does not reach the internet until someone adds its name here;
+#   - the workspace argument. A platform turn runs in one workspace; a public call has no turn,
+#     so every procesio tool takes `workspace_id`;
+#   - wording that has to differ (`overrides`);
+#   - which generic tools are served (`generic`): none. No tool that runs an action by its
+#     name, and no tool that hands out a file of the image;
+#   - which guidance topics are served (`guidance`): only the ones written for a reader who
+#     has these tools and nothing else;
+#   - which arguments take an id and nothing else (`id_only_flags`), and which keys of a
+#     config are not accepted (`refused_config_keys`).
+#
+# THE RESPONSE CAP IS THIS SURFACE'S OWN (`limits`). The platform caps results because of the
+# in-app worker's output limit (OpenCode:ToolOutputMaxBytes), which does not exist here, so a
+# platform tool's `max_response_bytes` is dropped. A chat client has a limit of its own all the
+# same: it cuts a longer result where it happens to end, or refuses it, and the model is then
+# left with half a JSON document and no word on how to ask for less. A result over the cap is
+# answered instead with its size, a preview and the arguments that narrow the question.
+#
+# WHAT IS REFUSED on a tool that runs an action by its name (none is served today, see `generic`),
+# and why each rule is a server's rule and not a platform limit. The named tools need none of
+# them: the platform declares reversible actions only, and tests/test_public_surface.py checks
+# that no named tool targets a credential action or takes a refused argument.
+#   - irreversible actions (gate.classify): no one on this server can confirm a deletion, and the
+#     client's own approval cannot be checked from here;
+#   - credentials: GET /api/Credentials/{id} returns a credential's protected fields decrypted, and
+#     a result goes into a conversation the user may share. Every procesio action whose name holds
+#     "credential" or whose route is under /api/Credentials is refused, and `request` on that route;
+#   - files: a path on a hosted server is the server's disk, not the user's;
+#   - local choices: `environment` and `profile` pick a local installation's environment and
+#     credential profile, and a hosted call has exactly one of each.
+#
+# When this file and the platform disagree (a name it includes is gone), the server refuses to
+# start and tests/test_public_surface.py fails.
+
+base: platform_surface.yaml
+
+# Semver of the public contract: names, schemas and wording. Adding a tool is a minor bump,
+# removing or renaming one is a major bump.
+surface_version: "0.2.4"
+
+# What a client is told about this server before it calls anything (the `instructions` of the
+# `initialize` result). A client shows it to its model once, so it holds only what applies to
+# every tool and what a model gets wrong without it. The first two sentences carry the most:
+# some clients read only the start.
+instructions: >
+  PROCESIO automates business processes. These tools act in the signed-in user's PROCESIO
+  workspaces, with that user's permissions. Before you create or edit a process, a form, a
+  webhook, a data model or a document template, load the shape of its config with
+  procesio_get_guidance (process-config, form-config, webhook-config, datatype-config,
+  document-config): the shape is not in the tool list, so do not guess property names. Where a tool offers dry_run, use it before the real call. Ask the user
+  before a call that changes what runs: activating or deactivating a process, activating a
+  version, creating or switching a schedule, stopping an instance. No tool here deletes
+  a process, a form, a Data Store or any other whole resource: tell the user to delete in
+  PROCESIO. An edit can remove parts of the definition it replaces, and says so. Leave workspace_id out to act in the user's
+  default workspace; procesio_list_workspaces lists the others.
+
+# The largest result a tool returns, in UTF-8 bytes of the compact JSON. Set under what the
+# strictest known client accepts (about 150,000 characters) with room for the indentation a
+# large result is sent with (protocol.result_text), which adds about a third.
+limits:
+  max_response_bytes: 100000
+
+# Given to every included tool whose target is the procesio tool.
+common_args:
+  workspace_id:
+    flag: workspace-id
+    type: string
+    description: >
+      Workspace to act in (its id). Omit it to act in your default workspace. Call
+      procesio_list_workspaces to see the ones you belong to.
+
+# WHICH GUIDANCE TOPICS ARE SERVED. The guidance was written for PROCESIO's own agent and for
+# the command line. Most topics name files of this repository, command-line flags, actions that
+# are not tools here and raw API routes, and several carry notes from PROCESIO's own projects.
+# None of that helps a reader who has only the tools of this server, and some of it must not
+# leave the company. So the list is explicit, like `include`: a topic reaches the internet when
+# someone has read it as that reader would and adds its name here. The five below are generated
+# from the schema a config is validated against and the fixture its tests build. A topic that is
+# not listed is refused by name, and `topic` offers only these values.
+guidance:
+  topics: [process-config, form-config, webhook-config, datatype-config, document-config]
+
+# ARGUMENTS THAT TAKE AN ID AND NOTHING ELSE, by flag. Two reasons, one rule. The command-line
+# tool reads `in` and `processes` as an id OR as a path on the caller's disk, and on a hosted
+# server that disk is the server's. Every other flag here is written into the address of a
+# platform call, where a value that holds `..`, `?` or `#` reaches a route the tool never
+# named, with the user's token. So a value that is not an id is refused before anything runs.
+# The tool's own client refuses such an address too (client._checked_path): that covers an id
+# inside a config, which this list cannot see. tests/test_public_surface.py checks that every
+# argument described as an id is covered, so a tool added to `include` shows up there.
+id_only_flags: [in, processes, workspace-id, id, process-id, flow-template-id, form-id,
+                data-store-id, query-id]
+# The ones that take several ids, separated by commas.
+id_list_flags: [processes]
+
+# VALUES THAT MUST BE JSON TEXT, by tool: the argument and the key inside it. The platform
+# reads such a value as JSON or as an address to fetch JSON from, and it fetches from inside
+# the cluster. A caller of this server is given no way to make the platform open an address.
+json_text_values:
+  procesio_create_data_store_from_json: {arg: payload, key: content}
+
+# TOP-LEVEL KEYS OF A `config` THAT ARE REFUSED, as patterns. The process builder accepts keys
+# that begin with an underscore and writes their value into the saved definition as it is,
+# past its own checks. That is a door for the builder's own callers, not for a chat client. The
+# same keys are left out of the schema a config topic shows.
+refused_config_keys: ["_*"]
+
+include:
+  # Processes
+  - procesio_list_processes
+  - procesio_read_process
+  - procesio_list_node_parameters
+  - procesio_get_process
+  - procesio_validate_process
+  - procesio_verify_process
+  - procesio_audit_process
+  - procesio_create_process
+  - procesio_edit_process
+  - procesio_edit_process_nodes
+  - procesio_set_query_node
+  - procesio_list_action_types
+  - procesio_insert_process_node
+  - procesio_add_process_variable
+  - procesio_set_process_variable_type
+  - procesio_set_process_active
+  - procesio_get_process_payload
+  - procesio_run_process_and_wait
+  - procesio_run_process
+  - procesio_get_instance_status
+  - procesio_get_instance_output
+  - procesio_list_instances
+  # Forms
+  - procesio_list_forms
+  - procesio_read_form
+  - procesio_get_form
+  - procesio_create_form
+  - procesio_get_form_element_events
+  - procesio_set_form_element_event
+  - procesio_get_form_element
+  - procesio_set_form_element_config
+  - procesio_add_form_elements
+  - procesio_set_form_element_chains
+  - procesio_get_form_code
+  - procesio_set_form_code
+  - procesio_get_form_queries
+  - procesio_set_form_query
+  - procesio_update_form
+  - procesio_edit_form
+  # Data stores
+  - procesio_list_data_stores
+  - procesio_get_data_store_model
+  - procesio_get_data_store_rows
+  - procesio_create_data_store
+  - procesio_list_data_types
+  - procesio_create_data_store_from_json
+  - procesio_add_data_store_rows
+  # Processes and instances: copy, rename, stop
+  - procesio_duplicate_process
+  - procesio_rename_process
+  - procesio_stop_instance
+  # Process versions: no delete, like every other resource here
+  - procesio_list_process_versions
+  - procesio_save_process_version
+  - procesio_activate_process_version
+  # Schedules
+  - procesio_list_schedules
+  - procesio_get_schedule
+  - procesio_create_schedule
+  - procesio_update_schedule
+  - procesio_set_schedule_status
+  # Webhooks
+  - procesio_get_webhook
+  - procesio_create_webhook
+  - procesio_edit_webhook
+  # Data models
+  - procesio_get_data_model
+  - procesio_create_data_model
+  - procesio_edit_data_model
+  # Data Stores: change rows and columns
+  - procesio_update_data_store_rows
+  - procesio_modify_data_store_column
+  # Document templates
+  - procesio_list_document_templates
+  - procesio_get_document_template
+  - procesio_create_document_template
+  - procesio_edit_document_template
+  # Credentials: which ones exist, never what they hold
+  - procesio_list_credentials
+  - procesio_list_credential_types
+  # Workspace and guidance
+  - procesio_list_workspaces
+  - procesio_get_guidance
+
+# What is left out of the answer of every named tool. An answer is written by code that also
+# serves PROCESIO's own agents, and it points them at things only they can open: a guide file,
+# a guidance topic this server does not serve, a command of the tool behind the server. A
+# caller here can follow none of them, and each one names something that was not reviewed for
+# this reader. Two rules, applied to every answer before it leaves:
+#   omit_keys    a field with one of these names is dropped, wherever it is in the answer.
+#                manual_checks: steps for a person with the repository and a browser.
+#                citation: the internal document a finding was derived from.
+#   remove_text  patterns cut from the text of the fields in text_keys, and only there. Those
+#                fields hold what the server says about a call (a note, a message, a lint
+#                finding). What a user stored (a script, a description, a row) is in other
+#                fields and is never rewritten: a read must return what was written.
+#   commands     the server's wording names the commands and flags of the tool behind it
+#                ("process-toggle-activation --id ..."). In the fields of text_keys a command
+#                that is a tool here is written as that tool, a flag as the argument it is
+#                here, and a sentence that still holds a flag afterwards is dropped: it
+#                describes something a caller of this server cannot do.
+#                designer_url: built for the production site whatever the server points at;
+#                the answer's `link` already says where the resource opens.
+answers:
+  omit_keys: [manual_checks, citation, designer_url]
+  text_keys: [note, notes, message, hint, reason, how, next, blocked_reasons, lint_problems,
+              problems, warnings, errors]
+  remove_text:
+    # a pointer to a guide file, with its section and its topic: "Guide: X/y.md (guidance topic z)"
+    - '\s*(?:Guide:\s*|[Ss]ee\s+|\()[A-Z][A-Z0-9-]*/[\w.-]+\.md(?:\s*§[\d§-]+)?\)?(?:\s*\(guidance topic [\w-]+\))?'
+    # a notes file named on its own: "see PROCESIO-API-NOTES.md"
+    - '\s*\(?(?:[Ss]ee\s+)?[A-Z][A-Z0-9-]*-NOTES\.md(?:\s+for [^.;)]*)?\)?'
+    # a guidance topic named on its own
+    - '\s*\(guidance topic [\w-]+\)'
+    # a route of the platform's API, in brackets: "(POST /api/Projects/validate)"
+    - '\s*\((?:GET|POST|PUT|PATCH|DELETE) /api/[^)]*\)'
+
+# Agent actions that read or run something in a workspace. Each declares --workspace-id, so its
+# tool takes workspace_id here like the tools of the procesio tool do. Listed by name: the
+# guidance action, the other agent action served, works in no workspace.
+workspace_agent_actions: [verify, audit]
+
+# name -> fields that replace the platform's on this server (description, title, fixed).
+#
+# Forms. On the platform a form whose config does not say isPrivate is open to anyone, and the
+# description asks the model to check with the user first. Here the caller is any chat client,
+# and a rule a model has to remember is not a rule. So this server sends default-private: a
+# new form is private unless the config says isPrivate false, and an edit that does not say
+# keeps what the form has. Opening a form to anyone is then something the config states.
+#
+# Guidance. A chat client keeps every answer in its context for the rest of the conversation,
+# and the largest topics are tens of kilobytes. A topic over outline-over bytes is answered
+# with its outline, and the caller then asks for the sections it needs.
+overrides:
+  # The platform's wording offers an address to fetch the JSON from. This server takes the
+  # JSON itself and nothing else (json_text_values), and the platform refuses a store with
+  # no primary key, so the key is named as required.
+  procesio_verify_process:
+    description: >
+      Run the self-test gate on one process: the platform's validation, the check that
+      designer and runtime agree on each action's configuration, and the documentation
+      check. With run true it also runs the process once, for real, and reads the
+      instance status: ask the user first when the process sends or changes something
+      outside PROCESIO. Returns a verdict (pass, warn, fail) and every check. A build is
+      done when this passes with run true.
+  procesio_get_guidance:
+    title: Read the shape of a config
+    description: >
+      Read the shape of the config that a create or an edit tool takes: the JSON Schema it
+      is validated against and a config that works. Load the topic before the first time you
+      create or replace a process (process-config), a form (form-config), a webhook
+      (webhook-config), a data model (datatype-config) or a document template
+      (document-config). Use the property names exactly as the schema spells them. A large
+      topic can be read in parts: outline, then section.
+    fixed: {outline-over: 30000}
+  # The two below are the platform's wording without the topic it also names (playbook,
+  # forms-anatomy), which this server does not serve.
+  procesio_create_process:
+    description: >
+      Create a process from one config that holds the WHOLE definition: variables,
+      actions, groups and edges. There is no step that adds a node afterwards. The shape
+      of config is not in this tool list: before your first use, load the guidance topic
+      process-config (the schema and a working example) with procesio_get_guidance. Do
+      not guess property names. Pass dry_run to see the validation and an outline of
+      what would be built. The answer never holds the whole process: it lists the
+      variables and the actions by name.
+  procesio_add_form_elements:
+    description: >
+      Add one or more controls to a live form without rebuilding it: every existing
+      field, and every process map that uses one, stays as it is. Pass parent to place
+      them inside a container. An element has the shape of one entry of elements in the
+      guidance topic form-config.
+  procesio_create_form:
+    description: >
+      Create a form from one config that holds the WHOLE definition: assignees, elements
+      and queries. The shape of config is not in this tool list: before your first use,
+      load the guidance topic form-config (the schema and a working example) with
+      procesio_get_guidance. Do not guess property names. Pass dry_run
+      to see the validation and an outline of what would be built. The answer never holds
+      the whole form: it lists the elements by name, and gives the link the form opens at
+      and who can open it. A form is created published and PRIVATE: only people signed
+      in to PROCESIO who belong to its workspace can open it. To open it to anyone
+      without a login, set isPrivate false in the config: do that only when the user
+      asked for a public form. publish false keeps it a draft.
+    fixed: {brief: true, default-private: true}
+  procesio_edit_form:
+    description: >
+      Replace the definition of an existing form. The config you send is the DESIRED
+      STATE and replaces everything: what you leave out is removed, and that is refused
+      unless allow_remove is set. The config has the shape of the guidance topic
+      form-config, the same as for procesio_create_form: load it with
+      procesio_get_guidance before your first use. What procesio_get_form returns is not
+      a config. To add controls without restating the form, use
+      procesio_add_form_elements. The answer never holds the whole form: it lists the
+      elements by name, and gives the link the form opens at and who can open it. A
+      config that does not say isPrivate keeps the form as private or as open as it is;
+      set isPrivate false only when the user asked for a public form.
+    fixed: {brief: true, default-private: true}
+
+generic:
+  # None. The catch-all tools of server.py (run_tool, run_agent) and their index
+  # (capabilities) are NOT served on /mcp. A tool that runs any action by its name cannot be
+  # reviewed tool by tool, and a client cannot tell its user what such a call is about to do; a
+  # connector directory refuses a server that has one. Every action behind them is still in the
+  # image, so naming one of them here puts all of those actions on the internet in one line:
+  # they belong on the expert endpoint (todo/procesio-hosted-mcp-server/04), never on this one.
+  #
+  # get_skill is not served either. It returns a skill's SKILL.md and, by path, any file
+  # bundled with the skill. Skills are written for PROCESIO's own agents: they carry reference
+  # files that are not for a customer, and nothing reviews a file for this reader when it is
+  # added to a skill. A tool that hands out files by path cannot be reviewed any more than one
+  # that runs actions by name. tests/test_public_surface.py fails when any of them is listed.
+  tools: []
+  # The rules below are what run_tool / run_agent / capabilities obey wherever they are served.
+  # public_server.py applies them to any of those tools, so they are kept and tested here.
+  #
+  # Argument names refused on run_tool / run_agent. `*` matches any text. Nearly every `*-file`
+  # argument has an inline twin (`config` beside `config-file`), so the call can still be made.
+  refused_args: [file, out, output, "*-file", "*-out", "*-path", environment, profile]
+  # Actions that only make sense with a file on the caller's disk.
+  refused_actions: [customaction-upload, import, export, file-download, ui-screenshot,
+                    run-process-with-file, run-form-with-files, datastore-import-start,
+                    form-signing-upload-document,
+                    # They point the tool at another installation, or keep a profile on disk.
+                    # A hosted call runs against the one installation its host is bound to.
+                    add-environment, set-environment, remove-environment]
+  # Routes refused on the raw `request` action, and on any action whose description names them.
+  refused_routes: [/api/Credentials]
+  # The exceptions to the credential rule, by exact name: actions that say which credentials
+  # and which credential types exist (id, name, type) and build every row from those fields,
+  # so no property of a credential or of a type can be in the answer. An action that takes the
+  # id of a credential needs the caller to know one. Reading one credential, testing one and
+  # every write stay refused, and so do the plain lists of the same routes: a type is listed
+  # there with its properties, and a property carries a value.
+  credential_metadata_actions:
+    - {tool: procesio, action: list-connection-names}
+    - {tool: procesio, action: list-connection-type-names}
+  # The raw `request` action carries its verb as an argument, which the gate does not read.
+  request_methods: [GET]

@@ -1505,7 +1505,7 @@ actions:
     schema: &id003
       $schema: https://json-schema.org/draft/2020-12/schema
       title: PROCESIO Data Model (DataType) config
-      description: Minimal config to create/edit a PROCESIO custom data model. The builder expands each attribute into a full DataAttributeDto and wraps it in a CreateDataTypeDto. Primitive types resolve to stable platform ids; 'model' references another data model by name or id; 'attributes' defines an inline nested object.
+      description: Minimal config to create/edit a PROCESIO custom data model. The builder expands each attribute into the full definition the platform stores. Primitive types resolve to stable platform ids; 'model' references another data model by name or id; 'attributes' defines an inline nested object.
       type: object
       additionalProperties: false
       required:
@@ -1523,7 +1523,7 @@ actions:
           default: true
           description: Whether the model is public in the workspace.
         fromJson:
-          description: 'Platform trick: infer the whole model from a JSON sample (object or JSON string) via /api/DataTypes/generate. Overrides attributes.'
+          description: 'Platform trick: infer the whole model from a JSON sample (object or JSON string). Overrides attributes.'
         attributes:
           type: array
           description: The model's fields. Empty is allowed (an empty object model). Omit when using fromJson.
@@ -3237,13 +3237,13 @@ actions:
               type: object
               required:
               - type
-          description: 'the texts the form shows after a submit or an approval (Data.messages): {type: text} or {type: {text, title}} (title = the line above the text, an emoji by default). Types: SUBMIT_SUCCESS (the thank-you after a submit), SUBMIT_FOR_APPROVAL_SUCCESS, APPROVE_SUCCESS, REJECT_SUCCESS, SUBMIT_FAILED, FILES_UPLOAD_FAILED, NOT_AUTHORIZED; case, ''-'' and camelCase are accepted. Listed = those types take the given text and every other type the platform default; omitted = form-create saves the defaults and form-edit keeps the live messages'
+          description: 'the texts the form shows after a submit or an approval (Data.messages): {type: text} or {type: {text, title}} (title = the line above the text, an emoji by default). Types: SUBMIT_SUCCESS (the thank-you after a submit), SUBMIT_FOR_APPROVAL_SUCCESS, APPROVE_SUCCESS, REJECT_SUCCESS, SUBMIT_FAILED, FILES_UPLOAD_FAILED, NOT_AUTHORIZED; case, ''-'' and camelCase are accepted. Listed = those types take the given text and every other type the platform default; omitted = a create saves the defaults and an edit keeps the live messages'
         publicUrl:
           oneOf:
           - type: boolean
           - type: string
             minLength: 1
-          description: 'opt-in: after the save, create the form''s public link (a custom URL record, POST /api/CustomUrl/FormTemplate) unless it has one. true = a slug made from the form name (diacritics folded to the base letter, a name that gives api / internal / health gets -form appended, cut at a word boundary to the server''s 32-character limit; when the server still refuses it, one shorter slug ending in the form id''s first block is tried), a string = that slug, used as given and refused before the save when it is longer than 32 characters. The reachable link is the server''s tinyUrl on the environment''s forms host; the report is under validation.after_save (link, tiny, by_id, resolves) and the read-back''s customUrl. A personal workspace cannot hold a custom URL: its link is <forms host>/forms/<form id>#00000000-0000-0000-0000-000000000000'
+          description: 'opt-in: after the save, create the form''s public link unless it has one. true = a slug made from the form name (diacritics folded to the base letter, a name that gives api / internal / health gets -form appended, cut at a word boundary to the server''s 32-character limit; when the server still refuses it, one shorter slug ending in the form id''s first block is tried), a string = that slug, used as given and refused before the save when it is longer than 32 characters. The reachable link is the server''s tinyUrl on the environment''s forms host; the report is under validation.after_save (link, tiny, by_id, resolves) and the read-back''s customUrl. A personal workspace cannot hold a custom URL: its link is <forms host>/forms/<form id>#00000000-0000-0000-0000-000000000000'
         assignees:
           type: array
         theme:
@@ -3257,10 +3257,10 @@ actions:
           description: 'dark-palette {cssVariable: value} overrides on the Colors group''s dark side; `theme` sets the light side. A variable the theme does not define comes back as a warning'
         css:
           type: string
-          description: form-level CSS (designer 'Switch to code' CSS tab); AES-encrypted into Data.code
+          description: form-level CSS (designer 'Switch to code' CSS tab)
         javascript:
           type: string
-          description: form-level JavaScript ('Switch to code' JS tab); AES-encrypted into Data.code
+          description: form-level JavaScript ('Switch to code' JS tab)
         code:
           type: object
           description: 'alternative to css/javascript: {"css":"...","javascript":"..."}'
@@ -3272,7 +3272,7 @@ actions:
           type: array
           items:
             $ref: '#/$defs/query'
-          description: 'the form''s saved Data Store queries (top-level Queries). Listed = this list replaces them; omitted = form-create saves none and form-edit keeps the live ones. Run one from an element event: {on, do: datastore, operation: QUERY, query: <name or id>}. A query no event runs is dropped by the next designer save.'
+          description: 'the form''s saved Data Store queries (top-level Queries). Listed = this list replaces them; omitted = a create saves none and an edit keeps the live ones. Run one from an element event: {on, do: datastore, operation: QUERY, query: <name or id>}. A query no event runs is dropped by the next designer save.'
         chainConfig:
           type: object
           description: 'multi-form ''app'' dashboard: {columns:[...]} composing several forms into one navigable application (Data.chainConfig)'
@@ -3280,7 +3280,7 @@ actions:
           type: array
           items:
             $ref: '#/$defs/formEvent'
-          description: 'the form''s own triggers (Data.events): each {on: load|beforesubmit|aftersubmit, do: map|process|js|form|datastore, ...}, same keys as an element event. on load + do datastore reads a Data Store when the form opens, with no click and no process. Listed = this list replaces them; omitted = form-create saves none and form-edit keeps the live ones'
+          description: 'the form''s own triggers (Data.events): each {on: load|beforesubmit|aftersubmit, do: map|process|js|form|datastore, ...}, same keys as an element event. on load + do datastore reads a Data Store when the form opens, with no click and no process. Listed = this list replaces them; omitted = a create saves none and an edit keeps the live ones'
       $defs:
         query:
           type: object
@@ -3364,7 +3364,7 @@ actions:
               type: string
             name:
               type: string
-              description: 'field/binding name (defaults to a slug of label). ALSO the query-param key for URL pre-fill: opening the public form at ...?<name>=<value> pre-fills this control (validated live 2026-07-22). Pick a stable, URL-safe name when you want to seed the control from a link.'
+              description: 'field/binding name (defaults to a slug of label). ALSO the query-param key for URL pre-fill: opening the public form at ...?<name>=<value> pre-fills this control. Pick a stable, URL-safe name when you want to seed the control from a link.'
             placeholder:
               type: string
             tooltip:
@@ -3407,7 +3407,7 @@ actions:
                 items:
                   type: string
               - type: string
-              description: CSS class names put on the element's WRAPPER div (the `class` config), as a list or one space-separated string, no leading dot. Define them in the form's CSS (form-set-code) and style the inner control, e.g. .pill button {...}.
+              description: CSS class names put on the element's WRAPPER div (the `class` config), as a list or one space-separated string, no leading dot. Define them in the form's CSS and style the inner control, e.g. .pill button {...}.
             configs:
               type: object
               description: 'advanced: set any element config key by name (e.g. a document-signing element''s templateSigners / templateSpots / document)'
@@ -4600,6 +4600,62 @@ actions:
     type: boolean
     required: false
     description: overwrite even if the resource changed since it was read (skip the optimistic-concurrency check)
+- name: formprocess-bench
+  description: 'Time a process through the FormProcess routes the way a page that calls processes from its own code does: publish, then a synchronous launch, N times (optionally in parallel). Reports publish/launch/total ms (min/p50/p90/max), response sizes, HTTP statuses and a sample answer. --anonymous sends the calls with no PROCESIO session, to test whether a private form''s processes can be started from outside; --fill VAR=CHARS builds large inputs for size tests.'
+  args:
+  - name: profile
+    type: string
+    required: false
+    description: credential profile name (defaults to the stored default profile)
+  - name: workspace-id
+    type: string
+    required: false
+    description: workspace GUID to scope this call (sets/overrides the workspaceid header)
+  - name: environment
+    type: string
+    required: false
+    description: PROCESIO environment for this call, e.g. Main-QA (defaults to the credential's binding, else the default environment / Main-PROD)
+  - name: form-id
+    type: string
+    required: true
+    description: form template id
+  - name: process-id
+    type: string
+    required: true
+    description: process (flow template) id to run through the form routes
+  - name: payload
+    type: string
+    required: false
+    description: input variables as a JSON object
+  - name: fill
+    type: string
+    required: false
+    description: 'VAR=CHARS: put a string of CHARS characters in VAR (repeatable)'
+    repeatable: true
+  - name: runs
+    type: integer
+    required: false
+    description: measured runs (default 10)
+  - name: concurrency
+    type: integer
+    required: false
+    description: parallel runs (default 1)
+  - name: warmup
+    type: integer
+    required: false
+    description: unmeasured runs first (default 1)
+  - name: anonymous
+    type: boolean
+    required: false
+    description: send the calls with NO PROCESIO session (no cookie, no workspaceid)
+  - name: timeout
+    type: integer
+    required: false
+    description: secondsTimeOut of the synchronous launch (default 60)
+  - name: sample-chars
+    type: integer
+    required: false
+    description: characters of the first successful response to return (default 600)
 - name: get-aat-messages-by-messageid
   description: GET /api/aat/messages/{messageId}  [AatMessages] - Status + result of one message — the console polls this while the AI works.
   args:
@@ -9745,12 +9801,13 @@ actions:
         - node
         properties:
           op:
+            type: string
             enum:
             - set
             - bind
             - add-binding
             - replace-text
-            description: set = one parameter's literal text (as node-set-param). bind = bind every <%N%> of a string parameter (as node-bind-var). add-binding = add placeholders to a parameter and keep the bindings it has (as node-add-binding). replace-text = replace an exact literal in the node (as node-replace-text).
+            description: set = one parameter's literal text. bind = bind every <%N%> of a string parameter. add-binding = add placeholders to a parameter and keep the bindings it has. replace-text = replace an exact literal in the node.
           node:
             type: string
             description: the node's actionName (canvas label) or id
@@ -9779,7 +9836,7 @@ actions:
             description: 'set and replace-text: permit a different <%N%> placeholder set'
           doc:
             type: object
-            description: 'the documentation this change needs for its node: {"action": "<the action''s purpose now>" or true, "area": {"text": "<the area''s text now>"} or true}. A text replaces; true confirms that the current one is still right. Without it, the action and area given in --doc apply.'
+            description: 'the documentation this change needs for its node: {"action": "<the action''s purpose now>" or true, "area": {"text": "<the area''s text now>"} or true}. A text replaces; true confirms that the current one is still right. Without it, the action and area given in the doc of the whole list apply.'
   - name: changes-file
     type: string
     required: false
@@ -13170,7 +13227,7 @@ actions:
         customResponse:
           description: 'synchronous webhook response: {var: <process var name>} returns that variable''s value to the caller (or {value: literal})'
         relayout:
-          description: 'canvas re-tidy scope on EDIT (create always lays out fully). One of: "all" | "none" | "new" | [actionId,...] | {new:bool, actions:[...], edited:[...]}. Default on edit: re-arrange the WHOLE canvas (classic engine + clustering), exactly like a create. "new" (or process-edit --keep-layout, or PROCESIO_KEEP_LAYOUT=1) keeps existing positions and places only new actions, for a hand-arranged canvas.'
+          description: 'canvas re-tidy scope on EDIT (create always lays out fully). One of: "all" | "none" | "new" | [actionId,...] | {new:bool, actions:[...], edited:[...]}. Default on edit: re-arrange the WHOLE canvas, exactly like a create. "new" keeps existing positions and places only new actions, for a hand-arranged canvas.'
         _webhooks:
           type: array
           description: 'internal: WebhookInstanceDto[] passthrough'
@@ -13217,7 +13274,7 @@ actions:
               - output
               - processinfo
               default: process
-              description: 'processinfo declares the platform''s ProcessInfo variable (type 40, SystemDataModel): bind its fields with {var: ProcessInfo, path: [workspaceId|instanceId|templateId|name|startedOn]}. It is NOT added automatically.'
+              description: 'processinfo declares the platform''s ProcessInfo variable: bind its fields with {var: ProcessInfo, path: [workspaceId|instanceId|templateId|name|startedOn]}. It is NOT added automatically.'
             isList:
               type: boolean
               default: false
@@ -13263,7 +13320,7 @@ actions:
             subprocess:
               type: object
               additionalProperties: false
-              description: 'Call/Trigger Subprocess: target flow id + variable maps. Sub-process var ids are GUIDs (e.g. from read-flow-graph on the target); parent vars resolve by name.'
+              description: 'Call/Trigger Subprocess: target flow id + variable maps. Sub-process var ids are GUIDs (read them from the target process); parent vars resolve by name.'
               required:
               - target
               properties:
@@ -13329,7 +13386,7 @@ actions:
                     from:
                       $ref: '#/$defs/operand'
             dsWhere:
-              description: 'Data Store Where (SelectRows/UpdateRows/DeleteRows): conditions as a list [{column, op, value}] combined by AND, or {logic:''and''|''or'', conditions:[...]}. op is a QueryOperators name (equals, notEquals, contains, startsWith, greaterThan, lessThan, between, in, isNull, isNotNull, ...) or a numeric value; value is a binding (literal, {var}, {var, path}).'
+              description: 'Data Store Where (SelectRows/UpdateRows/DeleteRows): conditions as a list [{column, op, value}] combined by AND, or {logic:''and''|''or'', conditions:[...]}. op is an operator name (equals, notEquals, contains, startsWith, greaterThan, lessThan, between, in, isNull, isNotNull, ...) or a numeric value; value is a binding (literal, {var}, {var, path}).'
               oneOf:
               - type: array
                 items:

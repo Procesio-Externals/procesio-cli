@@ -123,37 +123,45 @@ usable by an assistant that has never seen it before.
 Point your assistant at the repo root and let it run `scripts/run-tool.py`. Nothing
 else is required.
 
-### Or install it into Claude Code as a plugin
+### Or use the Claude plugin, with nothing to install
 
-One command, and Claude Code carries the tools, the MCP server and the Agent Skills
-together. No clone, no path to write into a config file.
+PROCESIO hosts an MCP server at `https://mcp.procesio.app/mcp`. The plugin in `plugin/` connects Claude
+to it and adds the skills to use it well. You sign in with your PROCESIO account in the
+browser, and nothing runs on your machine:
 
 ```
 /plugin marketplace add Procesio-Externals/procesio-cli
 /plugin install procesio@procesio-cli
 ```
 
-The plugin is the `plugin/` folder: the MCP server configuration, four skills and an
-icon. It launches the exact PyPI release of this package through `uvx`, so
-[uv](https://docs.astral.sh/uv/) has to be on the machine; everything else it resolves
-itself on first run. Authenticate with `add-credential` below, run as
-`uvx --from procesio-cli procesio add-credential ...` when there is no clone.
+Then type `/mcp`, choose `procesio`, and sign in. [The plugin's README](plugin/README.md) has the
+steps for Claude on the web and the desktop app. The hosted server reaches PROCESIO in the
+cloud. For an installation of your own, run the server yourself, as below.
 
-**What gets installed is pinned.** The plugin carries a small runtime project in
-`plugin/`: `pyproject.toml` names one release of `procesio-cli` and `uv.lock` pins it and
-every dependency to exact versions with hashes, and the server starts as `uvx
-procesio-cli==<that release>`. An install that honours the lock gets exactly what was
-locked for this release, not whatever is newest on PyPI that day. A clone can do the same with `constraints.txt` and
-`build-constraints.txt`, which pin every package to versions with prebuilt wheels for
+### Or run the MCP server on your own machine
+
+With [uv](https://docs.astral.sh/uv/) installed, one command adds a pinned release of the chat
+server to Claude Code:
+
+```
+claude mcp add procesio -e UV_PYTHON_PREFERENCE=system -- uvx procesio-cli==0.3.0
+```
+
+It uses the credentials you store with `add-credential` below. Without a clone, run that as
+`uvx --from procesio-cli procesio add-credential ...`. The secret goes from your terminal into your
+operating system's own secret store.
+
+A clone can install exactly the versions a release was tested with: `constraints.txt` and
+`build-constraints.txt` pin every package to versions with prebuilt wheels for
 Python 3.11 to 3.14 on Windows, Linux (x86-64 and ARM) and Apple Silicon. Intel Macs are
 not covered: `cryptography` no longer publishes wheels for them, so installing there
 needs a Rust toolchain.
 
 **On Windows with Smart App Control.** Windows 11 can refuse to load a Python file
 whose publisher it cannot confirm, and shows "Part of this app has been blocked" for
-each one. The Python builds uv downloads for itself are not signed, so the plugin asks
-uv for a Python that is already installed first (`UV_PYTHON_PREFERENCE=system` in its environment, never
-older than 3.11) and uses uv's own build only when there is none. If
+each one. The Python builds uv downloads for itself are not signed, so the command above asks
+uv for a Python that is already installed first (`UV_PYTHON_PREFERENCE=system`) and uses uv's
+own build only when there is none. If
 you see those notifications, install Python 3.11 or newer from
 [python.org](https://www.python.org/downloads/windows/) (for example
 `winget install Python.Python.3.12`), whose files are signed, then restart Claude Code.
@@ -186,7 +194,7 @@ different jobs. Both speak JSON-RPC over stdio.
 | tools | 24, one per operation | 6, generic |
 | picks up a tool you add | no, it is a declared list | yes, immediately |
 | what it is for | a chat client, where each tool has to say what it does | driving the whole registry |
-| launched by | the plugin, via `.mcp.json` | your own client config |
+| launched by | `uvx procesio-cli`, or your own client config | your own client config |
 
 **From the MCP Registry, or as a one-click bundle.** The chat server is listed in the
 official MCP Registry as `io.github.Procesio-Externals/procesio-cli`, and each release attaches
@@ -360,10 +368,10 @@ action is required; `--help` lists the actions a tool exposes.
 
 | Tool | Actions | What it does |
 |---|--:|---|
-| `procesio` | 528 | The platform API: processes, forms, documents, custom actions, environments, credentials, schedules. |
+| `procesio` | 529 | The platform API: processes, forms, documents, custom actions, environments, credentials, schedules. |
 | `connector-builder` | 55 | Turns API documentation into a compiled PROCESIO custom action. Custom actions are the platform's main extension point, so this is the shortest route from a third-party API to something a process can call. |
 | `mysql` | 9 | Query the MySQL database a SQL action talks to, to see what a process actually wrote. |
-| `sqlserver` | 9 | The same, for SQL Server. |
+| `sqlserver` | 11 | The same, for SQL Server. |
 | `web` | 11 | Drive a real browser: render, click, fill, screenshot, read runtime diagnostics. |
 | `xlsx` | 3 | Read a workbook outside a process. PROCESIO's Node allowlist ships no xlsx library. |
 | `framework-map` | 2 | Render everything installed as one bilingual page: `python scripts/run-tool.py framework-map build`. |

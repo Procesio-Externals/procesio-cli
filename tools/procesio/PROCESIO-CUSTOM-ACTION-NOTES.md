@@ -181,6 +181,7 @@ name for name.
 | `Dns`, `TcpClient`, `SslStream` | `System.Net.NameResolution`, `System.Net.Sockets`, `System.Net.Security` |
 | `ClaimsPrincipal` | `System.Security.Claims` |
 | `Process` | `System.Diagnostics.Process` |
+| `new UTF8Encoding(false)` (use `Encoding.UTF8` instead, which passes) | `System.Text.Encoding.Extensions` |
 
 - **The replacements** are in the AI Connector Builder's `knowledge/spec-modules/nuget-packages.md`,
   "Code the Upload Refuses". `lock` on a `System.Threading.Lock` field passes, and sending mail
@@ -189,6 +190,9 @@ name for name.
   The bundled Newtonsoft.Json references refused names the upload never reported.
 - **Passed in the same uploads:** `File`, `Stream`, `Regex`, `HttpClient`, `XmlDocument`, `SHA256`,
   `HMACSHA256`, `RSA`, `JsonSerializer`, `DataTable`, `ConcurrentDictionary`, `Thread`, `Timer`, LINQ.
+  Passed later (2026-12, Action-Core 2.2.0, `net10.0`): `StreamReader`, `MemoryStream`, `CryptoStream`,
+  `RijndaelManaged`, `PasswordDeriveBytes`, `Rfc2898DeriveBytes.Pbkdf2`, `RandomNumberGenerator.GetBytes`,
+  `SHA256.HashData`, and a `FileModel` both as an input and as an output.
 
 **How to probe this without leaving anything behind.** Upload runs the `.nuspec` check, then this
 screening, then decorator validation, and only then the store push. So leave
@@ -200,6 +204,20 @@ only the .NET 8 SDK can still build a faithful package: fetch `Microsoft.NETCore
 `Microsoft.Net.Compilers.Toolset` 5.x with `PackageDownload`, compile with its `tasks/net472/csc.exe`
 at `/langversion:14`, and zip `lib/net10.0` beside the `.nuspec`. Measured on a package built this way,
 not on one built by the .NET 10 SDK.
+
+## Porting .NET Framework crypto code (measured 2026-12)
+
+Desktop code that reads a `CryptoStream` with ONE `Read(buffer, 0, buffer.Length)` call works on
+.NET Framework and silently loses the end of the text on .NET 6 and later, where a stream may return
+fewer bytes than asked. Seen on 188 of 200 real ciphertexts in one port. Read in a loop until `Read`
+returns 0 (or `CopyTo` a `MemoryStream`), then check the port by re-encrypting the decrypted text: it
+must give back the stored value byte for byte. `PasswordDeriveBytes` (with its Microsoft-specific
+output past 20 bytes) and `RijndaelManaged` still run on `net10.0` and give the same keys as the
+desktop, so a port can reuse the original class instead of rewriting the derivation.
+
+One action per package does not force one package per operation: a single action can take an
+operation selector as an input and run several related operations behind it, which keeps one package
+to version and one credential binding.
 
 ## Lifecycle - plan for it, it is unusually rigid
 

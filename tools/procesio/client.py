@@ -195,6 +195,27 @@ class ProcesioClient:
 
     # -- universal request --------------------------------------------------
 
+    @staticmethod
+    def _checked_path(path: str) -> str:
+        """`path` with its leading slash, or UsageError when a value put into it changes
+        which route is called.
+
+        A handler writes an id into the path as the caller gave it. An HTTP client resolves
+        `..` before it sends, and reads `?` and `#` as the end of the path, so an id that
+        holds one of them reaches a route the handler never named, with the caller's token.
+        Query parameters go in `query`, never in `path`, so no path here has a reason to
+        hold any of these."""
+        from tools.procesio.errors import UsageError
+        if not path.startswith("/"):
+            path = "/" + path
+        lowered = path.lower()
+        if (any(ch in path for ch in "?#\\") or any(ord(ch) < 32 for ch in path)
+                or any(code in lowered for code in ("%2e", "%2f", "%5c"))
+                or any(part in (".", "..") for part in path.split("/"))):
+            raise UsageError("an id in this call is not an id: it holds a path, a query or "
+                             "a fragment. Pass the id as a list tool returns it.")
+        return path
+
     def request(self, method: str, path: str, *, query: dict | None = None,
                 body: Any = None, _retry_on_auth: bool = True,
                 headers: dict | None = None,
@@ -220,8 +241,7 @@ class ProcesioClient:
             read_timeout = reliability.READ_TIMEOUT
         deadline_s = reliability.resolve_deadline(method_u, deadline)
         cls = reliability.endpoint_class(method_u)
-        if not path.startswith("/"):
-            path = "/" + path
+        path = self._checked_path(path)
         if method_u in ("POST", "PUT") and path.split("?")[0].rstrip("/").lower() == "/api/projects":
             _refuse_unrenderable(body)
             if method_u == "PUT":
@@ -310,8 +330,7 @@ class ProcesioClient:
         `timeout` (seconds, default 120) must outlast any server-side limit of the
         call: a client that gives up first reports a failure for work the server
         still finishes, and a retry then repeats it."""
-        if not path.startswith("/"):
-            path = "/" + path
+        path = self._checked_path(path)
         url = f"{config.web_base(self.profile)}{path}"
         clean = {k: v for k, v in (query or {}).items() if v is not None}
         hdrs = self._headers()
@@ -337,8 +356,7 @@ class ProcesioClient:
         upload). `files` is requests' `files=` dict
         `{field: (filename, bytes, content_type)}`. Content-Type is left UNSET so
         requests writes the multipart boundary itself. Returns parsed JSON on 2xx."""
-        if not path.startswith("/"):
-            path = "/" + path
+        path = self._checked_path(path)
         url = f"{config.web_base(self.profile)}{path}"
         clean = {k: v for k, v in (query or {}).items() if v is not None}
         hdrs = self._headers()                      # NO Content-Type -> requests sets multipart

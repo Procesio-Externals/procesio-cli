@@ -93,6 +93,8 @@ TRIG = {
     "render an HTML page to an image / make a blog cover, social card or banner image from HTML; render HTML to a PDF": "randează o pagină HTML ca imagine / fă din HTML o copertă de blog, un card social sau un banner; randează HTML în PDF",
     "run a MySQL query": "rulează o interogare MySQL",
     "run a SQL Server query": "rulează o interogare SQL Server",
+    "build a test database from a schema mirror / create the structure of a database from its mirror": "construiește o bază de test dintr-o oglindă a schemei / creează structura unei baze din oglinda ei",
+    "copy a subset of rows from one SQL Server database into another": "copiază o parte din rânduri dintr-o bază SQL Server în alta",
     "run a procesio process": "rulează un proces procesio",
     "run procesio against QA / DEV / staging / a client installation": "rulează procesio pe QA / DEV / staging / o instalare de client",
     "switch procesio environment / work on PROCESIO Main-QA / Main-DEV / a client env": "schimbă mediul procesio / lucrează pe PROCESIO Main-QA / Main-DEV / un mediu de client",

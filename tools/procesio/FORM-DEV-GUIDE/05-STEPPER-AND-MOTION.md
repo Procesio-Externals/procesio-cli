@@ -339,10 +339,10 @@ because every step of a form's RUN_PROCESS is a request the page makes:
 
 | request (relative to the webapi host) | meaning |
 |---|---|
-| `POST /api/formProcess/{form}/{process}/publish` | the chain started |
-| `POST /api/formProcess/{form}/{instance}/upload` | a file field is going up (XHR upload progress has real bytes) |
-| `POST /api/formProcess/{form}/{instance}/launch?runSynchronous=…` | the process is running |
-| `GET /api/formProcess/{form}/{process}/{instance}/variables` | the result is in |
+| <!-- hosted:strip -->`POST /api/formProcess/{form}/{process}/publish`<!-- /hosted:strip --><!-- hosted:add `…/publish` --> | the chain started |
+| <!-- hosted:strip -->`POST /api/formProcess/{form}/{instance}/upload`<!-- /hosted:strip --><!-- hosted:add `…/upload` --> | a file field is going up (XHR upload progress has real bytes) |
+| <!-- hosted:strip -->`POST /api/formProcess/{form}/{instance}/launch?runSynchronous=…`<!-- /hosted:strip --><!-- hosted:add `…/launch` --> | the process is running |
+| <!-- hosted:strip -->`GET /api/formProcess/{form}/{process}/{instance}/variables`<!-- /hosted:strip --><!-- hosted:add `…/variables` --> | the result is in |
 
 How to build it:
 
@@ -434,16 +434,18 @@ one. The browser does not report the CPU or GPU model, so judge by signals and b
 - **The switch** lives in the header, opens a small panel (Automatic + one row per part), says why the
   automatic choice was made, and stores the choice in `localStorage` (try/catch: without storage it lasts
   the page). Forms on the same origin share it, so one choice covers all of them.
+  <!-- hosted:strip -->
 - **Prove it** with `web perf-probe` under CPU throttling, the page as served against each tier.
+  <!-- /hosted:strip -->
 
-## Stepper JS navigation + accessibility (PRC-5141, 2026-09)
+## Stepper JS navigation + accessibility<!-- hosted:strip --> (PRC-5141, 2026-09)<!-- /hosted:strip -->
 
 The stepper element exposes two callable **function configs** (`ElementConfigType.FUNCTION`)
 so a script can drive it: `goToNextStep` and `goToPreviousStep`, called as
-`ProcesioForm.data.fields.<name>.goToNextStep()` (changed in the 2026-10 front-end release, ui-builder 0.179.0: they were named
+`ProcesioForm.data.fields.<name>.goToNextStep()` <!-- hosted:strip -->(changed in the 2026-10 front-end release, ui-builder 0.179.0: they were named
 `next` / `previous`, which clashed with the button-text configs of the same names). PRC-5141 added a generic element-function
 registry (`ui-builder src/js/model/element/function/registry.ts`) plus accessibility work;
-the runtime wiring lives on `main`. Call them like any exposed element function to advance
+the runtime wiring lives on `main`.<!-- /hosted:strip --><!-- hosted:add (older installations name them `next` / `previous`). --> Call them like any exposed element function to advance
 or rewind the stepper programmatically instead of relying on the built-in buttons.
 
 Saved config is unchanged by this: a stepper still carries `steps` (step-list),
@@ -451,10 +453,10 @@ Saved config is unchanged by this: a stepper still carries `steps` (step-list),
 `field-events` bundles `onStepChangeEvents` / `onNextStepEvents` / `onPreviousStepEvents`.
 The event `type` values stored in those bundles are `STEPPER_STEP_CHANGE`,
 `STEPPER_NEXT_STEP`, `STEPPER_PREVIOUS_STEP`; `$event` on a step-change is the active step
-index. Because the saved shape did not change, no form-golden update is needed for this.
+index.<!-- hosted:strip --> Because the saved shape did not change, no form-golden update is needed for this.<!-- /hosted:strip -->
 
-**What Next and Previous do** (read in ui-builder `Stepper.component.vue`, 2026-11):
-- **Next checks nothing.** `stepForward()` only moves to the next step: no required field, no
+**What Next and Previous do**<!-- hosted:strip --> (read in ui-builder `Stepper.component.vue`, 2026-11)<!-- /hosted:strip -->:
+- **Next checks nothing.** <!-- hosted:strip -->`stepForward()` only moves<!-- /hosted:strip --><!-- hosted:add Next only moves --> to the next step: no required field, no
   regex, no validity check holds it. A step gate is yours to build (a hidden Next, a MAP that shows
   the next step only when the inputs are right).
 - **It moves first, then fires.** The index changes, the next step's controls are drawn, and only
@@ -464,11 +466,11 @@ index. Because the saved shape did not change, no form-golden update is needed f
   shown and holds at least one shown element: hide every control of a step and its nav item, and
   the Next that led to it, disappear.
 
-## Carousel: slides a script can move (ui-builder 1.48+, measured 2026-11-30)
+## Carousel: slides a script can move<!-- hosted:strip --> (ui-builder 1.48+, measured 2026-11-30)<!-- /hosted:strip -->
 
 A `carousel` element holds `carousel-slide` children and shows one slide at a time, with arrows
-and indicator dots. Prod's front ends render it since 2026-11-16/17 (form-runtime 1.34.0 on
-ui-builder 1.51.0, user-playground 1.118.0 on 0.201.0). Built over the API:
+and indicator dots.<!-- hosted:strip --> Prod's front ends render it since 2026-11-16/17 (form-runtime 1.34.0 on
+ui-builder 1.51.0, user-playground 1.118.0 on 0.201.0).<!-- /hosted:strip --> Built over the API:
 
 ```json
 {"type": "carousel", "name": "gallery", "configs": {"autoplay": false, "loop": false},
@@ -486,6 +488,6 @@ ui-builder 1.51.0, user-playground 1.118.0 on 0.201.0). Built over the API:
 - The runtime renders only the active slide: the other slides' controls are not in the DOM, so a
   page script cannot read or style them until their slide is shown.
 - `autoplayInterval` takes 1..60 seconds and `transitionDuration` 0..3000 ms (the designer's own
-  input limits, in the goldens as `min` / `max`); the lint warns outside them.
+  input limits<!-- hosted:strip -->, in the goldens as `min` / `max`<!-- /hosted:strip -->); the lint warns outside them.
 - Carousel and slide are excluded from data mapping, like tabs and sections: map the controls
   inside the slides.

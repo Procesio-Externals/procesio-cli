@@ -255,7 +255,7 @@ def _plain_config() -> dict:
 
 def test_form_edit_without_queries_keeps_the_live_ones():
     s = FakeSession(queue=[FakeResp(200, _form()), FakeResp(200, {}), FakeResp(200, _form())])
-    _call("form-edit", ["--id", "F1", "--config", json.dumps(_plain_config())], s)
+    _call("form-edit", ["--id", "F1", "--allow-remove", "--config", json.dumps(_plain_config())], s)
     live_read, put, _ = s.calls
     assert live_read["method"] == "GET" and live_read["url"].endswith("/api/FormTemplate/F1")
     assert put["method"] == "PUT" and put["json"]["Id"] == "F1"
@@ -282,7 +282,7 @@ def test_form_edit_with_queries_replaces_them_without_reading_the_live_form():
     form."""
     cfg = {**_plain_config(), "queries": [], "events": [], "messages": {}}
     s = FakeSession(queue=[FakeResp(200, {}), FakeResp(200, _form(queries=[]))])
-    _call("form-edit", ["--id", "F1", "--config", json.dumps(cfg)], s)
+    _call("form-edit", ["--id", "F1", "--allow-remove", "--config", json.dumps(cfg)], s)
     assert [c["method"] for c in s.calls] == ["PUT", "GET"]
     assert s.calls[0]["json"]["Queries"] == []
 
@@ -290,7 +290,7 @@ def test_form_edit_with_queries_replaces_them_without_reading_the_live_form():
 def test_form_edit_with_queries_still_reads_the_live_form_for_its_events():
     cfg = {**_plain_config(), "queries": []}
     s = FakeSession(queue=[FakeResp(200, _form()), FakeResp(200, {}), FakeResp(200, _form(queries=[]))])
-    _call("form-edit", ["--id", "F1", "--config", json.dumps(cfg)], s)
+    _call("form-edit", ["--id", "F1", "--allow-remove", "--config", json.dumps(cfg)], s)
     assert [c["method"] for c in s.calls] == ["GET", "PUT", "GET"]
     assert s.calls[1]["json"]["Queries"] == []
 

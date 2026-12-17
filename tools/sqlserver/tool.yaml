@@ -1,5 +1,5 @@
 name: sqlserver
-description: Read-only SQL Server queries over pyodbc with named connection profiles. SELECT-only by default (--write to override); returns rows as JSON; schema/table introspection.
+description: SQL Server queries over pyodbc with named connection profiles. SELECT-only by default (--write to override); returns rows as JSON; schema/table introspection; schema mirror apply and row copy between profiles for building test databases.
 version: 0.1.0
 runtime: python
 entrypoint: main.py
@@ -19,6 +19,8 @@ routing:
     - query a SQL Server / MSSQL database
     - read a table from SQL Server
     - list SQL Server tables or columns
+    - build a test database from a schema mirror / create the structure of a database from its mirror
+    - copy a subset of rows from one SQL Server database into another
   primary_action: query
   example: sqlserver query --profile default --sql "SELECT TOP 10 * FROM dbo.Customer"
 
@@ -111,6 +113,35 @@ actions:
       - {name: apply, type: boolean, description: "Required confirmation for --mode apply (this writes)"}
       - {name: accept-drift, type: boolean, description: Proceed with apply even if applied files drifted on disk}
     output_schema: '{ "profile": "...", "mode": "list", "applied": [...], "pending": [ {migration_id, filename, danger_warnings} ], "drift": [...], "results": [...] }'
+
+  - name: schema-apply
+    description: Apply a schema mirror folder to a target profile in dependency order (schemas, tables, foreign keys and indexes, functions, views, procedures, table triggers, database triggers) with retry passes. Returns the ordered plan unless --write is given.
+    args:
+      - {name: profile, type: string, required: true, description: Target profile name}
+      - {name: database, type: string, description: Apply to this database instead of the profile's}
+      - {name: mirror, type: string, required: true, description: "Schema mirror directory (extract.py / schema-extract layout)"}
+      - {name: schemas, type: string, description: "Comma-separated schemas to apply (default all), e.g. dbo; database triggers are included when dbo is selected"}
+      - {name: skip-existing, type: boolean, description: Skip objects that already exist in the target}
+      - {name: dry-run, type: boolean, description: Return the ordered plan without executing (also the default when --write is absent)}
+      - {name: write, type: boolean, description: Execute the plan (creates objects in the target)}
+    output_schema: '{ "profile": "...", "dry_run": true, "total_items": N, "plan": [ {order, type, object, file, batches, exists} ] } or, with --write, { "dry_run": false, "counts": { "<type>": {planned, applied, skipped_existing, failed} }, "failures": [ {type, object, file, error} ], "failed": N, "retry_passes": N }'
+
+  - name: copy-rows
+    description: Copy rows of one table from a source profile to a target profile (subset via --where/--top, column masking, identity-safe, constraint/trigger suspension). The source is only read. Without --write returns the row count and column plan. Refuses same server and database.
+    args:
+      - {name: from-profile, type: string, required: true, description: Source profile (only read)}
+      - {name: to-profile, type: string, required: true, description: Target profile (written with --write)}
+      - {name: table, type: string, required: true, description: "Table name schema.name (same on both sides)"}
+      - {name: where, type: string, description: SQL predicate applied on the source (operator-provided; checked by the read-only guard)}
+      - {name: order-by, type: string, description: ORDER BY expression on the source (use with --top)}
+      - {name: top, type: integer, description: Copy at most N rows}
+      - {name: mask, type: string, description: "col=literal to overwrite a column while copying; NULL allowed; repeatable"}
+      - {name: nocheck-constraints, type: boolean, description: Disable FK/check constraints on the target table during the load and re-enable WITHOUT validating}
+      - {name: disable-triggers, type: boolean, description: Disable the target table's triggers during the load and re-enable afterwards}
+      - {name: batch-size, type: integer, description: "Rows per insert batch (default 1000; 100 for tables with max/LOB columns)"}
+      - {name: allow-nonempty, type: boolean, description: Append even if the target table already holds rows (default refuses)}
+      - {name: write, type: boolean, description: Insert into the target (without it only the count and column plan are returned)}
+    output_schema: '{ "from_profile": "...", "to_profile": "...", "table": "...", "source_rows": N, "target_rows_before": N, "columns": {copied, masked, skipped, missing_in_source, identity, lob}, "write": false, "inserted": N, "target_rows_after": N, "duration_ms": N }'
 
 requires:
   - name: odbc-sqlserver

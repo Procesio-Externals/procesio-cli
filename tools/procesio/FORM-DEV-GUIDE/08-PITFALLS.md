@@ -7,6 +7,7 @@ column first; that is how you will meet them.
 
 ## Runtime / JavaScript
 
+<!-- hosted:strip -->
 ### A trigger guarded by a condition group runs every time (form-runtime v1.34.0 only)
 **Cause.** form-runtime v1.34.0 (prod from 2026-11-16 to 2026-12-10) kept only the plain rows of an
 event's `conditions` (a left operand and an operator) and dropped every GROUP (a row whose `value`
@@ -19,18 +20,24 @@ when the group is true: re-check such forms.
 be served by an older runtime (an on-prem installation behind prod), write the guard as plain rows
 or check the condition inside the event's JavaScript. The `form-replica` engine models the fixed
 behaviour, which now agrees with prod.
+<!-- /hosted:strip -->
+<!-- hosted:add
+### A trigger guarded by a condition group runs every time (older runtimes)
+**Cause.** An older public runtime dropped every condition GROUP (a row whose `value` is a list of rows), so a trigger whose only guard is a group always ran. Current runtimes evaluate groups as the designer shows them.
+**Rule.** Where a form may be served by an older runtime, write the guard as plain rows or check the condition inside the event's JavaScript.
+-->
 
 ### A screenshot or wait on the forms host sees a blank page for seconds
-**Cause.** Since form-runtime v1.34.0 the shell shows a full-page `#procesio-splash` overlay
+**Cause.** <!-- hosted:strip -->Since form-runtime v1.34.0 the shell<!-- /hosted:strip --><!-- hosted:add The shell --> shows a full-page `#procesio-splash` overlay
 (fixed, above everything) until the form reports ready or an error and its stylesheet has loaded,
 15 s at most; past that it reports `error {code: "form-timeout"}` to an embedding page.
 **Rule.** A browser check waits for `#procesio-splash` to be gone (or hidden) before it reads or
 screenshots the form; never on a timer.
 
 ### A large integer read into a form changes its last digits
-**Cause.** The designer preview keeps integers above 2^53 exact, but no such handling was found in
+**Cause.** <!-- hosted:strip -->The designer preview keeps integers above 2^53 exact, but no such handling was found in
 form-runtime's source, so a big Integer that a Data Store read or a saved query returns may be
-rounded on the public host (source reading, not measured).
+rounded on the public host (source reading, not measured).<!-- /hosted:strip --><!-- hosted:add The designer preview keeps integers above 2^53 exact; the public host may round a big Integer that a Data Store read or a saved query returns. -->
 **Rule.** Carry ids and other big numbers to a form as text (a String column, or `CAST(... AS
 CHAR)` in the query).
 
@@ -159,8 +166,8 @@ reads or clicks in the DOM.
 line that says what is loading; hidden helper fields come after it. If something must be
 invisible from the first frame, the form-level CSS in `Data.code` is the only surface
 applied at render that can hide it. Per-element `style` takes only theme variables
-([01](01-ANATOMY.md) §4), and writing `Data.code` needs the right key
-([07](07-DEPLOY-WORKFLOW.md) §2).
+([01](01-ANATOMY.md) §4)<!-- hosted:strip -->, and writing `Data.code` needs the right key
+([07](07-DEPLOY-WORKFLOW.md) §2)<!-- /hosted:strip -->.
 When every section stays hidden until a load process answers (an account check that shows one
 of several sections), the card is empty for those seconds. Give every state paragraph a shared
 class and draw a skeleton from CSS alone:
@@ -184,8 +191,8 @@ form's data model; see *A script reads a select's options and gets nothing*.)
 **Rule.** Drive live text - counters, running totals, quota hints - by writing the DOM
 node. Note that when `info-text` is empty the message component is never rendered at all
 (`v-if` on a truthy value), so there is no node to write into: either set a non-empty
-`info-text` in the designer, or create the node yourself.
-See [`../dto/form/description.md`](../dto/form/description.md) for the selector details - 
+`info-text` in the designer, or create the node <!-- hosted:strip -->yourself.
+See [`../dto/form/description.md`](../dto/form/description.md) for the selector details -<!-- /hosted:strip --><!-- hosted:add yourself. Selector details: --> 
 the control's DOM `id` equals its `name` config and sits on the `.pds-c-input-group`
 wrapper, not on the `<input>`.
 
@@ -234,21 +241,21 @@ and case on both sides of every comparison.
 ### A button has to be clicked twice before its MAP_FORM_DATA reacts
 **Cause.** A JS block wrote a value (for example a validation flag) and a MAP
 condition later in the SAME chain reads it. `input`/`number-input` values reach the
-form model 500 ms after the DOM write (`onInputDebounced`), so the MAP sees the
+form model 500 ms after the DOM write<!-- hosted:strip --> (`onInputDebounced`)<!-- /hosted:strip -->, so the MAP sees the
 value from before the click. The second click works only because the first one's
 value has landed by then. Verified live, with a MAP that never saw the value its
 own chain had written.
 **Rule.** Never branch a MAP on a value the same chain's JS just wrote. Hand off
-through a field's own `onInput` chain instead: [04](04-INTERACTION-RECIPES.md) §16.
-**What changed (ui-builder 1.45, read in the source).** Before a trigger chain, a submit
-or a validation starts, the runtime now writes every pending typed value and waits for it
-(`flushPendingInputs`; a click also writes the focused field). So what the user typed
+through a field's own `onInput` chain instead: [04](04-INTERACTION-RECIPES.md) <!-- hosted:strip -->§16.
+**What changed (ui-builder 1.45, read in the source).**<!-- /hosted:strip --><!-- hosted:add §16. **What the runtime does now.** --> Before a trigger chain, a submit
+or a validation starts, the runtime now writes every pending typed value and waits for <!-- hosted:strip -->it
+(`flushPendingInputs`; a<!-- /hosted:strip --><!-- hosted:add it (a --> click also writes the focused field). So what the user typed
 before clicking is in the model when the chain starts. It flushes once, before the
 chain, not between its steps: a value the chain's own JS writes still lands after the
 MAP that reads it, so the rule above stands.
 
 ### A number field rejects what was typed, or a script cannot find it
-**Cause.** Since ui-builder 0.184 / 1.41 the number field is `<input type="text"
+**Cause.** <!-- hosted:strip -->Since ui-builder 0.184 / 1.41 the number field<!-- /hosted:strip --><!-- hosted:add The number field --> is `<input type="text"
 inputmode="decimal">`. Thousands separators are refused, text that is not a number blocks
 submit ("Enter a number, for example 1234.5."), `min`/`max` do nothing, and a
 `type=number` selector matches nothing.
@@ -256,7 +263,7 @@ submit ("Enter a number, for example 1234.5."), `min`/`max` do nothing, and a
 number field's value with separators. [03](03-DOM-CONTRACT.md) §5 has the contract.
 
 ### An element can block submit, with the reason in the button's tooltip
-**Cause.** A control can veto the submit (ui-builder 1.41+): a number field holding
+**Cause.** A control can veto the submit<!-- hosted:strip --> (ui-builder 1.41+)<!-- /hosted:strip -->: a number field holding
 text that is not a number, or a document-signing setup that is not saved. The submit
 button is disabled and its tooltip names the reason; nothing else on the page says so.
 **Rule.** When a submit looks dead, hover it before debugging the chain.
@@ -278,8 +285,8 @@ help a condition evaluated before its result lands.
 **Rule.** Do not branch or gate on a Boolean form variable with `IS_TRUE`/`IS_FALSE`.
 Branch on a value that really is text (`EQUALS` on a select's value, or on a field
 your own flow writes), or give the variable a `null` default. And a condition in
-the browser is never access control: re-check the user inside the process.
-`formlint` flags the pattern.
+the browser is never access control: re-check the user inside the <!-- hosted:strip -->process.
+`formlint` flags the pattern.<!-- /hosted:strip --><!-- hosted:add process. The form lint flags the pattern. -->
 
 ### A MAP that writes a field also runs that field's handlers, at once
 **Cause.** A value set by MAP_FORM_DATA (or by a process outputMap) reaches the
@@ -306,7 +313,7 @@ time, or return it from a process call the form already makes. Opening the selec
 code so that it draws works, but it leans on markup and timing. A designer Save and Publish
 keep both attributes on a form the builder made (measured 2026-11-30: after
 `form-designer-save --confirm --publish` a script still read the options through the lookup,
-with none drawn on the page). Spec: `todo/done/procesio-form-create-select-source-in-data-model.md`.
+with none drawn on the page).<!-- hosted:strip --> Spec: `todo/done/procesio-form-create-select-source-in-data-model.md`.<!-- /hosted:strip -->
 
 ### Field reads that worked stop working after a designer save
 **Cause.** A form built through the API keeps its field names exactly as written, and
@@ -315,17 +322,17 @@ splits each name on underscores, lowercases the parts and joins them in camelCas
 `orderList` becomes `orderlist` and `order_id` becomes `orderId`. A read that
 worked for weeks returns `undefined` the first time anyone saves the form in the
 designer, and a lowercase snake_case name is not safe either.
-**Rule.** Read fields through a lookup that ignores case and separators
-([`../dto/form/description.md`](../dto/form/description.md)). Only a name that is a single
+**Rule.** Read fields through a lookup that ignores case and separators<!-- hosted:strip -->
+([`../dto/form/description.md`](../dto/form/description.md))<!-- /hosted:strip -->. Only a name that is a single
 lowercase word survives a designer save unchanged. `form-create`, `form-edit` and
 `form-update` return a warning naming every field a designer save would re-key, and
-what it would become. They never rename: scripts in use read the names as built. When no name is given, the builder generates a single lowercase word from the label, so auto-named fields are safe by default; only a name you set yourself can trip the warning.
-**Why it happens, and the 2026-10-05 fix.** The re-key is the designer's legacy format
+what it would become. They never rename: scripts in use read the names as built. When no name is given, the builder generates a single lowercase word from the label, so auto-named fields are safe by default; only a name you set yourself can trip the <!-- hosted:strip -->warning.
+**Why it happens, and the 2026-10-05 fix.**<!-- /hosted:strip --><!-- hosted:add warning. **Why it happens.** --> The re-key is the designer's legacy format
 `"0"`, which it applies to a form with no `dataModelAttributeFormatVersion`; under `"1"` (what
 the designer writes for its own new forms) it keeps every name as written. The builder wrote
 no version until 2026-10-05 and now writes `"1"`, so a form built since then keeps
-`orderList`, `order_id` and `Customer_First_Name` through a designer save (measured on QA,
-read back by form JS) and draws no warning. The lookup above is still right for a script that
+`orderList`, `order_id` and `Customer_First_Name` through a designer save<!-- hosted:strip --> (measured on QA,
+read back by form JS)<!-- /hosted:strip --> and draws no warning. The lookup above is still right for a script that
 may run on an older form.
 
 ### A designer save changes far more than the edit you made
@@ -340,10 +347,10 @@ from the form's data type, re-encrypted `code`, rewrote `messages` and added `ch
 `notification` and `valueMap`.
 **Rule.** Treat a designer save of an API-built form as a migration: export the definition
 before and after and diff them, rerun the form's live checks, and Publish. Better still,
-change API-built forms only through the builder. To find out what a person's first save will
+change API-built forms only through the builder.<!-- hosted:strip --> To find out what a person's first save will
 do to a form, make that save headless: `procesio form-designer-save --id <form> --confirm
 --publish` presses the designer's own buttons and reports which `Data` keys changed (on a
-test copy: it really saves).
+test copy: it really saves).<!-- /hosted:strip -->
 
 ### A validator reports filled fields as empty, but only after an earlier step ran
 **Cause.** Two element scripts install the same shared runtime (a field collector, a validator)
@@ -370,7 +377,7 @@ guard's own `check()` (the one the submit button already runs) instead of readin
 `"on"` for every option. Code that matches options by `input.value` never finds one, and code that
 reads the checked input's `.value` reads `"on"`. The click still lands (the model changes), so the
 form looks unclickable while the data is right. A local replica that draws its own radios with a
-`value` attribute passes every test. Measured in the forms bundle (Radiobox.component), 2026-10-26.
+`value` attribute passes every test.<!-- hosted:strip --> Measured in the forms bundle (Radiobox.component), 2026-10-26.<!-- /hosted:strip -->
 **Rule.** Read a radio's value with `input.getAttribute('modelvalue')`, falling back to `.value` only
 when the attribute is absent. Each option is `label.pds-c-radiobox--group > input.pds-c-radiobox--field
 + span[role=radio][aria-checked] + span.pds-c-radiobox--label`. Draw it the same way in a replica.
@@ -465,7 +472,7 @@ cost is the painting, which a headless measurement on a 1x screen does not show 
 it when the page is hidden. Keep the refresh pass that styles the form cheap and measured (a counter of
 passes and milliseconds per pass), and keep a network log's response bodies to the newest per address:
 a polled answer otherwise stays in memory once per poll.
-Measured at 4x CPU throttling (`web perf-probe`), the 1x / 30 fps canvas still held the main thread at
+Measured at 4x CPU throttling<!-- hosted:strip --> (`web perf-probe`)<!-- /hosted:strip -->, the 1x / 30 fps canvas still held the main thread at
 about 100% (16 fps, every frame a long task) while its script took under 1 ms a frame: the four
 full-screen gradient fills were the cost. Draw the soft gradients on a second canvas at an eighth of
 the pixels, let the compositor scale it up (identical to the eye), redraw it a few times a second, and
@@ -594,7 +601,7 @@ the field's value path.
 verified to hold the line open across a multi-second external call.
 **Observed timing with `syncRun: false` (2026-10-22, FORM_LOAD and click chains):** the
 renderer still launched with `runSynchronous=false`, waited for the completion notice, then
-read `GET /api/formProcess/{form}/{process}/{instance}/variables`, and only then ran the next
+read <!-- hosted:strip -->`GET /api/formProcess/{form}/{process}/{instance}/variables`<!-- /hosted:strip --><!-- hosted:add the run's variables -->, and only then ran the next
 event of the same chain. So a "hide the loader" script placed after the RUN_PROCESS runs once
 the result is in, not right after the launch.
 
@@ -784,6 +791,7 @@ wider than the numbers above it adds the difference to the table.
 for each table wrapper, in every state that adds controls (a split row, an error line). Keep row actions
 inside an existing cell rather than in an extra column, and size in-cell inputs to the column's content.
 
+<!-- hosted:strip -->
 ### A scripted test clicks a list of buttons and only the first click counts
 **Cause.** A runtime that redraws the page on every state change (`innerHTML` from state) replaces the
 DOM on the first click, so the remaining elements of a `querySelectorAll` list taken before it are
@@ -798,6 +806,7 @@ screen, for example in a status card, so `wait_for` matches at once and the next
 call is still in flight.
 **Rule.** Give each terminal state its own marker class (`.p3-done`, `.start-done`) and wait on that, then
 read its text to assert which outcome arrived.
+<!-- /hosted:strip -->
 
 ---
 
@@ -872,11 +881,11 @@ the `elements` count in every write result.
 **Cause.** `form-edit` builds `Data.code` from the config, and a config with no
 `css`/`javascript` gives an empty one, so the save drops the form's code. It also gives the
 elements new ids. A code-driven form shows nothing until `form-set-code` writes code built
-for those ids. If that second step fails (no form-code-key stored for the environment, a
-wrong key, a network error), the form stays blank. With no code in the config `form-edit`
-never resolves the key, so it cannot warn.
-**Rule.** In a two-step deploy, resolve the environment's form-code-key, and decrypt the
-live form's code with it, BEFORE `form-edit` runs, also on a dry run. If the second step
+for those ids. If that second step fails<!-- hosted:strip --> (no form-code-key stored for the environment, a
+wrong key, a network error)<!-- /hosted:strip -->, the form stays blank.<!-- hosted:strip --> With no code in the config `form-edit`
+never resolves the key, so it cannot warn.<!-- /hosted:strip -->
+**Rule.** In a two-step deploy, <!-- hosted:strip -->resolve the environment's form-code-key, and decrypt the
+live form's code with it, BEFORE `form-edit` runs, also on a dry run.<!-- /hosted:strip --><!-- hosted:add read the live form's code first. --> If the second step
 fails anyway, run it again with code built for the ids now on the form.
 
 ### `len(None)` / a crash on a form that has never had code
@@ -884,22 +893,25 @@ fails anyway, run it again with code built for the ids now on the form.
 not a corrupt blob.
 **Rule.** Normalize `null → ""` before any length or concatenation.
 
+<!-- hosted:strip -->
 ### Decryption fails and it is unclear whether the key or the blob is wrong
 **Cause.** Both surface identically as a `UnicodeDecodeError`.
 **Rule.** Round-trip `encrypt_code`/`decrypt_code` with a throwaway key. If that
 works, the blob is fine and the key is wrong. Also check you are not confusing the
 workspace API key with the form-code passphrase - both are short opaque tokens.
+<!-- /hosted:strip -->
 
 ### A PUT starts failing for no visible reason
 **Cause.** An unexpected extra field from the GET was echoed back, or camelCase was
 sent where PascalCase is required.
-**Rule.** Map the envelope explicitly (`_PUT_KEYS`), never spread the GET body.
+**Rule.** Map the envelope explicitly<!-- hosted:strip --> (`_PUT_KEYS`)<!-- /hosted:strip -->, never spread the GET body.
 
 ### A fix on the process side breaks a branch that used to work
 **Cause.** It was published straight to the live process.
 **Rule.** Duplicate, change the copy, test the copy, promote. And when something
 does break: revert fully and immediately, then re-approach.
 
+<!-- hosted:strip -->
 ### `form-set-code` succeeds and the form goes blank
 **Cause.** The key stored for that environment is not the one the installation's
 renderer uses. The write encrypts with it anyway; the renderer cannot open the blob, logs
@@ -910,6 +922,7 @@ but a wrong key stored under the right name still does this.
 **Rule.** Before the first write on an installation, decrypt the code of a form whose CSS
 was written in the designer there ([07](07-DEPLOY-WORKFLOW.md) §2). If that fails, the
 key is wrong; do not write. `form-set-code --clear` repairs a form already blanked.
+<!-- /hosted:strip -->
 
 ### A form was created and nobody can open it: it has no link
 **Symptom.** `form-create` answered `created`, the read-back says `customUrl: null`, and there
@@ -932,18 +945,18 @@ ignored by the POST and the PUT.
 - the forms host comes from the environment (`forms_base`), so a DEV form gets a DEV link.
 
 Two rules are the tool's own. A slug made from the name folds diacritics to the base letter
-("Înscriere" gives `inscriere`) rather than dropping the letter. And no slug equals `api`,
+("Înscriere" gives `inscriere`) rather than dropping the letter. <!-- hosted:strip -->And no slug equals `api`,
 `internal` or `health`, the words the Web API's anonymous launch routes skip as a first path
 segment: a name that gives one gets `-form` appended, and an explicit one is refused (the
-server would accept it).
+server would accept it).<!-- /hosted:strip --><!-- hosted:add And the slugs `api`, `internal` and `health` are reserved: a name that gives one gets `-form` appended, and an explicit one is refused. -->
 
 ### A link "works" because it answers 200
 **Symptom.** A check of a form link passes, and the page shows nothing or "Form not found".
 **Cause.** The forms host is a single-page app: it answers HTTP 200 for ANY path, a mistyped
 one included. Its status says nothing about the form.
-**Rule.** Prove a tiny URL on the Web API: `GET <web api>/<tinyUrl>` answers 200 with the form
+**Rule.** <!-- hosted:strip -->Prove a tiny URL on the Web API: `GET <web api>/<tinyUrl>` answers 200 with the form
 (its `id`) and 404 when the token resolves to nothing; 400 means a draft or disabled form, 401 a
-private one. `form-create` with `publicUrl` runs this check and reports it as `resolves`. A
+private one. `form-create` with `publicUrl` runs this check and reports it as `resolves`.<!-- /hosted:strip --><!-- hosted:add `form-create` with `publicUrl` checks that the link resolves and reports it as `resolves`. --> A
 link by id has no such resolver: open it in a browser and read the page.
 
 ### The thank-you text after a submit is the platform's default
@@ -954,25 +967,25 @@ out our form!" and nothing a client wrote.
 **Rule.** Set them in the config: `"messages": {"SUBMIT_SUCCESS": "Thank you, we will write
 back.", "SUBMIT_FAILED": {"text": "...", "title": "..."}}`. A `form-edit` without `messages`
 keeps the live form's texts; one with `messages` starts from the defaults. `NOT_FOUND` and
-`NOT_ALLOWED` are not editable (the designer does not offer them), and the build refuses them.
+`NOT_ALLOWED` are not editable (the designer does not offer them), and the build refuses them.<!-- hosted:strip -->
 Write messages through the config file, not through a shell argument: a title written through a
-shell that re-encodes text arrives as mojibake (`ðŸŽ‰` for the emoji).
+shell that re-encodes text arrives as mojibake (`ðŸŽ‰` for the emoji).<!-- /hosted:strip -->
 
 ### An auto-named paragraph is called `psendusamessage...`
 **Symptom.** A paragraph or heading without a `name` gets a name that starts or ends with stray
 letters (`p`, `h2`, `amp`).
 **Cause.** The name was derived from a label that is HTML, tags and entities included.
-**Rule.** Fixed in the builder (2026-11-25): tags and entities are stripped before the name is
+**Rule.** <!-- hosted:strip -->Fixed in the builder (2026-11-25): tags and entities are stripped<!-- /hosted:strip --><!-- hosted:add The builder strips tags and entities --> before the name is
 derived, and a label that is all markup falls back to the element type. Give any element you
 will reference from a map or a script an explicit `name` anyway.
 
 ### A form answers "Form not found" after someone edited it in the designer
 **Cause.** A designer **Save** without **Publish** turns a published form into a draft,
-and a draft's page answers "Form not found". The draft is not closed, though: its data
-stays reachable through the API, anonymous `rows/filter` included.
+and a draft's page answers "Form not found".<!-- hosted:strip --> The draft is not closed, though: its data
+stays reachable through the API, anonymous `rows/filter` included.<!-- /hosted:strip -->
 **Rule.** Publish after every designer save, and confirm the status through the API
 (`status` 1 = published, 0 = draft). To take a form offline, make it private or disable
-it. A draft takes the page down and leaves the data up.
+it.<!-- hosted:strip --> A draft takes the page down and leaves the data up.<!-- /hosted:strip -->
 
 ### A form takes seconds to open, and much longer at busy times
 **Cause.** The whole definition, scripts included, is sent on every open, uncompressed.
@@ -990,27 +1003,30 @@ check its contrast.
 took 31-62 s to download in one measurement, while the form and its first process call
 together took about 11 s.
 **Rule.** Before a demo, open each form once on the presenting machine so the platform's
-files are cached. Load the opening view with one process call, not several. Report
+files are cached. Load the opening view with one process call, not several.<!-- hosted:strip --> Report
 platform slowness with numbers: in the same measurement a neutral CDN served 1 MB in
-about a second.
+about a second.<!-- /hosted:strip -->
 
 ### Each process call from a form takes three to four seconds
 **Cause.** Every `RUN_PROCESS` from a form went through a platform publish step
 (1.8-3.0 s) before the launch itself (1.2-1.4 s). Calls made one after another add up:
 a view that read three items with one call each spent 16.5 s on them, about half of its
 31.7 s load.
-**Rule.** Give each view one call that returns everything it needs. Whether the publish
+**Rule.** Give each view one call that returns everything it needs.<!-- hosted:strip --> Whether the publish
 step can be skipped for a process that has not changed is a question for the platform
-team.
+team.<!-- /hosted:strip -->
 
 ---
 
-## Silent DTO acceptance (the server takes it and says nothing)
+## <!-- hosted:strip -->Silent DTO acceptance (the server takes it and says nothing)<!-- /hosted:strip --><!-- hosted:add Silent mistakes (saved without an error) -->
 
+<!-- hosted:strip -->
 These are accepted with a 2xx and no error, then cost a debugging session because
 nothing points at them. `form-update` now emits non-blocking **lint** warnings for
 the first three (see `tools/procesio/formlint.py`); the doctrine is in
 `agents/procesio/PROCESIO-API-RELIABILITY-DOCTRINE.md`.
+<!-- /hosted:strip -->
+<!-- hosted:add These save without an error, then cost a debugging session because nothing points at them. The form write tools emit lint warnings for the first three; see the `reliability` topic. -->
 
 ### An element saves fine but renders on NO tab / pane
 **Symptom.** The element exists in the DTO and the PUT succeeds, but it appears on

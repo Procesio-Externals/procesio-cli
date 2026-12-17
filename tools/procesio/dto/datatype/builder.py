@@ -209,6 +209,19 @@ def _edit(client, resource_id, config: dict, ctx: dict):
     return client.get(f"/api/DataTypes/{resource_id}")
 
 
+def _removals(client, resource_id, config: dict, _dto, _ctx) -> dict:
+    """The attributes the live model has and the config leaves out. A config that infers the
+    model from a sample (fromJson) lists no attributes, so there is nothing to compare."""
+    if "fromJson" in config:
+        return {}
+    current = client.get(f"/api/DataTypes/{resource_id}")
+    if isinstance(current, dict) and isinstance(current.get("result"), dict):
+        current = current["result"]
+    want = {str(a.get("name") or "").lower() for a in config.get("attributes") or []}
+    live = [a.get("name") for a in (current or {}).get("attributes") or [] if a.get("name")]
+    return {"attribute(s)": [n for n in live if n.lower() not in want]}
+
+
 COMPONENT = Component(
     name="datatype",
     description="PROCESIO data model (DataType): a named set of typed attributes.",
@@ -220,4 +233,5 @@ COMPONENT = Component(
     extract_id=_extract_id,
     prepare_ctx=prepare_ctx,
     edit=_edit,
+    removals=_removals,
 )

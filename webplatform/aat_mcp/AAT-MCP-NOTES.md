@@ -380,6 +380,62 @@ The chat surface is served over stdio, on the caller's own machine. It is not wh
 hosted instance serves: that one has a surface of its own (below).
 
 
+## The assistant's calls are judged like a chat client's
+
+The model behind the platform's assistant takes its arguments from what a user types and
+from what it reads in a workspace: a description, a form, a row. A user who can open the
+chat can therefore steer any argument of any tool, and so can text planted in a workspace.
+Its own judgement is not a control: it declines an odd request and then runs the same call
+when the request is reworded.
+
+- **The generic tools obey the `generic` rules of `public_surface.yaml`**, applied by
+  `platform_server.call_generic` through `public_server.refusal`. No credential action or
+  route, the raw `request` action only with the listed methods, no action or argument that
+  works with a file on the runtime, no argument the action does not declare.
+- **Why the raw `request` rule matters most.** The reversibility gate reads the name of an
+  action. `request` carries its verb as an argument, so a change sent through it looked
+  like a read to the gate and ran without approval.
+- **An irreversible action is the one difference.** Here it goes through the approval tools
+  of `server.py`; the public server refuses it. The approved tools obey every other rule:
+  an approval says the user agreed to a change, not that the call may read a secret or a
+  file.
+- **The named tools obey the argument rules** (`public_server.refused_before_run`): an id
+  is an id, a value the platform could fetch as an address is JSON text, a config has no
+  key the builder writes through unchecked, no value names a file. Two rules stay with the
+  public server: the arguments it adds to every tool, and its list of guidance topics.
+- **`capabilities` leaves out what is refused**, so the model is not sent to an action
+  that will not run.
+- **A skill is read out file by file to whoever asks.** `get_skill` returns any text file
+  a skill carries, so a file that is not for a customer must not be in the image. The image
+  set leaves such files out with `!` lines; a new reference file added to a skill is in
+  the image unless a line says otherwise.
+- **An action named after an overwriting HTTP method needs approval** (`platform_server.call_generic`):
+  a generated action that starts with `put-` or `patch-` replaces what the platform holds.
+  The reversibility gate reads English verbs and does not know them. They are judged on the
+  assistant's path only: the gate also serves a developer who runs the server for themself,
+  and that developer's calls stay as they are.
+- **An isolated call has a file root** (`runner._isolated_env`): its private folder. A path
+  a caller names is read and written there or refused, on both servers. Tenant data still
+  shares one group on the user-data folder; the file root is what keeps a call from
+  naming a path in it.
+- **The image serves a filtered copy of the guidance and the skills** (`select_image_files.hosted_text`).
+  The files in the repository stay as their authors wrote them, because a developer reads
+  them there. A passage for the people who build the framework, or one that says how the
+  platform is protected, sits between `hosted:strip` marks and is left out of the image; a
+  `hosted:add` comment holds the wording the image gets in its place. A mark without its
+  pair stops the build. Read from the repository, guidance is served without the marks
+  (`knowledge._without_hosted_marks`), so it is the text it always was.
+- **A topic or a page that only makes sense on a developer's machine is not in the image**
+  (the `!` lines of the image set): switching environments, a local credential store, the
+  repository's own layout. A topic whose file is absent is not offered.
+- **A test reads the text an image would serve** and fails on the kinds of passage that
+  were found there once. A new one fails at the mark it is missing.
+- **Answers lose the fields written for the tool's builders** and the pointers to files and
+  routes (`public_server.answer_for_the_platform`). The designer link stays: a signed-in
+  user may follow it. Guidance loses the path of the file it was read from.
+- **Not covered here:** a skill file read straight from the repository shows its marks, and
+  the notes files of a tool that no topic serves are in the image unfiltered.
+
 ## Status
 
 Spec 02 (B1) transport + surface AND spec 03 (B2) reversibility gate: built +

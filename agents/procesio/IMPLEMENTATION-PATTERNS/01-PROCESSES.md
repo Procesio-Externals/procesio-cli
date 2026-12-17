@@ -1,10 +1,10 @@
 # Process-building patterns (generalized)
 
-These patterns were distilled from a production PROCESIO workspace (form-driven request intake,
-agent review, multi-party e-signing). They contain no client-specific values. Each entry gives the
+These patterns<!-- hosted:strip --> were distilled from a production PROCESIO workspace (form-driven request intake,
+agent review, multi-party e-signing). They<!-- /hosted:strip --> contain no client-specific values. Each entry gives the
 pattern, the problem, the mechanics, when to use it and its pitfalls. **Refines** marks an entry that
-sharpens or corrects a rule in `agents/procesio/PROCESIO-BEST-PRACTICES.md` (BP) or
-`PROCESIO-BUILD-AND-TEST-PLAYBOOK.md` (PB).
+sharpens or corrects a rule in <!-- hosted:strip -->`agents/procesio/PROCESIO-BEST-PRACTICES.md`<!-- /hosted:strip --><!-- hosted:add the `best-practices` topic --> (BP) <!-- hosted:strip -->or
+`PROCESIO-BUILD-AND-TEST-PLAYBOOK.md`<!-- /hosted:strip --><!-- hosted:add or the `playbook` topic --> (PB).
 
 ---
 
@@ -172,7 +172,7 @@ sharpens or corrects a rule in `agents/procesio/PROCESIO-BEST-PRACTICES.md` (BP)
   value is flat.
 - **When:** every Python → JS hand-off.
 - **Pitfalls:** interpolate strings into Python inside quotes (`'''{{v}}'''`). The value is injected
-  raw.
+  raw.<!-- hosted:strip -->
 
 ## P13. Same script offline and in the platform
 - **Problem:** big code nodes (renderers, parsers) are hard to debug inside the designer.
@@ -187,7 +187,7 @@ sharpens or corrects a rule in `agents/procesio/PROCESIO-BEST-PRACTICES.md` (BP)
 - **Pitfall (offline harness):** give each offline call its own deep copy of the input rows, as the
   platform does. A code node that edits a row's nested value in place before its working copy is taken
   loses that write in PROCESIO (each node receives its own copy), but passes offline when the test shares
-  the objects, because the mutation leaks into the shared state.
+  the objects, because the mutation leaks into the shared state.<!-- /hosted:strip -->
 
 ## P14. Layout-tolerant spreadsheet parsing by label
 - **Problem:** tariff or price sheets from third parties move rows and columns between editions.
@@ -209,9 +209,9 @@ sharpens or corrects a rule in `agents/procesio/PROCESIO-BEST-PRACTICES.md` (BP)
   Replace the placeholder base64 with the upload's base64 → Generate Document from that HTML.
 - **When:** ID cards, invoices, any user-uploaded proof.
 - **Pitfalls:** non-image, non-PDF files (docx, heic) produce a broken image, so whitelist the MIME
-  types. Do the swap in Replace, not in JS: a Replace keeps the base64 out of code. (Corrected: size is
+  types. Do the swap in Replace, not in JS: a Replace keeps the base64 out of code.<!-- hosted:strip --> (Corrected: size is
   not the reason. A 4 MB string went intact through a Node `<%N%>` injection; the old "large values
-  vanish" was a middleware capping its own payload. BP field learning 3, measured 2026-09-21.)
+  vanish" was a middleware capping its own payload. BP field learning 3, measured 2026-09-21.)<!-- /hosted:strip -->
 
 ## P16. Shared-library hygiene for Utils
 - **Problem:** helpers get copy-pasted into node after node: label/value mapper, first-row field
@@ -235,7 +235,7 @@ sharpens or corrects a rule in `agents/procesio/PROCESIO-BEST-PRACTICES.md` (BP)
 - **When:** every Decisional, especially classifiers (type A/B, energy X/Y, accept/deny).
 - **Pitfalls:** error-port branches that go straight to a bare Stop have the same problem. Prefer
   "set error → Join → Stop".
-- **Refines BP §5.**
+- **Refines BP §5.**<!-- hosted:strip -->
 
 ## P18. Demo data that already contains a scheduled job's effects: generate it by running the job
 - **Problem:** a demo often has to open on a state where the daily job has already run today (an alert sent, a
@@ -252,4 +252,4 @@ sharpens or corrects a rule in `agents/procesio/PROCESIO-BEST-PRACTICES.md` (BP)
   and everything date-dependent must read the demo date, never the real one. A reminder that repeats "every day
   while overdue" breaks the "second run writes nothing" check unless it is deduplicated per object, or per object
   and day.
-- **NEW.**
+- **NEW.**<!-- /hosted:strip -->

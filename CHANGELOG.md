@@ -9,6 +9,18 @@ there, not here.
 
 ## [Unreleased]
 
+### Changed
+- **The Claude plugin is new (1.0.0).** It connects Claude to the MCP server PROCESIO hosts
+  (`https://mcp.procesio.app/mcp`): you sign in with your PROCESIO account in the browser, and nothing
+  runs on your machine. Its skills are written for that server's tools (`procesio-build`,
+  `procesio-connect`), beside `procesio-platform-advisor` and `sql-server-optimizer`. The skills
+  for the command line stay in this repository, under `skills/`. The plugin has its own version
+  number from now on.
+- The README says how to run the MCP server on your own machine (`uvx procesio-cli==0.3.0`).
+
+### Fixed
+- The README described a plugin that carried a locked Python project, which it has not done since 0.2.0.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

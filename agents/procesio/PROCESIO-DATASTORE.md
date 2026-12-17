@@ -45,17 +45,17 @@ Rows: `datastore-get-rows` (paged read with filters/sort), `-add-rows`, `-update
 
 A native **`Data Store`** node runs one operation against a store. Operation is
 `DataStoreOperationType` shown as **SELECT / INSERT / UPDATE / DELETE**
-(SelectRows=1 / InsertRows=2 / UpdateRows=3 / DeleteRows=4). Its inputs use a dedicated
+(SelectRows=1 / InsertRows=2 / UpdateRows=3 / DeleteRows=4).<!-- hosted:strip --> Its inputs use a dedicated
 FE mapper component (`Data_Store_Mapper`) to bind the store id, the operation, and the
 Set-Values / Match-Where maps. It is a platform (native) action dispatched by
 `IsProcesio`, so there is **no code-visible action GUID** - resolve it by name from the
 live action catalog (`procesio list-actions-catalog`) when authoring a flow, and refresh
-the tool's bundled catalog from `/api/Actions` after a platform release.
+the tool's bundled catalog from `/api/Actions` after a platform release.<!-- /hosted:strip -->
 
 ## Forms - the Data Store trigger
 
 **The rule: a form that needs Data Store rows reads them itself.** Do not build a process
-whose job is to read a Data Store for a form. Measured on production (2026-11-19, a 200-row store, 50 rows returned, 25 runs each): a saved query answers in a median of 29 ms and a row READ in 33 ms, one call each; the same read through a one-action process takes a median of 266 ms over two calls (publish, then a synchronous launch) and leaves a process instance per click. In the browser the click took about 55-80 ms against 210-290 ms. A real process has more than one action, so the gap only grows. The process audit reports
+whose job is to read a Data Store for a form. Measured<!-- hosted:strip --> on production<!-- /hosted:strip --> (<!-- hosted:strip -->2026-11-19, <!-- /hosted:strip -->a 200-row store, 50 rows returned, 25 runs each): a saved query answers in a median of 29 ms and a row READ in 33 ms, one call each; the same read through a one-action process takes a median of 266 ms over two calls (publish, then a synchronous launch) and leaves a process instance per click. In the browser the click took about 55-80 ms against 210-290 ms. A real process has more than one action, so the gap only grows. The process audit reports
 such a process as `datastore-read-only`.
 
 Two ways, both an element event with the action `RUN_DATA_STORE_OPERATION`:
@@ -66,8 +66,8 @@ Two ways, both an element event with the action `RUN_DATA_STORE_OPERATION`:
   Use it for joins, several stores, aggregates, sorting, or anything a filter cannot say.
   Build it in the form config (`queries` plus an event `{do: datastore, operation: query,
   query: <name>}`), or on a live form with `form-set-saved-statement` and
-  `form-set-element-event --operation QUERY`. Full contract:
-  `tools/procesio/PROCESIO-FORM-QUERIES-NOTES.md`.
+  `form-set-element-event --operation QUERY`.<!-- hosted:strip --> Full contract:
+  `tools/procesio/PROCESIO-FORM-QUERIES-NOTES.md`.<!-- /hosted:strip -->
 
 **When the form opens.** Put the read on the form's own onLoad (config top-level
 `"events": [{"on": "load", "do": "datastore", ...}]`), not on a button and not in a process
@@ -81,9 +81,9 @@ whose mapped columns all match, so map only the key. To change rows and show the
 one click, use one saved query with several statements (the write, then the SELECT last). A
 failed write shows only a generic toast: map `success` and show your own message.
 
-**Row limits.** The backend does not limit what a form read returns. Load at most 200 rows
+**Row limits.**<!-- hosted:strip --> The backend does not limit what a form read returns.<!-- /hosted:strip --> Load at most 200 rows
 into a table and 100 into a dropdown (`LIMIT` in the query, `countPerPage` on a READ); page or
-filter for more. Saved queries need Web-Api v3.3.0 / form-runtime v1.34.0 or later.
+filter for more.<!-- hosted:strip --> Saved queries need Web-Api v3.3.0 / form-runtime v1.34.0 or later.<!-- /hosted:strip -->
 
 **Dropdowns.** Map `rows` to a select (or radio group) and alias the columns `value` and
 `label`; the builder sets the select's `sourceType`, without which the options stay empty.
@@ -98,9 +98,9 @@ A form element can trigger a Data Store operation the same way it triggers a pro
 with `procesio form-set-element-event --action RUN_DATA_STORE_OPERATION --data-store-id
 <id> --operation READ|ADD|UPDATE|DELETE` (or in a full form rebuild via a control event
 `do: datastore`). Config shape: `{dataStoreId, operation, inputMap, outputMap, filters?,
-areFiltersConfigured?}`. **Filters apply to every operation except ADD.** The form
+areFiltersConfigured?}`. **Filters apply to every operation except ADD.** <!-- hosted:strip -->The form
 runtime calls the anonymous `api/Form/dataStore/{id}/rows(/filter)` endpoints with the
-form context in headers - the form does not need the tenant's DataStore permissions.
+form context in headers - the form does not need the tenant's DataStore permissions.<!-- /hosted:strip --><!-- hosted:add A Data Store event runs for anyone who can open the form, so treat every store a public form reads or writes as public. -->
 
 ## Verify (never call it done on compile)
 
@@ -112,5 +112,5 @@ the trigger. See the build-and-test playbook, forms section.
 
 ## Row deletes and bulk imports over REST (measured 2026-11-29)
 
-- A delete's filter tree takes `In` on a Guid key column with the ids as text. A composite key is an OR of AND groups (`logic` 2 = OR, 1 = AND; a group item has `type` 2 and its conditions under `group`): `{"logic": 2, "items": [{"type": 2, "group": {"logic": 1, "items": [<one condition per key column>]}}, ...]}`. Equality on a DateTime key column takes `YYYY-MM-DDTHH:MM:SS`.
-- Bulk import: an in-process Web API client on a warm HTTPS connection imported about 10,000 rows, 1,000 of them carrying image data URIs (about 33 MB in all), in about 15 s, in batches of at most 3 MB. The CLI costs about 3 s of start-up per call, so run a large import from one process rather than one CLI call per batch.
+- A delete's filter tree takes `In` on a Guid key column with the ids as text. A composite key is an OR of AND groups (`logic` 2 = OR, 1 = AND; a group item has `type` 2 and its conditions under `group`): `{"logic": 2, "items": [{"type": 2, "group": {"logic": 1, "items": [<one condition per key column>]}}, ...]}`. Equality on a DateTime key column takes `YYYY-MM-DDTHH:MM:SS`.<!-- hosted:strip -->
+- Bulk import: an in-process Web API client on a warm HTTPS connection imported about 10,000 rows, 1,000 of them carrying image data URIs (about 33 MB in all), in about 15 s, in batches of at most 3 MB. The CLI costs about 3 s of start-up per call, so run a large import from one process rather than one CLI call per batch.<!-- /hosted:strip -->

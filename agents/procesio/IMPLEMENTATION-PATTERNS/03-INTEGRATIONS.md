@@ -1,8 +1,8 @@
 # Integration patterns (generalized)
 
-Patterns learned from how a production PROCESIO workspace builds its integrations: webhook intake, ERP API
+Patterns <!-- hosted:strip -->learned from how a production PROCESIO workspace builds its<!-- /hosted:strip --><!-- hosted:add for --> integrations: webhook intake, ERP API
 sync, SFTP document storage, deterministic and LLM document extraction, Excel intake, HTML→PDF contract
-generation. The file contains no client, vendor, person or business values. Where a pattern names PROCESIO or
+generation.<!-- hosted:strip --> The file contains no client, vendor, person or business values.<!-- /hosted:strip --> Where a pattern names PROCESIO or
 the OpenAI API, the named platform's behaviour *is* the knowledge.
 
 Each entry has five parts: **Pattern** / **Problem** / **Mechanics** / **When** / **Pitfalls**.
@@ -27,10 +27,10 @@ Each entry has five parts: **Pattern** / **Problem** / **Mechanics** / **When** 
   Booleans can arrive empty, and `const b = ;` is a syntax error, so normalize them through a `toBool()` that
   accepts `true/"true"/1/"1"/"da"/"yes"`.
 - **When**: every Node.
-- **Pitfalls**: a string containing `"` or a newline breaks double quotes. (Corrected: very large values
+- **Pitfalls**: a string containing `"` or a newline breaks double quotes.<!-- hosted:strip --> (Corrected: very large values
   are NOT an engine limit. A 4 MB string went intact through a Node `<%N%>` injection, a Decisional, Length,
   Map Data, subprocess maps and SQL parameters; the old "100 KB+ arrives empty" was a middleware that capped
-  its own payload. PROCESIO-BEST-PRACTICES field learning 3, measured 2026-09-21.)
+  its own payload. PROCESIO-BEST-PRACTICES field learning 3, measured 2026-09-21.)<!-- /hosted:strip -->
 
 ### A3. Detect unreplaced placeholders
 - **Problem**: when a variable is not bound, the script receives the literal `<%name%>` text, which is non-empty and so
@@ -140,9 +140,9 @@ Each entry has five parts: **Pattern** / **Problem** / **Mechanics** / **When** 
 - **Pitfalls**: also bind the **HTTP status code** of the Call API and branch on it, and wire its error
   port. They catch different things: an HTTP error answer (a 5xx included) is a SUCCESS for the action
   (status 50, `Response Status` = 503, the error port never runs), while the error port takes only a call
-  that cannot finish (a host that does not resolve, the action's own timeout). Measured 2026-10
+  that cannot finish (a host that does not resolve, the action's own timeout).<!-- hosted:strip --> Measured 2026-10
   (PROCESIO-API-NOTES "Error path, Throw and process timeout"); re-measure after a Process-Execution
-  release that changes Call API (v3.2.0, 2026-11-16, did). Gate on the explicit flag: a filled error envelope
+  release that changes Call API (v3.2.0, 2026-11-16, did).<!-- /hosted:strip --> Gate on the explicit flag: a filled error envelope
   passes `IS_NOT_EMPTY` ([O5](05-OPTIMIZING-A-WORKSPACE.md)).
 
 ### C4. Numbered step chain with lookup-first idempotency

@@ -245,7 +245,7 @@ def _args(p: argparse.ArgumentParser) -> None:
 
 
 def _template_sidepanel_ids(client, captions: dict | None = None) -> dict:
-    acts = client.get("/api/Actions?getFullAction=true")
+    acts = client.get("/api/Actions", {"getFullAction": "true"})
     if isinstance(acts, dict):
         acts = acts.get("result", acts)
         acts = acts.get("actions", acts) if isinstance(acts, dict) else acts

@@ -9157,3 +9157,32 @@ keeps `%26` as `&` and `%2B` as `+` (before, it was cut at `&` and `+` became a 
   stable a history read of a moved run can show them degraded.
 - Credential type `AI_PROVIDER` (11) is not in any released enum yet; the AI assistant's database scripts are not on the
   main branch of the database repository (read in source).
+
+## A private form closes the anonymous FormProcess route; reading a caller from a run (measured 2026-12-17)
+
+- **A PRIVATE form refuses an anonymous publish.** `POST /api/FormProcess/{form}/{process}/publish` with no
+  session (no cookie, no `workspaceid`, only `formTemplateWorkspaceId`) answers 400, statusCode 501 "User is not
+  authorized for the requested resource.", target `form template`, both for a process a button of the form runs and
+  for one the form never mentions. The same call from a signed-in workspace member runs and its Data Store row
+  lands. Because the route resolves ANY process of the form's workspace whether or not the form binds it (section
+  "The FormProcess anonymous route resolves the process WITHIN the form's workspace"), one PUBLIC form in a
+  workspace opens every process of that workspace to anonymous callers: keep a workspace whose processes must not
+  run anonymously free of public forms. `procesio formprocess-bench --anonymous` repeats the check.
+- **A Query Store result list passed into an Execute Query parameter arrives as JSON text.** Bind the Query
+  Store's `Result Rows` variable (list of Json) to an Execute Query parameter and read it in T-SQL with
+  `JSON_VALUE(@p, '$[0].Column')` (database compatibility level 130 or higher). One process can then resolve
+  something in a Data Store and hand it to SQL Server without a mapping action in between.
+- **A `THROW` in an Execute Query batch ends the run with status 40 and the THROW text in
+  `error[0].errorMessage`, while the synchronous launch still answers HTTP 200.** A page that starts processes
+  must read the instance status and `error`, never the HTTP code.
+- **Synchronous launch time comes in steps.** 50 runs of a one-action Execute Query process through the form
+  routes: launch p50 559 ms with a minimum of 141 ms; a two-action process (Query Store, then Execute Query)
+  launch p50 254 ms. The distributions cluster around about 250 ms and about 550 ms, which reads as the completion
+  being checked at intervals rather than returned the moment the run ends; compare p50 and p90, not single runs.
+  Publish took about 50-70 ms. Five runs in parallel did not slow the two-action process (p50 321 ms total).
+- **Workspace user types (read from `get-userpermissions-usertypes`).** Permissions are per entity type and per
+  workspace, levels None, Read, Update, Write, Admin. "Basic" has Workspace = Read and None on everything else.
+  "Member" has Write on every entity (Process Designer, Process Instance, Credentials, Form Template, Form Instance,
+  Data Store Schema, Data Store Rows, Custom Actions, ...), so a Member can open the designer, the credentials and
+  every data store. A design that must keep members out of those needs a narrower custom set; which set still
+  opens a private form and runs its processes is not measured yet.

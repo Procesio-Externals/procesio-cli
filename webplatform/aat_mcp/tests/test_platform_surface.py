@@ -424,19 +424,19 @@ def test_a_named_call_runs_its_action_with_flags_for_the_exposed_names(ran):
 
 
 def test_an_exposed_name_that_differs_from_the_flag_is_mapped_back(ran):
-    platform_server.call_typed("procesio_read_process", {"id": "p-1"})
-    platform_server.call_typed("procesio_get_instance_status", {"id": "i-1", "process_id": "p-1"})
-    assert ran.calls[0][3] == {"in": "p-1"}
-    assert ran.calls[1][3] == {"id": "i-1", "flow-template-id": "p-1"}
+    platform_server.call_typed("procesio_read_process", {"id": "11111111-1111-1111-1111-111111111111"})
+    platform_server.call_typed("procesio_get_instance_status", {"id": "33333333-3333-3333-3333-333333333333", "process_id": "11111111-1111-1111-1111-111111111111"})
+    assert ran.calls[0][3] == {"in": "11111111-1111-1111-1111-111111111111"}
+    assert ran.calls[1][3] == {"id": "33333333-3333-3333-3333-333333333333", "flow-template-id": "11111111-1111-1111-1111-111111111111"}
 
 
 def test_the_stop_of_an_instance_names_the_instance_and_its_process(ran):
-    platform_server.call_typed("procesio_stop_instance", {"instance_id": "i-1", "process_id": "p-1"})
-    assert ran.calls == [("tool", "procesio", "stop-instance", {"id": "i-1", "flow-template-id": "p-1"})]
+    platform_server.call_typed("procesio_stop_instance", {"instance_id": "33333333-3333-3333-3333-333333333333", "process_id": "11111111-1111-1111-1111-111111111111"})
+    assert ran.calls == [("tool", "procesio", "stop-instance", {"id": "33333333-3333-3333-3333-333333333333", "flow-template-id": "11111111-1111-1111-1111-111111111111"})]
 
 
 def test_a_schedule_is_created_from_an_object_with_its_cron_beside_it(ran):
-    payload = {"name": "Nightly", "targetProcess": "p-1", "processInputs": []}
+    payload = {"name": "Nightly", "targetProcess": "11111111-1111-1111-1111-111111111111", "processInputs": []}
     platform_server.call_typed("procesio_create_schedule", {
         "payload": payload, "cron": "0 6 * * *", "timezone": "Europe/Bucharest"})
     assert ran.calls == [("tool", "procesio", "create-schedule", {
@@ -456,7 +456,7 @@ def test_rows_are_never_updated_without_a_condition(ran):
     assert set(built["procesio_update_data_store_rows"]["inputSchema"]["required"]) == {
         "id", "values", "filters"}
     out, is_error = platform_server.call_typed("procesio_update_data_store_rows",
-                                               {"id": "ds-1", "values": {"Status": "Done"}})
+                                               {"id": "44444444-4444-4444-4444-444444444444", "values": {"Status": "Done"}})
     assert is_error and not ran.calls
 
 
@@ -469,7 +469,7 @@ def test_a_whole_definition_writer_answers_with_an_outline(ran, tool, action):
     """The saved object is not sent back: the caller wrote it, and it can be large."""
     arguments = {"config": {"name": "x"}}
     if "edit" in tool:
-        arguments["id"] = "r-1"
+        arguments["id"] = "88888888-8888-8888-8888-888888888888"
     platform_server.call_typed(tool, arguments)
     assert ran.calls[0][:3] == ("tool", "procesio", action)
     assert ran.calls[0][3]["brief"] is True and ran.calls[0][3]["config"] == {"name": "x"}
@@ -478,23 +478,23 @@ def test_a_whole_definition_writer_answers_with_an_outline(ran, tool, action):
 def test_a_structured_argument_reaches_the_bridge_as_it_was_given(ran):
     """The bridge encodes an object into the one flag. The surface must not do it first."""
     changes = [{"op": "set", "node": "Get rates", "property": "Endpoint", "value": "https://x"}]
-    platform_server.call_typed("procesio_edit_process_nodes", {"id": "p-1", "changes": changes})
+    platform_server.call_typed("procesio_edit_process_nodes", {"id": "11111111-1111-1111-1111-111111111111", "changes": changes})
     assert ran.calls[0][:3] == ("tool", "procesio", "node-edit-batch")
-    assert ran.calls[0][3] == {"id": "p-1", "changes": changes}
+    assert ran.calls[0][3] == {"id": "11111111-1111-1111-1111-111111111111", "changes": changes}
 
 
 def test_a_fixed_flag_is_always_sent_and_cannot_be_changed_by_the_caller(ran):
-    platform_server.call_typed("procesio_run_process_and_wait", {"id": "p-1", "timeout_seconds": 60})
-    assert ran.calls[0][3] == {"id": "p-1", "timeout": 60, "synchronous": True}
+    platform_server.call_typed("procesio_run_process_and_wait", {"id": "11111111-1111-1111-1111-111111111111", "timeout_seconds": 60})
+    assert ran.calls[0][3] == {"id": "11111111-1111-1111-1111-111111111111", "timeout": 60, "synchronous": True}
     payload, is_error = platform_server.call_typed(
-        "procesio_run_process_and_wait", {"id": "p-1", "synchronous": False})
+        "procesio_run_process_and_wait", {"id": "11111111-1111-1111-1111-111111111111", "synchronous": False})
     assert is_error and "no argument synchronous" in payload["error"]["message"]
     assert len(ran.calls) == 1
 
 
 def test_the_plain_run_does_not_wait(ran):
-    platform_server.call_typed("procesio_run_process", {"id": "p-1", "payload": {"year": 2026}})
-    assert ran.calls[0][3] == {"id": "p-1", "payload": {"year": 2026}}
+    platform_server.call_typed("procesio_run_process", {"id": "11111111-1111-1111-1111-111111111111", "payload": {"year": 2026}})
+    assert ran.calls[0][3] == {"id": "11111111-1111-1111-1111-111111111111", "payload": {"year": 2026}}
 
 
 def test_a_list_of_values_reaches_the_bridge_as_a_list(ran):
@@ -502,12 +502,12 @@ def test_a_list_of_values_reaches_the_bridge_as_a_list(ran):
     repeatable. The surface must hand the list on as it is: joined or encoded here, the tool
     would read all of it as one value."""
     platform_server.call_typed("procesio_set_form_element_config", {
-        "id": "f-1", "element": "firstName", "set": ["label=First name", "required=true"]})
+        "id": "22222222-2222-2222-2222-222222222222", "element": "firstName", "set": ["label=First name", "required=true"]})
     platform_server.call_typed("procesio_get_form_element", {
-        "id": "f-1", "element": "firstName", "keys": ["label", "required"]})
+        "id": "22222222-2222-2222-2222-222222222222", "element": "firstName", "keys": ["label", "required"]})
     assert ran.calls[0] == ("tool", "procesio", "form-set-element-config", {
-        "id": "f-1", "element": "firstName", "set": ["label=First name", "required=true"]})
-    assert ran.calls[1][3] == {"id": "f-1", "element": "firstName", "key": ["label", "required"]}
+        "id": "22222222-2222-2222-2222-222222222222", "element": "firstName", "set": ["label=First name", "required=true"]})
+    assert ran.calls[1][3] == {"id": "22222222-2222-2222-2222-222222222222", "element": "firstName", "key": ["label", "required"]}
 
 
 def test_a_list_of_texts_says_which_of_the_two_ways_the_tool_reads_it():
@@ -537,9 +537,9 @@ def test_a_list_of_texts_says_which_of_the_two_ways_the_tool_reads_it():
 def test_a_json_list_of_texts_reaches_the_bridge_as_a_list_too(ran):
     """The bridge encodes it. The surface hands on what it was given, whichever way it is read."""
     platform_server.call_typed("procesio_set_form_query", {
-        "id": "f-1", "name": "by status", "sql": "select 1", "parameters": ["status", "owner"]})
+        "id": "22222222-2222-2222-2222-222222222222", "name": "by status", "sql": "select 1", "parameters": ["status", "owner"]})
     assert ran.calls[0][:3] == ("tool", "procesio", "form-set-saved-statement")
-    assert ran.calls[0][3] == {"form-id": "f-1", "name": "by status", "sql": "select 1",
+    assert ran.calls[0][3] == {"form-id": "22222222-2222-2222-2222-222222222222", "name": "by status", "sql": "select 1",
                                "parameters": ["status", "owner"]}
     assert bridge._repeatable_args("tool", "procesio", "form-set-saved-statement") == frozenset()
 
@@ -584,7 +584,7 @@ def test_an_argument_the_tool_does_not_declare_is_an_error_that_lists_the_valid_
 
 
 def test_a_missing_required_argument_is_refused_before_anything_runs(ran):
-    payload, is_error = platform_server.call_typed("procesio_get_instance_status", {"id": "i-1"})
+    payload, is_error = platform_server.call_typed("procesio_get_instance_status", {"id": "33333333-3333-3333-3333-333333333333"})
     assert is_error and ran.calls == []
     assert payload["error"]["message"] == "procesio_get_instance_status needs process_id"
     assert {"name": "process_id", "required": True} in payload["valid_args"]
@@ -601,7 +601,7 @@ def test_arguments_that_are_not_an_object_are_read_as_none_given(ran, arguments)
     ("procesio_create_process", {"config": {"title": "x"}}, False, False),
     ("procesio_create_process", {"config": {"title": "x"}, "dry_run": True}, False, True),
     ("procesio_create_process", {"config": {"title": "x"}, "dry_run": False}, False, False),
-    ("procesio_edit_process_nodes", {"id": "p", "changes": [{}], "dry_run": True}, False, True),
+    ("procesio_edit_process_nodes", {"id": "55555555-5555-5555-5555-555555555555", "changes": [{}], "dry_run": True}, False, True),
 ])
 def test_every_answer_says_whether_the_call_reads_only_and_whether_it_was_a_dry_run(
         ran, name, arguments, read_only, dry_run):
@@ -630,7 +630,7 @@ def test_a_failed_call_says_it_too_and_keeps_the_tool_s_error(ran):
     ran.answer = {"ok": False, "data": None, "returncode": 2,
                   "error": {"code": "invalid_argument", "message": "change 1: node not found"}}
     payload, is_error = platform_server.call_typed(
-        "procesio_edit_process_nodes", {"id": "p", "changes": [{}], "dry_run": True})
+        "procesio_edit_process_nodes", {"id": "55555555-5555-5555-5555-555555555555", "changes": [{}], "dry_run": True})
     assert is_error and payload["read_only"] is False and payload["dry_run"] is True
     assert payload["error"]["message"] == "change 1: node not found"
     assert "does not mean you lack access" in payload["hint"]
@@ -639,9 +639,9 @@ def test_a_failed_call_says_it_too_and_keeps_the_tool_s_error(ran):
 
 @pytest.mark.parametrize("name, arguments, topic", [
     ("procesio_create_process", {"config": {"name": "x"}}, "process-config"),
-    ("procesio_edit_process", {"id": "p", "config": {"name": "x"}}, "process-config"),
+    ("procesio_edit_process", {"id": "55555555-5555-5555-5555-555555555555", "config": {"name": "x"}}, "process-config"),
     ("procesio_create_form", {"config": {"title": "x"}}, "form-config"),
-    ("procesio_edit_form", {"id": "f", "config": {"title": "x"}}, "form-config"),
+    ("procesio_edit_form", {"id": "66666666-6666-6666-6666-666666666666", "config": {"title": "x"}}, "form-config"),
 ])
 def test_a_failed_call_names_the_topic_when_the_shape_is_not_in_the_tool_list(ran, name, arguments, topic):
     """Sending the model back to the tool list for a shape that is not there leaves it to
@@ -691,7 +691,7 @@ def test_a_tool_can_declare_its_own_cap(ran):
 
 
 def test_a_cut_result_keeps_the_link_to_what_the_call_made(ran):
-    link = {"kind": "process", "id": "x", "path": "/admin/process/designer/x"}
+    link = {"kind": "process", "id": "77777777-7777-7777-7777-777777777777", "path": "/admin/process/designer/x"}
     ran.answer = {"ok": True, "data": {"link": link, "rows": ["x" * 100] * 1000}}
     payload, is_error = platform_server.call_typed("procesio_list_processes", {})
     assert not is_error and payload["truncated"] is True and payload["link"] == link
@@ -748,16 +748,16 @@ def test_a_named_tool_is_listed_and_called_over_http(httpd, ran):
     assert "procesio_edit_process_nodes" in [t["name"] for t in listed["result"]["tools"]]
     _, called = _request(httpd, "POST", "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                                  "params": {"name": "procesio_read_process",
-                                                            "arguments": {"id": "p-1"}}})
+                                                            "arguments": {"id": "11111111-1111-1111-1111-111111111111"}}})
     payload = json.loads(called["result"]["content"][0]["text"])
     assert called["result"]["isError"] is False and payload["read_only"] is True
-    assert ran.calls == [("tool", "procesio", "flow-digest", {"in": "p-1"})]
+    assert ran.calls == [("tool", "procesio", "flow-digest", {"in": "11111111-1111-1111-1111-111111111111"})]
 
 
 def test_the_access_line_names_the_action_behind_a_named_tool(serving):
     serving("both")
     asked = http_server._asked_for({"method": "tools/call", "params": {
-        "name": "procesio_edit_process_nodes", "arguments": {"id": "p-1", "changes": []}}})
+        "name": "procesio_edit_process_nodes", "arguments": {"id": "11111111-1111-1111-1111-111111111111", "changes": []}}})
     assert asked == ("tools/call", "procesio_edit_process_nodes", "procesio", "node-edit-batch")
     generic = http_server._asked_for({"method": "tools/call", "params": {
         "name": "run_tool", "arguments": {"tool": "procesio", "action": "list-processes"}}})
@@ -767,7 +767,7 @@ def test_the_access_line_names_the_action_behind_a_named_tool(serving):
 def test_a_named_tool_is_other_on_the_access_line_while_it_is_not_served(serving):
     serving("generic")
     asked = http_server._asked_for({"method": "tools/call", "params": {
-        "name": "procesio_edit_process_nodes", "arguments": {"id": "p-1"}}})
+        "name": "procesio_edit_process_nodes", "arguments": {"id": "11111111-1111-1111-1111-111111111111"}}})
     assert asked == ("tools/call", "other")
 
 

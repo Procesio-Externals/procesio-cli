@@ -296,13 +296,14 @@
             ],
             "properties": {
               "op": {
+                "type": "string",
                 "enum": [
                   "set",
                   "bind",
                   "add-binding",
                   "replace-text"
                 ],
-                "description": "set = one parameter's literal text (as node-set-param). bind = bind every <%N%> of a string parameter (as node-bind-var). add-binding = add placeholders to a parameter and keep the bindings it has (as node-add-binding). replace-text = replace an exact literal in the node (as node-replace-text)."
+                "description": "set = one parameter's literal text. bind = bind every <%N%> of a string parameter. add-binding = add placeholders to a parameter and keep the bindings it has. replace-text = replace an exact literal in the node."
               },
               "node": {
                 "type": "string",
@@ -341,7 +342,7 @@
               },
               "doc": {
                 "type": "object",
-                "description": "the documentation this change needs for its node: {\"action\": \"<the action's purpose now>\" or true, \"area\": {\"text\": \"<the area's text now>\"} or true}. A text replaces; true confirms that the current one is still right. Without it, the action and area given in --doc apply."
+                "description": "the documentation this change needs for its node: {\"action\": \"<the action's purpose now>\" or true, \"area\": {\"text\": \"<the area's text now>\"} or true}. A text replaces; true confirms that the current one is still right. Without it, the action and area given in the doc of the whole list apply."
               }
             }
           }
@@ -1576,13 +1577,13 @@
   {
     "name": "procesio_create_data_store_from_json",
     "title": "Create a Data Store from JSON",
-    "description": "Create a Data Store whose columns are taken from a JSON sample, or from a URL that returns JSON.",
+    "description": "Create a Data Store whose columns are taken from a JSON sample: one object, not a list. Pass the JSON itself: nothing here fetches an address.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "payload": {
           "type": "object",
-          "description": "The request: {\"name\", \"description\"?, \"content\": \"<raw JSON, or a URL that returns JSON>\", \"primaryKeyAttributeNames\"?: [...]}."
+          "description": "The request: {\"name\", \"description\"?, \"content\": \"<one JSON object, as text: a sample row>\", \"primaryKeyAttributeNames\": [\"<an attribute of the sample>\"]}. At least one primary key is needed."
         }
       },
       "required": [
@@ -2394,7 +2395,7 @@
         },
         "topic": {
           "type": "string",
-          "description": "Config shapes (JSON Schema and a working example): process-config, form-config, webhook-config, document-config, datatype-config. Processes: playbook, best-practices, visual-organization, datastore, scheduling, environments, reliability, boundary. Forms: forms (the index), forms-anatomy, forms-process, forms-interaction, forms-code, forms-dom, forms-motion, forms-deploy, forms-redesign, forms-pitfalls. House style: patterns (the index), patterns-processes, patterns-forms, patterns-integrations, patterns-database, patterns-optimizing."
+          "description": "Config shapes (JSON Schema and a working example): process-config, form-config, webhook-config, document-config, datatype-config. Processes: playbook, best-practices, visual-organization, datastore, scheduling, reliability. Forms: forms (the index), forms-anatomy, forms-process, forms-interaction, forms-code, forms-dom, forms-motion, forms-deploy, forms-redesign, forms-pitfalls. House style: patterns (the index), patterns-processes, patterns-forms, patterns-integrations, patterns-database, patterns-optimizing."
         }
       },
       "required": [

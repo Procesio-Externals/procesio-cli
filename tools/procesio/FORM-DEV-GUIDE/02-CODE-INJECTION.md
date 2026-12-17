@@ -14,27 +14,27 @@ to work on first load and then quietly stops.
 {"JAVASCRIPT": "…", "CSS": "…"}
 ```
 
-stored **AES-encrypted**: CryptoJS `AES.encrypt(text, passphrase)` - i.e. OpenSSL
+<!-- hosted:add stored **encrypted**. Read and write it only with the form-code tools. --><!-- hosted:strip -->stored **AES-encrypted**: CryptoJS `AES.encrypt(text, passphrase)` - i.e. OpenSSL
 AES-256-CBC, key + IV derived by `EVP_BytesToKey(MD5, 1 iteration)`, serialized as
 `base64("Salted__" + salt + ciphertext)`. The passphrase is a **static key, one per
 installation**, and it is public: the web app ships it in the JavaScript every browser
 loads. The tool carries PROCESIO's own value (`tools/procesio/form_code_keys.py`), so
 nothing needs storing; see [07](07-DEPLOY-WORKFLOW.md) §3 for client installations and
-overrides.
+overrides.<!-- /hosted:strip -->
 
-There is **no plaintext CSS/JS field on the DTO**. The frontend holds `code` as a
+There is **no plaintext CSS/JS field on the DTO**.<!-- hosted:strip --> The frontend holds `code` as a
 plaintext `{JAVASCRIPT, CSS}` object in memory; the host webapp does the AES step.
-Confirmed with the platform team: no unencrypted path exists.
+Confirmed with the platform team: no unencrypted path exists.<!-- /hosted:strip -->
 
 **`{"JAVASCRIPT": null, "CSS": null}` is a normal decrypt result**, not a corrupt
 blob - it is the designer's initial state, so every form that never opened "Switch
 to code" carries it. Normalize `null → ""` before doing anything involving a length
 or a concatenation.
 
-## 2. The CSS - injected as a `<style>`, SCOPED to the form (changed in v3.0.0, 2026-10)
+## 2. The CSS - injected as a `<style>`, SCOPED to the form<!-- hosted:strip --> (changed in v3.0.0, 2026-10)<!-- /hosted:strip -->
 
-The renderer prepends a `<style>` element inside the form root, and since prod
-user-playground v1.115.0 (ui-builder 0.185.0) it **scopes** the CSS first: every
+The renderer prepends a `<style>` element inside the form <!-- hosted:strip -->root, and since prod
+user-playground v1.115.0 (ui-builder 0.185.0) it<!-- /hosted:strip --><!-- hosted:add root and --> **scopes** the CSS first: every
 selector is rewritten to `sel:where([data-form-css-scope=<id>], ...)`, so a rule
 matches only the form root and what is inside it. The earlier rule here (a style
 element is document-scoped, so page-level selectors work) is no longer true.
@@ -96,9 +96,12 @@ on your own mounted root is NOT enough when the CSS uses `:root` variables or `h
 `body` rules. `form-set-code` warns when the JS mounts on `document.body`, or the CSS
 styles `:root` / `html` / `body`, without propagating the attribute.
 
+<!-- hosted:strip -->
 The scoping broke forms that mount UI outside the container when it shipped, and a revert
 was under discussion at the time of writing (2026-10-21). The fix above is harmless if the
 scoping is reverted, so apply it regardless; drop the lint only once a revert is in prod.
+<!-- /hosted:strip -->
+<!-- hosted:add Apply the fix above on every form that mounts UI outside the container. -->
 
 ### Global CSS from the first frame: `@import` of a `data:` stylesheet (verified 2026-10-22)
 
@@ -128,8 +131,11 @@ Have the runtime check a custom property the import sets (`html{--x-critical:1}`
 inject the same rules as a `<style>` when it is missing, so the page still recovers if a
 later release starts dropping data imports.
 
+<!-- hosted:strip -->
 The branding class is also filtered: `js/form-builder/css.ts` replaces that
 literal class string with a random number so it cannot be hidden.
+<!-- /hosted:strip -->
+<!-- hosted:add The platform's branding cannot be hidden from form CSS. -->
 
 ## 3. The JavaScript - the part that surprises everyone
 
@@ -150,7 +156,7 @@ Three consequences, and every one of them has bitten:
    itself: the JS slot's shipped boilerplate reads
    `console.log(window.parent.document); -> to access the DOM`.
 
-**Sandbox lifetime (v3.0.0, 2026-10).** At most **5** form-fill sandboxes are live at
+**Sandbox lifetime<!-- hosted:strip --> (v3.0.0, 2026-10)<!-- /hosted:strip -->.** At most **5** form-fill sandboxes are live at
 once; one is destroyed after **60 s** with no messages; and a run counts as finished
 after a **100 ms** quiet period. So work a run starts and leaves pending (a
 `setTimeout`, a slow `await`) may outlive the run's own lifetime and be lost with
@@ -295,7 +301,7 @@ state. It is reachable and occasionally the only way to do something (clearing a
 radio group, for instance, since a radio cannot be un-clicked).
 
 **It lives in the trigger sandbox, not on the page.** The sandbox builds it and posts every
-write to the parent (`SET_VARIABLE_VALUE`); `typeof window.ProcesioForm` on the parent page
+write to the parent<!-- hosted:strip --> (`SET_VARIABLE_VALUE`)<!-- /hosted:strip -->; `typeof window.ProcesioForm` on the parent page
 is `undefined` (measured 2026-10-22). So a runtime installed in the parent per §4 cannot read
 it: derive state from the DOM there (a signature pad's ink, for instance, by sampling its
 canvas pixels), or read it in element-event JS.
@@ -309,8 +315,8 @@ if (PF && PF.data && PF.data.fields) { … }
 ```
 
 ⚠ **Name it bare, not as `window.ProcesioForm`** (measured live 2026-11-30 in a button's event
-JS: `typeof window.ProcesioForm` is `"undefined"`, `typeof ProcesioForm` is `"object"`; the cause
-is in form-runtime's `services/triggers/javascript/Sandbox.ts`, unchanged since 2026-03). The
+JS: `typeof window.ProcesioForm` is `"undefined"`, `typeof ProcesioForm` is `"object"`<!-- hosted:strip -->; the cause
+is in form-runtime's `services/triggers/javascript/Sandbox.ts`, unchanged since 2026-03<!-- /hosted:strip -->). The
 sandbox runs the event code inside ONE `<script type="module">` after its own prelude, and the
 prelude declares `const ProcesioForm = {...}`: a module-scope binding, which is not a property of
 the window. So `window.ProcesioForm` is `undefined` inside the sandbox too, and a guard written on
@@ -340,8 +346,8 @@ parent, script error) and makes every visual change reviewable in one file.
 ## 9. `deserialze(...)` and `$event` in element scripts (changed 2026-10)
 
 An element event's JavaScript can name a variable as `deserialze(name)` and the event payload as
-`$event`; the runtime replaces both in the script text before it runs it (form-runtime 1.30,
-designer 1.115, read in the source).
+`$event`; the runtime replaces both in the script text before it runs it<!-- hosted:strip --> (form-runtime 1.30,
+designer 1.115, read in the source)<!-- /hosted:strip -->.
 
 - **`deserialze(name)` becomes the value as JSON.** A string variable that holds JSON goes in
   parsed (`{"a":1}` becomes an object literal); any other string goes in as a quoted string
@@ -353,7 +359,7 @@ designer 1.115, read in the source).
 - **Both are replaced in one pass**, so text inserted for one is never scanned for the other.
 
 `form-create`, `form-edit`, `form-set-code` and every form write's lint flag a quoted
-`deserialze(` (formlint `lint_form_code_runtime`).
+`deserialze(`<!-- hosted:strip --> (formlint `lint_form_code_runtime`)<!-- /hosted:strip -->.
 
 ## CSS from a bundled app: `@import` order and a first-frame fallback (measured 2026-11-29)
 

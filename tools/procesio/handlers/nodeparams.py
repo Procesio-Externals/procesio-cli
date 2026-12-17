@@ -938,12 +938,12 @@ CHANGES_SCHEMA = {
         "type": "object",
         "required": ["op", "node"],
         "properties": {
-            "op": {"enum": list(BATCH_OPS),
-                   "description": "set = one parameter's literal text (as node-set-param). "
-                                  "bind = bind every <%N%> of a string parameter (as node-bind-var). "
+            "op": {"type": "string", "enum": list(BATCH_OPS),
+                   "description": "set = one parameter's literal text. "
+                                  "bind = bind every <%N%> of a string parameter. "
                                   "add-binding = add placeholders to a parameter and keep the "
-                                  "bindings it has (as node-add-binding). replace-text = replace an "
-                                  "exact literal in the node (as node-replace-text)."},
+                                  "bindings it has. replace-text = replace an "
+                                  "exact literal in the node."},
             "node": {"type": "string", "description": "the node's actionName (canvas label) or id"},
             "property": {"type": "string",
                          "description": "the parameter's designer label or its id. Required for "
@@ -971,7 +971,7 @@ CHANGES_SCHEMA = {
                                "{\"action\": \"<the action's purpose now>\" or true, "
                                "\"area\": {\"text\": \"<the area's text now>\"} or true}. "
                                "A text replaces; true confirms that the current one is still "
-                               "right. Without it, the action and area given in --doc apply."},
+                               "right. Without it, the action and area given in the doc of the whole list apply."},
         },
     },
 }

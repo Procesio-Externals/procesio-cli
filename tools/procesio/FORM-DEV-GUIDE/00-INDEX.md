@@ -7,8 +7,8 @@ stepper, how to hide and reveal controls, how to wire a control to a process and
 get data back into fields, and how to deploy all of it without destroying the
 form.
 
-Everything here was **verified against a live form and against the renderer's own
-source** (`docs_info/ui-builder-main`). Where something was learned by breaking
+Everything here was **verified against a live form and against the renderer's <!-- hosted:strip -->own
+source** (`docs_info/ui-builder-main`)<!-- /hosted:strip --><!-- hosted:add own behaviour** -->. Where something was learned by breaking
 the live form, the symptom is recorded next to the rule - see
 [08-PITFALLS.md](08-PITFALLS.md), which is the fastest way to avoid repeating a
 day of debugging.
@@ -33,14 +33,16 @@ day of debugging.
 **Minimum viable attachment set** for "add an animation / behaviour to an existing
 form": `02` + `03` + `05` + `08`. For a redesign, start with `10`.
 
+<!-- hosted:strip -->
 Start a form's runtime from [`../assets/form-kit`](../assets/form-kit/README.md): the network
 monitor, the run reader, effects tiers and the CSS gate, tested and free of any client's brand.
+<!-- /hosted:strip -->
 
 ## The five-sentence version
 
 1. A form is a **flat list of elements**, each a bag of `configs`, plus a mirrored
    **data model** whose attribute ids must equal the elements' config ids.
-2. Form-level CSS and JS live **AES-encrypted in `Data.code`** and are edited with
+2. Form-level CSS and JS live <!-- hosted:strip -->**AES-encrypted in `Data.code`**<!-- /hosted:strip --><!-- hosted:add **encrypted in `Data.code`** --> and are edited with
    `form-get-code` / `form-set-code`, never with `form-edit`.
 3. The CSS is injected as a `<style>` into the real page; **the JS is replayed in a
    throwaway sandbox iframe**, so anything that must survive is injected once into
@@ -63,6 +65,7 @@ monitor, the run reader, effects tiers and the CSS gate, tested and free of any 
 | **rail** | a custom step indicator drawn by your own JS, replacing the platform's nav |
 | **gating** | hiding a control with `display: none` so it also leaves the tab order |
 
+<!-- hosted:strip -->
 ## Related framework notes
 
 - [../dto/form/FORM-STYLING-NOTES.md](../dto/form/FORM-STYLING-NOTES.md) - the four
@@ -72,3 +75,4 @@ monitor, the run reader, effects tiers and the CSS gate, tested and free of any 
 - [../PROCESIO-API-NOTES.md](../PROCESIO-API-NOTES.md) - auth, endpoints, casing
 - [../PROCESIO-FE-VALIDATION-NOTES.md](../PROCESIO-FE-VALIDATION-NOTES.md) - what the
   save-time validation gate rejects
+<!-- /hosted:strip -->

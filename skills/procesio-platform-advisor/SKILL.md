@@ -30,8 +30,8 @@ Use this skill for a decision about PROCESIO, not for operating a workspace. Giv
 ## Boundary
 
 - A request to create, edit, run, inspect, or verify a platform resource belongs to `procesio-cli`.
-- A request to optimize T-SQL belongs to `sql-server-optimizer`.
-- A request to change this repository belongs to `procesio-cli-maintainer`.
+- A request to optimize T-SQL belongs to `sql-server-optimizer`.<!-- hosted:strip -->
+- A request to change this repository belongs to `procesio-cli-maintainer`.<!-- /hosted:strip -->
 
 ## Advisory workflow
 
@@ -46,8 +46,8 @@ Read:
 
 - `references/capability-map.md` for stable product areas and CLI-verifiable surfaces.
 - `references/fit-framework.md` for feasibility and prioritization.
-- `references/sizing-method.md` for capacity estimates without inventing prices.
-- `scripts/estimate_capacity.py` for deterministic single-class arithmetic once measurements are supplied; it makes no network calls and does not certify EE limits. Read the sizing reference for its JSON input contract.
+- `references/sizing-method.md` for capacity estimates without inventing prices.<!-- hosted:strip -->
+- `scripts/estimate_capacity.py` for deterministic single-class arithmetic once measurements are supplied; it makes no network calls and does not certify EE limits. Read the sizing reference for its JSON input contract.<!-- /hosted:strip -->
 - `references/freshness-policy.md` before answering pricing, roadmap, compliance, hosting, certifications, or competitor questions.
 
 
@@ -75,7 +75,7 @@ If current sources are unavailable, give a provisional assessment, separate stab
 
 ## Non-negotiable rules
 
-- Do not expose private prices, internal plans, credentials, or customer details from stale skill prose.
+- Do not <!-- hosted:strip -->expose private prices, internal plans, credentials, or customer details from stale skill prose.<!-- /hosted:strip --><!-- hosted:add state prices, internal plans or other customers' details. -->
 - Do not present roadmap items as shipped features.
 - Do not equate infrastructure certification with automatic compliance of a customer's complete solution.
 - Do not claim a percentage cost advantage without a current, comparable workload and source.

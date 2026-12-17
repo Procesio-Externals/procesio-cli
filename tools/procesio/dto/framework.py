@@ -65,6 +65,13 @@ class Component:
     link: Callable[[Any, Any], Any] | None = None
     # The key it goes under. Not `link`: that one is the record of the changed resource (links.py).
     link_key: str = "open_link"
+    # (client, id, config, built_dto, ctx) -> {kind: [names]} of what the live resource has
+    # and this desired-state edit would remove; an empty dict when nothing goes. The edit
+    # layer calls it before a save (built_dto is None then) and refuses a save that removes
+    # something unless --allow-remove; a dry run calls it with the built DTO and reports.
+    # A component that can only tell from its built DTO answers {} without one and refuses
+    # inside its own edit (form); process checks inside its edit and leaves this unset.
+    removals: Callable[[Any, Any, dict, Any, dict], dict] | None = None
 
     @property
     def schema_path(self) -> Path:

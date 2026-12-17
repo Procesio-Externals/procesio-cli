@@ -14,7 +14,7 @@ Auth: AAT_MCP_AUTH picks the mode; any other value stops the server at start.
         `Authorization: Bearer <token>` (use for any non-loopback bind).
       oauth: the PROCESIO-hosted public instance. Each request carries a user's access token,
         verified against the issuer; the public surface is served (public_server.py, from
-        public_surface.yaml; http_oauth.py documents the mode). A static token or a service
+        public_surface.yaml; hosted/app.py is the server of that mode). A static token or a service
         code is refused in this mode, so the two cannot be mixed.
 Metrics: if AAT_METRICS_PORT is set, a second listener on that port serves Prometheus text at
       /metrics, without authentication and with nothing else on it (metrics.py). Unset or 0 = off.
@@ -120,12 +120,44 @@ def _asked_for(message, names: frozenset | None = None, target_of=None) -> tuple
     return tuple(out)
 
 
+def write_access_line(command: str, path: str, requestline: str, status, size="-", *,
+                      asked=None, who=None) -> None:
+    """One line per request, the same whichever server answered it (this one, or hosted/app.py), so a log search does not depend on which is deployed.
+
+    `asked` is (calls, message id, start time) once the request was read: what it was for,
+    without which every line of a turn is the same `POST /mcp 200`. `who` is (account, client
+    application) where a verified token says so (hosted/app.py), never the token: without them
+    a log says what was called and not by whom."""
+    text = f'"{requestline}" {status} {size}'
+    fields = {"RequestMethod": command, "RequestPath": path,
+              "StatusCode": status if isinstance(status, int) else None}
+    if asked is not None:
+        calls, named, started = asked
+        seconds = time.perf_counter() - started
+        text += f" {seconds:.3f}s msg={named or '-'}"
+        for call in calls:
+            text += " | " + " ".join(server.bridge._log_name(part) for part in call)
+        first = calls[0] if calls else ()
+        fields.update(
+            MessageId=named, Seconds=round(seconds, 3),
+            McpMethod=first[0] if first else None,
+            McpTool=first[1] if len(first) > 1 else None,
+            Tool=first[2] if len(first) > 2 else None,
+            Action=first[3] if len(first) > 3 else None,
+            McpCalls=[" ".join(call) for call in calls] if len(calls) > 1 else None)
+    if who:
+        text += f" user={server.bridge._log_name(who[0])} client={server.bridge._log_name(who[1])}"
+        fields.update(UserId=who[0], ClientId=who[1])
+    _log(text, fields=fields,
+         level=runtime_log.INFO if isinstance(status, int) and status < 500 else runtime_log.WARNING)
+
+
 def _make_handler(token: str | None):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
         # The tools this handler serves, for the access line and the metric labels. A subclass
-        # that serves another list (http_oauth.py) overrides both.
+        # that serves another list overrides both.
         @staticmethod
         def _served_names() -> frozenset:
             return _mcp_tool_names()
@@ -145,35 +177,8 @@ def _make_handler(token: str | None):
             if self.command == "GET" and code == 200 and self.path.rstrip("/") == HEALTH_PATH:
                 return
             status = getattr(code, "value", code)  # http.HTTPStatus or a plain number
-            text = f'"{self.requestline}" {status} {size}'
-            fields = {"RequestMethod": self.command, "RequestPath": self.path,
-                      "StatusCode": status if isinstance(status, int) else None}
-            # What the request was for, when it got as far as being read: without it every line
-            # of a turn is the same `POST /mcp 200`.
-            asked = getattr(self, "_asked", None)
-            if asked is not None:
-                calls, named, started = asked
-                seconds = time.perf_counter() - started
-                text += f" {seconds:.3f}s msg={named or '-'}"
-                for call in calls:
-                    text += " | " + " ".join(server.bridge._log_name(part) for part in call)
-                first = calls[0] if calls else ()
-                fields.update(
-                    MessageId=named, Seconds=round(seconds, 3),
-                    McpMethod=first[0] if first else None,
-                    McpTool=first[1] if len(first) > 1 else None,
-                    Tool=first[2] if len(first) > 2 else None,
-                    Action=first[3] if len(first) > 3 else None,
-                    McpCalls=[" ".join(call) for call in calls] if len(calls) > 1 else None)
-            # Who asked, where the handler knows it from a verified token (http_oauth.py): the
-            # account and the client application, never the token. Without them a log says
-            # what was called and not by whom.
-            who = getattr(self, "_who", None)
-            if who:
-                text += f" user={server.bridge._log_name(who[0])} client={server.bridge._log_name(who[1])}"
-                fields.update(UserId=who[0], ClientId=who[1])
-            _log(text, fields=fields,
-                 level=runtime_log.INFO if isinstance(status, int) and status < 500 else runtime_log.WARNING)
+            write_access_line(self.command, self.path, self.requestline, status, size,
+                              asked=getattr(self, "_asked", None), who=getattr(self, "_who", None))
 
         def _authed(self) -> bool:
             if not token:

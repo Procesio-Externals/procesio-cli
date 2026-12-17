@@ -6,9 +6,9 @@ Create or change a PROCESIO form and prove the user-visible behavior, process tr
 
 ## Preconditions
 
-- Identify workspace, form ID or create intent, public/private access, target URL, user roles, bound variables, triggered processes, and expected behavior per control/event.
+- Identify workspace, form ID or create intent, public/private access, target URL, user roles, bound variables, triggered processes, and expected behavior per control/event.<!-- hosted:strip -->
 - Ensure the `web` optional dependency/browser is installed and a dedicated saved session exists when authentication is required.
-- Use isolated test data and avoid another person's active browser profile.
+- Use isolated test data and avoid another person's active browser profile.<!-- /hosted:strip -->
 - On an on-prem or client environment, read the optional modules first (`features`): with Forms switched off, every form call is refused with code 1013.
 
 ## Inspect
@@ -16,7 +16,7 @@ Create or change a PROCESIO form and prove the user-visible behavior, process tr
 1. Fetch the form definition, custom URL, publication/access state, bound processes, and referenced data models.
 2. Inventory tabs, controls, required fields, defaults, dynamic data, upload limits, and events (`onLoad`, submit, click, input, focus/blur, row/pagination events where present).
 3. Read expected process input mappings and resulting user-visible states.
-4. For a synchronous `RUN_PROCESS` event with output mappings, inspect the source-owned form-event result contract maintained beside the form DTO builder when the repository source tree is available. Then inspect the exact process-variable IDs, form field paths, process custom-response mapping, one real process variable-instance shape, and runtime writer contract. A custom response useful to an API caller is not automatically compatible with the form's native output-map writer.
+4. For a synchronous `RUN_PROCESS` event with output mappings, inspect <!-- hosted:strip -->the source-owned form-event result contract maintained beside the form DTO builder when the repository source tree is available. Then inspect <!-- /hosted:strip -->the exact process-variable IDs, form field paths, process custom-response mapping, one real process variable-instance shape, and runtime writer contract. A custom response useful to an API caller is not automatically compatible with the form's native output-map writer.
 5. When form JavaScript installs persistent UI behavior, confirm its listeners/timers execute in the parent document realm rather than only in the transient trigger sandbox.
 
 ## Preview and approval
@@ -28,7 +28,7 @@ Create or change a PROCESIO form and prove the user-visible behavior, process tr
 
 ## Execute
 
-- Save the form once, re-fetch it, then open the intended URL with the `web` tool.
+- Save the form once, re-fetch it, then open the intended URL<!-- hosted:strip --> with the `web` tool<!-- /hosted:strip -->.
 - Exercise every changed control and event using stable labels/selectors rather than coordinates.
 - Test normal, required/empty, invalid, boundary, and role/access paths relevant to the change.
 - For native synchronous result rendering, preserve existing direct process outputs and caller semantics. When the runtime writer consumes a variable-instance collection, use a compatible response envelope rather than replacing the established structured response.

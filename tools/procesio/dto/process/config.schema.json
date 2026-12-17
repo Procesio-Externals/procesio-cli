@@ -42,7 +42,7 @@
       }
     },
     "customResponse": {"description": "synchronous webhook response: {var: <process var name>} returns that variable's value to the caller (or {value: literal})"},
-    "relayout": {"description": "canvas re-tidy scope on EDIT (create always lays out fully). One of: \"all\" | \"none\" | \"new\" | [actionId,...] | {new:bool, actions:[...], edited:[...]}. Default on edit: re-arrange the WHOLE canvas (classic engine + clustering), exactly like a create. \"new\" (or process-edit --keep-layout, or PROCESIO_KEEP_LAYOUT=1) keeps existing positions and places only new actions, for a hand-arranged canvas."},
+    "relayout": {"description": "canvas re-tidy scope on EDIT (create always lays out fully). One of: \"all\" | \"none\" | \"new\" | [actionId,...] | {new:bool, actions:[...], edited:[...]}. Default on edit: re-arrange the WHOLE canvas, exactly like a create. \"new\" keeps existing positions and places only new actions, for a hand-arranged canvas."},
     "_webhooks": {"type": "array", "description": "internal: WebhookInstanceDto[] passthrough"},
     "_customResponse": {"description": "internal: CustomResponseDto"}
   },
@@ -55,7 +55,7 @@
         "name": {"type": "string", "minLength": 1},
         "type": {"type": "string", "enum": ["boolean", "integer", "float", "double", "string", "datetime", "json", "object", "guid", "bool", "int", "long", "number", "text", "str", "uuid", "date-time"]},
         "model": {"type": "string", "description": "data model name/id (instead of a primitive type)"},
-        "direction": {"type": "string", "enum": ["input", "process", "output", "processinfo"], "default": "process", "description": "processinfo declares the platform's ProcessInfo variable (type 40, SystemDataModel): bind its fields with {var: ProcessInfo, path: [workspaceId|instanceId|templateId|name|startedOn]}. It is NOT added automatically."},
+        "direction": {"type": "string", "enum": ["input", "process", "output", "processinfo"], "default": "process", "description": "processinfo declares the platform's ProcessInfo variable: bind its fields with {var: ProcessInfo, path: [workspaceId|instanceId|templateId|name|startedOn]}. It is NOT added automatically."},
         "isList": {"type": "boolean", "default": false},
         "required": {"type": "boolean", "default": false},
         "isError": {"type": "boolean", "default": false},
@@ -81,7 +81,7 @@
         "subprocess": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Call/Trigger Subprocess: target flow id + variable maps. Sub-process var ids are GUIDs (e.g. from read-flow-graph on the target); parent vars resolve by name.",
+          "description": "Call/Trigger Subprocess: target flow id + variable maps. Sub-process var ids are GUIDs (read them from the target process); parent vars resolve by name.",
           "required": ["target"],
           "properties": {
             "target": {"type": "string", "description": "target flow (subprocess) GUID"},
@@ -99,7 +99,7 @@
                 "to": {"anyOf": [{"type": "string"}, {"type": "object", "additionalProperties": false, "required": ["var"], "properties": {"var": {"type": "string"}, "path": {"type": "array", "items": {"type": "string"}}}}]},
                 "from": {"$ref": "#/$defs/operand"}}}}
           ]},
-        "dsWhere": {"description": "Data Store Where (SelectRows/UpdateRows/DeleteRows): conditions as a list [{column, op, value}] combined by AND, or {logic:'and'|'or', conditions:[...]}. op is a QueryOperators name (equals, notEquals, contains, startsWith, greaterThan, lessThan, between, in, isNull, isNotNull, ...) or a numeric value; value is a binding (literal, {var}, {var, path}).", "oneOf": [{"type": "array", "items": {"type": "object"}}, {"type": "object"}]},
+        "dsWhere": {"description": "Data Store Where (SelectRows/UpdateRows/DeleteRows): conditions as a list [{column, op, value}] combined by AND, or {logic:'and'|'or', conditions:[...]}. op is an operator name (equals, notEquals, contains, startsWith, greaterThan, lessThan, between, in, isNull, isNotNull, ...) or a numeric value; value is a binding (literal, {var}, {var, path}).", "oneOf": [{"type": "array", "items": {"type": "object"}}, {"type": "object"}]},
         "queryStore": {
           "type": "object",
           "additionalProperties": false,

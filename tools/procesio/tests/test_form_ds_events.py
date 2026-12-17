@@ -202,7 +202,7 @@ def test_form_edit_with_events_replaces_them():
     cfg = {"name": "Stock", "events": [], "queries": [], "messages": {},
            "elements": [{"type": "input", "name": "a"}]}
     s = FakeSession(queue=[FakeResp(200, {}), FakeResp(200, _live([]))])
-    _call("form-edit", ["--id", "F1", "--config", json.dumps(cfg)], s)
+    _call("form-edit", ["--id", "F1", "--allow-remove", "--config", json.dumps(cfg)], s)
     put = next(c for c in s.calls if c["method"] == "PUT")
     assert put["json"]["Data"]["events"] == []
 

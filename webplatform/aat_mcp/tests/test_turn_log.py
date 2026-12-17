@@ -183,6 +183,22 @@ def test_a_failed_call_carries_its_code_its_exit_code_and_the_start_of_its_messa
         rf'{SECONDS} exit=2 message="usage: bigtool export error: bad flag"', line)
 
 
+@pytest.mark.parametrize("message, logged", [
+    ("unknown form control type '../data_shell'; available: ['button', 'input']",
+     "unknown form control type '...'; available: [...]"),
+    ('Process needs to be valid. (code 373) ["\\"Missing input: name\\""]',
+     "Process needs to be valid. (code 373) [...]"),
+    ("config doesn't hold a name", "config doesn't hold a name"),
+])
+def test_a_refused_argument_is_logged_without_what_the_message_quotes(off, msg, monkeypatch, capsys,
+                                                                      message, logged):
+    failed = _own_error("invalid_argument", message, returncode=2)
+    monkeypatch.setattr(bridge.runner, "run_tool", lambda *a, **k: failed)
+    bridge.run_tool("bigtool", "export", {})
+    [line] = _log_lines(capsys.readouterr().err)
+    assert line.endswith(f'exit=2 message="{logged}"'), line
+
+
 def test_a_timeout_is_an_error_with_the_exit_code_of_a_stopped_process(off, monkeypatch, capsys):
     monkeypatch.setattr(bridge.runner, "run_tool", lambda *a, **k: {
         "ok": False, "data": None, "returncode": -1, "stderr": "timeout after 180.0s",

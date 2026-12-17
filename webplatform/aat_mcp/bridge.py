@@ -220,6 +220,12 @@ _AUTH_VALUE = re.compile(r"\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}", re.IGNORE
 # Errors whose message quotes an argument of the call. The code says what happened; the text
 # stays out of the log.
 _ARGUMENT_ECHO_CODES = frozenset({"workspace_out_of_turn"})
+# Errors whose message says what is wrong with an argument and quotes it while doing so. The
+# sentence is worth a log line and the quoted value is the caller's text, so what stands in
+# quotes or in brackets is cut and the rest is kept.
+_ARGUMENT_QUOTE_CODES = frozenset({"invalid_argument"})
+_BRACKETED = re.compile(r"\[[^\n]*\]")
+_QUOTED = re.compile(r"""(?<!\w)(['"])[^\n]*?\1(?!\w)""")
 # The runner's verdicts on a process that gave no error of its own. The runner builds their
 # message from whatever the process wrote to stdout and stderr, and that output can hold what the
 # tool read or was given: a record, a personal number, the URL of a webhook. The line says what
@@ -274,11 +280,14 @@ def _log_name(value) -> str:
     return text if _BARE_VALUE.fullmatch(text) else '"' + _inside_quotes(text) + '"'
 
 
-def _log_text(value) -> str:
-    """The start of an error message as a log line writes it inside quotes, or '' for none."""
+def _log_text(value, *, without_quoted: bool = False) -> str:
+    """The start of an error message as a log line writes it inside quotes, or '' for none.
+    `without_quoted` cuts what the message quotes."""
     if not isinstance(value, str):
         return ""
     text = _QUERY_STRING.sub("", value[:_LOG_MESSAGE_SCAN])
+    if without_quoted:
+        text = _QUOTED.sub("'...'", _BRACKETED.sub("[...]", text))
     text = _AUTH_VALUE.sub(r"\1 [removed]", text)
     return _inside_quotes(_one_line(text)[:_LOG_MESSAGE_MAX])
 
@@ -356,7 +365,7 @@ def _log_call(kind: str, name, action, result, raised: str | None, seconds: floa
             parts.append(f"unfinished={http.unfinished}")
             fields["UnfinishedRequests"] = http.unfinished
         if not ok and not (isinstance(code, str) and code in _ARGUMENT_ECHO_CODES):
-            text = _log_text(message)
+            text = _log_text(message, without_quoted=isinstance(code, str) and code in _ARGUMENT_QUOTE_CODES)
             if text:
                 parts.append(f'message="{text}"')
                 fields["Message"] = text

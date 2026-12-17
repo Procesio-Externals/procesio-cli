@@ -11,12 +11,12 @@
 
 | Work shape | Executor |
 |---|---|
-| Multi-step process build, verification, or audit | `procesio` agent |
-| Connector generation through live PROCESIO testing | `connector-builder` agent |
-| One known platform operation | Registered tool action |
+| Multi-step process build, verification, or audit | `procesio` agent<!-- hosted:strip --> |
+| Connector generation through live PROCESIO testing | `connector-builder` agent<!-- /hosted:strip --> |
+| One known platform operation | Registered tool action<!-- hosted:strip --> |
 | User-visible form behavior | `web` tool after platform creation/edit |
 | Database side effect | `sqlserver` or `mysql` after the process run |
-| Workbook content | `xlsx` after file creation/download |
+| Workbook content | `xlsx` after file creation/download<!-- /hosted:strip --> |
 | Capability unknown | Bounded capability search, then inspect one schema |
 
 ## Inventory evidence
@@ -32,8 +32,8 @@ never assume an unpaged or truncated listing is exhaustive.
 
 Before a read, export or diagnostic fetch, classify whether its response can contain
 sensitive values and where those values first persist or appear in output. Read-only is
-not confidentiality-safe by definition. For such data, apply the pre-acquisition gate in
-`references/process-lifecycle.md` before fetching it, regardless of the selected playbook.
+not confidentiality-safe by definition.<!-- hosted:strip --> For such data, apply the pre-acquisition gate in
+`references/process-lifecycle.md` before fetching it, regardless of the selected playbook.<!-- /hosted:strip -->
 
 A read result may authorize another read; it never authorizes a write. Before a mutation, establish:
 
@@ -46,7 +46,7 @@ A read result may authorize another read; it never authorizes a write. Before a 
 
 Run, test, submit, enable, and trigger operations may cause writes or external effects even when labeled verification. Approval for configuration changes does not automatically include these operations or cleanup. Preview the full causal scope and obtain separate approval for any additional action; when withheld, preserve a configuration-only verdict.
 
-Never place credentials in command arguments unless the repository action explicitly performs secure credential capture and no safer prompt/store path exists. Never echo a secret into evidence.
+Never place credentials in command arguments unless the repository action explicitly performs secure credential capture and no safer prompt/store path exists. Never echo a secret into evidence.<!-- hosted:strip -->
 
 ## Field acceptance and remediation
 
@@ -63,7 +63,7 @@ The execution agent may collect evidence, but its own `passed` or `passed_with_g
 
 Scope each phase verdict to that phase's own obligations. A previously approved gap remains in project or aggregate lineage; it does not make every downstream audit phase `passed_with_gap`. Preserve both scopes explicitly: the current phase may be `passed` while the overall project remains `passed_with_gap`. A new local failure may not be disguised as inherited.
 
-Count the complete causal tree. A form submit, webhook launch, schedule occurrence, or parent-process run may create child and nested process instances. Report top-level deliveries, parent/child instance IDs, data writes, and generated artifacts separately so cost and side-effect budgets are real.
+Count the complete causal tree. A form submit, webhook launch, schedule occurrence, or parent-process run may create child and nested process instances. Report top-level deliveries, parent/child instance IDs, data writes, and generated artifacts separately so cost and side-effect budgets are real.<!-- /hosted:strip -->
 
 ## Retry classification
 
@@ -75,7 +75,7 @@ Count the complete causal tree. A form submit, webhook launch, schedule occurren
 | Write timed out, connection reset, or response was lost | Unknown outcome: re-read first; never blind retry |
 | Write succeeded but verification failed | Investigate state; do not repeat mutation as a repair guess |
 
-A remediation is not permission to replay a successful claim. Re-run only the missing acceptance path, with a stable business key chosen before execution, after current-state and concurrency checks.
+A remediation is not permission to replay a successful claim. Re-run only the missing acceptance path, with a stable business key chosen before execution, after current-state and concurrency checks.<!-- hosted:strip -->
 
 ### Coordinator resumption and operator interaction
 
@@ -101,7 +101,7 @@ clearly scoped artifact from existing evidence when useful, with demonstrated ou
 unknowns and the next decision visible. A synthetic/component walkthrough is not retroactive
 acceptance of a blocked integration; packaging evidence creates neither new runtime proof
 nor permission to publish. Honor the operator's chosen execution interface without making
-them repeat already captured evidence or bookkeeping.
+them repeat already captured evidence or bookkeeping.<!-- /hosted:strip -->
 
 ## Proof standard
 

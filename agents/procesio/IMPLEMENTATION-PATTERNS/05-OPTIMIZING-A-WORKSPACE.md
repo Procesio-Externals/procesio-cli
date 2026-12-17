@@ -1,8 +1,8 @@
 # Optimizing an inherited workspace (generalized)
 
-The other pattern files describe how we build. This one covers what we learned **changing** a
-production workspace someone else built: auditing it, making it faster, making failures recoverable,
-and shipping changes without breaking people who use it that day. It contains no client values.
+The other pattern files describe how we build. This one covers <!-- hosted:strip -->what we learned **changing** a
+production workspace<!-- /hosted:strip --><!-- hosted:add **changing** a workspace --> someone else built: auditing it, making it faster, making failures recoverable,
+and shipping changes without breaking people who use it that day.<!-- hosted:strip --> It contains no client values.<!-- /hosted:strip -->
 
 Each entry has **Problem** / **Mechanics** / **When** / **Pitfalls**, plus **Evidence**, which says how
 far to trust it: *measured* (seen on a real run), *read* (inferred from a definition), or *built, not
@@ -16,7 +16,7 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
 - **Problem**: a workspace of dozens of processes cannot be read end to end, and impressions from a
   sample are wrong in both directions.
 - **Mechanics**, in order:
-  1. Dump and digest everything (`flow-digest`, `form-digest`, the schema), as in [00-INDEX](00-INDEX.md).
+  1. Dump and digest everything (`flow-digest`, `form-digest`, the schema)<!-- hosted:strip -->, as in [00-INDEX](00-INDEX.md)<!-- /hosted:strip -->.
   2. Count: inline SQL nodes, real error ports, process ids nothing resolves, processes with no caller,
      disabled nodes, Decisionals without a Default, duplicate titles, heap tables.
   3. Tag each finding *verified* or *inferred*, and check every one against the raw definition.
@@ -30,13 +30,13 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
   - A digest can hide what the raw form has. Two conditioned events on one trigger looked like a double
     run until the raw form showed their conditions exclude each other.
   - A finding goes stale. One said nothing wrote a date, and a later dump of the process did write it.
-  - Findings about a schema apply to the database you read, which may not be the workspace's (O2).
-- **Evidence**: measured on one audit (91 processes, 9 forms, 51 tables): 146 of 176 SQL nodes pasted
+  - Findings about a schema apply to the database you read, which may not be the workspace's<!-- hosted:strip --> (O2)<!-- /hosted:strip -->.
+- **Evidence**: measured<!-- hosted:strip --> on one audit (91 processes, 9 forms, 51 tables): 146 of 176 SQL nodes pasted
   values into the text, and 0 error ports across 22 Call API, 30 SFTP and 111 SQL nodes. These counts
   come from `procesio workspace-dump --out <dir>` (every process, form and schedule target as raw JSON)
   and then the `procesio` agent's `audit --dump <dir>`: error ports per node family counted from the
   ports, inline SQL, disabled nodes, Decisionals without a Default, duplicate titles, calls nothing
-  resolves and processes nothing calls, each checkable against the raw files.
+  resolves and processes nothing calls, each checkable against the raw files<!-- /hosted:strip -->.<!-- hosted:strip -->
 
 ### O2. Confirm which database a process really touches
 - **Problem**: a local read profile and the workspace's credential can point at different databases
@@ -46,7 +46,7 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
 - **When**: before you trust any database read, and before writing a migration.
 - **Pitfalls**: test and production often differ in exactly the columns you are debugging. Name the
   database in every finding.
-- **Evidence**: measured. The local profile read a different database from the workspace's credential.
+- **Evidence**: measured. The local profile read a different database from the workspace's credential.<!-- /hosted:strip -->
 
 ---
 
@@ -60,13 +60,13 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
 - **When**: any view that feels slow. Count its calls before you optimize a query.
 - **Pitfalls**: a sync step keeps every button disabled for its whole run, so a slow read also blocks
   the page.
-- **Evidence**: measured. 3-4 s per call through a form; one view spent 16.5 s of 31.7 s on three calls
+- **Evidence**: measured.<!-- hosted:strip --> 3-4 s per call through a form; one view spent 16.5 s of 31.7 s on three calls
   ([FORM-DEV-GUIDE/08](../../../tools/procesio/FORM-DEV-GUIDE/08-PITFALLS.md)). One detail open took ~33 s
-  with all buttons locked, because only the terminal status read the stored copy.
+  with all buttons locked, because only the terminal status read the stored copy.<!-- /hosted:strip -->
 
 ### O4. Sync or async: choose on what must happen next
 - **Problem**: the choice looks like "ordered but locked" against "free but racing". On today's runtime it
-  is neither (measured 2026-11-30, form-runtime 1.34).
+  is neither (measured 2026-11-30<!-- hosted:strip -->, form-runtime 1.34<!-- /hosted:strip -->).
 - **Mechanics**: an async `RUN_PROCESS` launches without waiting, but the rest of its chain still waits for
   the result, sees its outputs, and the form stays locked meanwhile; a hidden poll button cannot run during
   it. So async does not keep the visitor working. To let the visitor go on, end the chain at the launch
@@ -75,9 +75,9 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
 - **When**: every `RUN_PROCESS`.
 - **Pitfalls**: a handler in another trigger's chain is not ordered after the run and can still read too
   early. A run that ends at status 40 (`Throw`) gives the form nothing back either way.
-- **Evidence**: the probe in [todo/done/procesio-async-chain-probe.md](../../../todo/done/procesio-async-chain-probe.md)
+- **Evidence**: <!-- hosted:strip -->the probe in [todo/done/procesio-async-chain-probe.md](../../../todo/done/procesio-async-chain-probe.md)
   (twice: MAP and script at ~6.6 s after a 6 s async run, a second button disabled at 1.5 s); measured
-  cost of sync (~33 s locked).
+  cost of sync (~33 s locked)<!-- /hosted:strip --><!-- hosted:add measured -->.
 
 ---
 
@@ -89,8 +89,8 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
 - **Mechanics**: gate on the envelope's explicit flag (`e_ok`), never on presence.
 - **When**: before any external write.
 - **Pitfalls**: test the gate with an id that does not exist (O17), not only with a good one.
-- **Evidence**: measured. An unknown id returned a non-empty envelope; the stricter check stopped the
-  run before its first external call, and run history confirmed it.
+- **Evidence**: measured.<!-- hosted:strip --> An unknown id returned a non-empty envelope; the stricter check stopped the
+  run before its first external call, and run history confirmed it.<!-- /hosted:strip -->
 
 ### O6. Order the side effects
 - **Problem**: a flow that marks the record done and then calls the external system loses the record when
@@ -100,8 +100,8 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
   The error message says which side holds the data.
 - **When**: every flow that writes to two systems.
 - **Pitfalls**: an e-mail sent before a guarded update tells people about a change that may not happen.
-- **Evidence**: the failure read from definitions; the new order's failure path measured, its success
-  path built, not run.
+- **Evidence**: <!-- hosted:strip -->the failure read from definitions; the new order's failure path measured, its success
+  path built, not run<!-- /hosted:strip --><!-- hosted:add read; the failure path measured; the success path built, not run -->.
 
 ### O7. A log write that matches nothing fails silently
 - **Problem**: an `UPDATE` that hits no row raises no error, so a run log can look healthy while recording
@@ -111,8 +111,8 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
 - **When**: any process family built by copying another.
 - **Pitfalls**: an error write that updates a row the failed step never created is lost too. Create the
   row first (O8).
-- **Evidence**: measured. 40 of 40 log rows sat at the initial step. Cause, read from definitions: one step
-  keyed on a copied path, one updated the legacy table, one wrote nothing.
+- **Evidence**: measured.<!-- hosted:strip --> 40 of 40 log rows sat at the initial step. Cause, read from definitions: one step
+  keyed on a copied path, one updated the legacy table, one wrote nothing.<!-- /hosted:strip -->
 
 ### O8. A progress row a screen can trust
 - **Problem**: a live progress view needs more than the log of [C5](03-INTEGRATIONS.md).
@@ -125,8 +125,8 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
     to stop a run, so the page must not wait for one.
 - **When**: a run long enough that people would otherwise reload.
 - **Pitfalls**: writes done only when a step ends cannot show what is running now.
-- **Evidence**: an unknown key returning `{}` and the poll wiring measured. The modal under a real run:
-  built, not run.
+- **Evidence**: <!-- hosted:strip -->an unknown key returning `{}` and the poll wiring measured. The modal under a real run:
+  built, not run<!-- /hosted:strip --><!-- hosted:add measured; the modal under a real run built, not run -->.
 
 ### O9. A retry needs resume plus an in-flight claim
 - **Problem**: a chain-level "done" flag restarts a partial failure at step 1, and two clicks start two runs.
@@ -134,7 +134,7 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
   and claim the run with a guarded `UPDATE`, proceeding only if it hit a row.
 - **When**: any retry path over external writes.
 - **Pitfalls**: "already written, not written again" holds only for what you can look up.
-- **Evidence**: read from a built configuration, which still lacks per-step resume and the claim.
+- **Evidence**: read<!-- hosted:strip --> from a built configuration, which still lacks per-step resume and the claim<!-- /hosted:strip -->.
 
 ### O10. Errors in flows a form calls
 - **Problem**: a `Throw` in a form-called flow can leave the form with no output, so the page shows nothing.
@@ -144,7 +144,7 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
 - **When**: every flow behind a button.
 - **Pitfalls**: the designer refuses a Node bound to an error-port variable, hence the fixed message. One
   bad address can abort a whole send loop.
-- **Evidence**: the designer refusal measured; the rest read from definitions.
+- **Evidence**: <!-- hosted:strip -->the designer refusal measured; the rest read from definitions<!-- /hosted:strip --><!-- hosted:add measured in part; the rest read -->.
 
 ---
 
@@ -156,36 +156,36 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
 - **Mechanics**: for each field the writer requires, state per branch where it comes from and when it can be
   empty. Test calendar boundaries.
 - **When**: any form with branches that feeds one procedure.
-- **Evidence**: measured in a run: saves failed at month end, when a load process emptied a date control.
+- **Evidence**: measured<!-- hosted:strip --> in a run: saves failed at month end, when a load process emptied a date control<!-- /hosted:strip -->.
 
 ### O12. Browser validation is a courtesy
 - **Problem**: step validators in the browser feel like enforcement, and shared version guards can quietly
   leave a step unvalidated in one branch.
 - **Mechanics**: the writer procedure re-runs every rule that matters ([04-DATABASE](04-DATABASE.md) §2).
-- **Evidence**: ≈0.8 s per step, client-only, measured; the skipped step read from definitions.
+- **Evidence**: <!-- hosted:strip -->≈0.8 s per step, client-only, measured; the skipped step read from definitions<!-- /hosted:strip --><!-- hosted:add measured; the skipped step read -->.
 
 ### O13. Key people by a stable identifier
 - **Problem**: a lookup on name AND e-mail turns a confirmed user into "unknown" after a name change or a
   diacritic.
 - **Mechanics**: match case-insensitively on e-mail or `currentUser.id`.
-- **Evidence**: read from a definition. Not measured.
+- **Evidence**: read<!-- hosted:strip --> from a definition. Not measured<!-- /hosted:strip -->.
 
-### O14. A server-side re-check is a claim check
-- **Problem**: a process gets no server-side identity of its caller, so the e-mail it checks comes from the
-  browser.
+### O14. <!-- hosted:strip -->A server-side re-check is a claim check<!-- /hosted:strip --><!-- hosted:add Check the caller where the data is read -->
+- **Problem**: <!-- hosted:strip -->a process gets no server-side identity of its caller, so the e-mail it checks comes from the
+  browser.<!-- /hosted:strip --><!-- hosted:add a public form can be opened by anyone, so the process must decide what it returns. -->
 - **Mechanics**: put the caller check in the same SQL as the read or write, and answer not-allowed and
   not-found with the same empty shape.
 - **When**: every process behind a public form. It stops the data reaching every visitor by default.
-- **Pitfalls**: it does not stop a determined caller who sends someone else's e-mail. Add a log and make
-  actions reversible. For data that needs more, consider private forms or per-user tokens (not tried here).
-- **Evidence**: measured. A non-agent got `[]`, an agent got its rows, and 16 procedure cases passed. A
-  signed-in admin panel was not verified.
+- **Pitfalls**: <!-- hosted:strip -->it does not stop a determined caller who sends someone else's e-mail. Add a log and make
+  actions reversible. For data that needs more, consider private forms or per-user tokens (not tried here)<!-- /hosted:strip --><!-- hosted:add for data only some people may see, use a private form or a per-user token; add a log and make actions reversible -->.
+- **Evidence**: measured.<!-- hosted:strip --> A non-agent got `[]`, an agent got its rows, and 16 procedure cases passed. A
+  signed-in admin panel was not verified.<!-- /hosted:strip -->
 
 ### O15. A write procedure answers with the fresh read model
 - **Problem**: writing, then reading in a second call, costs an extra call and can show stale data.
 - **Mechanics**: return one row with the outcome, the fresh list and the server time. Map a private `THROW`
   number to `CONFLICT` in the `CATCH`, so the page can say that the status moved on.
-- **Evidence**: 16 procedure cases on a test database measured. The saved call itself was not.
+- **Evidence**: <!-- hosted:strip -->16 procedure cases on a test database measured. The saved call itself was not<!-- /hosted:strip --><!-- hosted:add measured on a test database; the saved call not measured -->.
 
 ---
 
@@ -200,8 +200,8 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
   (element, trigger, sync), the Call / Trigger Subprocess actions, other places that mention the id,
   the schedules that target it and its own webhooks. It cannot see outside API callers or a form's
   global JavaScript.
-- **Evidence**: measured. Two fixes made for a copy reached the live form because the process was shared.
-  Four v2 processes were created with nothing existing changed; that cutover has not happened.
+- **Evidence**: measured.<!-- hosted:strip --> Two fixes made for a copy reached the live form because the process was shared.
+  Four v2 processes were created with nothing existing changed; that cutover has not happened.<!-- /hosted:strip -->
 
 ### O17. The first run of a process with external writes
 - **Problem**: the only way to see the success path is to run it, and that may e-mail a real signer.
@@ -216,4 +216,4 @@ run* (it exists, that path never executed). Treat the last two as proposals unti
   `flow-lint`, then run with an apostrophe in a value. Finish with `sql-scan`.
 - **Pitfalls**: `audit` reports every inline SQL node (`inline-sql`, the `sql-scan` detection) and
   `audit --dump` counts them over a workspace; `verify` does not gate on it.
-- **Evidence**: measured on new processes: lint clean, and an injection string was stored as data.
+- **Evidence**: measured<!-- hosted:strip --> on new processes: lint clean, and an injection string was stored as data<!-- /hosted:strip -->.

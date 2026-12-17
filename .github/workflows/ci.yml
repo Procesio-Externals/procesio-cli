@@ -46,21 +46,21 @@ jobs:
         # tools/procesio-oss/community.py in Agents-and-Tools; a PR that breaks a rule
         # fails here instead of in the directory's review.
         run: uv run python scripts/check-plugin.py plugin
-      - name: both MCP surfaces start, including the release the plugin README names
-        # The plugin declares no server (see above); its README tells people to add
-        # `uvx procesio-cli==0.2.0` themselves, so that exact command is
-        # what this launches. The full registry surface is the one anybody can configure.
+      - name: both MCP surfaces start, including the release the README names
+        # The README tells people who want the server on their own machine to run
+        # `uvx procesio-cli==0.3.0`, so that exact command is what this
+        # launches. The full registry surface is the one anybody can configure.
         if: runner.os == 'Linux'
         run: |
           python - <<'PY'
           import json, os, subprocess
 
-          plugin_argv = ["uvx", "procesio-cli==0.2.0"]
-          plugin_env = {**os.environ, "UV_PYTHON_PREFERENCE": "system"}
+          release_argv = ["uvx", "procesio-cli==0.3.0"]
+          release_env = {**os.environ, "UV_PYTHON_PREFERENCE": "system"}
           request = '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n'
 
           for label, argv, env in (
-              ("the release the plugin README names", plugin_argv, plugin_env),
+              ("the release the README names", release_argv, release_env),
               ("full registry surface", ["uvx", "--python-preference", "system",
                                          "--python", ">=3.11",
                                          "--from", ".", "--constraints", "constraints.txt",

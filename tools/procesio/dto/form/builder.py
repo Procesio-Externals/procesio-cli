@@ -101,6 +101,11 @@ def _new_id(ctx) -> str:
 
 @lru_cache(maxsize=None)
 def _golden(kind: str) -> dict:
+    # Checked against the list before a path is built: `kind` comes from the caller's config,
+    # and a value such as "../x" would otherwise load a file outside the controls folder.
+    if kind not in {p.stem for p in _ELEMENTS.glob("*.json")}:
+        avail = sorted(p.stem for p in _ELEMENTS.glob("*.json"))
+        raise UsageError(f"unknown form control type {kind!r}; available: {avail}")
     path = _ELEMENTS / f"{kind}.json"
     if not path.exists():
         avail = sorted(p.stem for p in _ELEMENTS.glob("*.json"))
@@ -1798,8 +1803,13 @@ def _edit_ctx(client, resource_id, config, ctx):
     ctx = dict(ctx)
     ctx["form_id"] = resource_id
     keeps_privacy = bool(ctx.get("_default_private")) and "isPrivate" not in config
-    if keeps_privacy or any(key not in config for key in ("queries", "events", "messages")):
+    # An edit that may not remove elements has to know which ones the live form has.
+    guards = "_live" in ctx and not ctx.get("_allow_remove")
+    if guards or keeps_privacy or any(key not in config for key in ("queries", "events", "messages")):
         live = _live_form(client, resource_id)
+        if guards:
+            live_data = live.get("data") if isinstance(live.get("data"), dict) else {}
+            ctx["_live"]["form_elements"] = list(_element_configs_by_name(live_data.get("elements") or []))
         if keeps_privacy:
             ctx["live_is_private"] = bool(live.get("isPrivate"))
         if "queries" not in config:
@@ -1896,6 +1906,12 @@ def _create(client, dto, ctx):
 def _edit(client, resource_id, config, ctx):
     ectx = _edit_ctx(client, resource_id, config, ctx)
     dto = build(config, ectx)
+    gone = _gone_elements(dto, (ctx.get("_live") or {}).get("form_elements"))
+    if gone and not ctx.get("_allow_remove"):
+        from tools.procesio.errors import RemovalBlocked
+        from tools.procesio.handlers.dto_actions import removal_text
+        raise RemovalBlocked(removal_text("form", {"element(s)": gone}, "nothing was written"),
+                             {"element(s)": gone})
     client.put("/api/FormTemplate", dto)
     ctx["_sent_dto"] = dto   # for persist_check on the read-back
     _public_url_after_save(client, dto, ctx, ectx.get("live_workspace_id"))
@@ -1907,8 +1923,8 @@ def _edit(client, resource_id, config, ctx):
 # has no validate route and accepts any well-formed DTO, including one the designer cannot
 # render. These are the checks this tool runs instead.
 _NO_SERVER_VALIDATOR = (
-    "PROCESIO has no pre-save validator for forms: the FormTemplate API has no validate route "
-    "and accepts any well-formed form, including one the designer cannot render or a field "
+    "PROCESIO has no pre-save validator for forms: the platform accepts any well-formed "
+    "form, including one the designer cannot render or a field "
     "reference that points at nothing. The checks below are the ones this tool ran; their "
     "findings are under `warnings`.")
 
@@ -1923,7 +1939,7 @@ def _validate(client, dto, ctx) -> dict:
         "note": _NO_SERVER_VALIDATOR,
         "checks": [
             {"check": "config schema", "result": "passed",
-             "covers": "dto/form/config.schema.json"},
+             "covers": "the JSON Schema of the form config"},
             {"check": "build", "result": "passed",
              "covers": "every form field an event names exists; process variables in a "
                        "RUN_PROCESS map exist on the process; Data Store columns and key "
@@ -2009,6 +2025,22 @@ def _lint(resource) -> list[str]:
     return out
 
 
+def _gone_elements(dto, live_names) -> list:
+    """The named elements of the live form that the rebuilt one does not have. Compared on
+    the built form, not on the config: an element the config does not name gets a name there."""
+    data = (dto.get("Data") or dto.get("data") or {}) if isinstance(dto, dict) else {}
+    kept = set(_element_configs_by_name(data.get("elements") or []))
+    return [n for n in live_names or [] if n not in kept]
+
+
+def _removals(_client, _resource_id, _config: dict, dto, ctx) -> dict:
+    """For a dry run, from the live elements _edit_ctx read. Before a save there is no built
+    form to compare, so this answers {} and _edit refuses."""
+    if dto is None:
+        return {}
+    return {"element(s)": _gone_elements(dto, (ctx.get("_live") or {}).get("form_elements"))}
+
+
 COMPONENT = Component(
     name="form",
     description="PROCESIO form template: a control tree (elements) rendered at runtime.",
@@ -2021,6 +2053,7 @@ COMPONENT = Component(
     create=_create,
     validate=_validate,
     edit=_edit,
+    removals=_removals,
     edit_ctx=_edit_ctx,
     persist_check=_persist_check,
     link=_link,
