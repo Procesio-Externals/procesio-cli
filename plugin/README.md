@@ -15,7 +15,9 @@ In Claude Code:
 
 Then type `/mcp`, choose `procesio`, and sign in.
 
-In Claude on the web, the desktop app or Cowork, open Customize > Plugins > Add marketplace and enter `Procesio-Externals/procesio-cli`. Install PROCESIO, then connect it under Connectors on the plugin's page. If you are asked for an OAuth client ID, enter `mcp-claude` and leave the secret empty.
+In Claude on the web, the desktop app or Cowork, open Customize > Plugins > Add marketplace and enter `Procesio-Externals/procesio-cli`. Install PROCESIO and open its page. Under Connectors, open the three-dot menu next to `procesio`, enter the OAuth client ID `mcp-claude`, leave the secret empty, then click Connect. Claude does not read the client ID from the plugin, and without it the sign-in stops at "Couldn't register with procesio's sign-in service".
+
+You can also add PROCESIO without the plugin's connector: in Claude's settings, Connectors > Add custom connector, with the URL `https://mcp.procesio.app/mcp`. Under OAuth client, choose your own client and enter `mcp-claude`. Claude Code signed in with the same Claude account loads that connector too, so use it there if the PROCESIO page answers "Invalid parameter: redirect_uri".
 
 On a Team or Enterprise plan, an owner may have to add it first.
 
