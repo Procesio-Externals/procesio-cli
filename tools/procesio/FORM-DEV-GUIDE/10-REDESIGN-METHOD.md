@@ -1,11 +1,13 @@
 # 10 - Redesigning a form, or a family of forms: the method
 
 The other chapters explain each mechanism. This one gives the order to use them in, and the
-decisions between them. It comes from a family of six production forms rebuilt on one design
+decisions between them. <!-- hosted:strip -->It comes from a family of six production forms rebuilt on one design
 system: account gates, a multi-step intake with AI extraction, an e-signature flow, a final
-submission to an ERP, an admin panel and lists, all on a renderer we do not control.
+submission to an ERP, an admin panel and lists, all on a renderer we do not control.<!-- /hosted:strip --><!-- hosted:add It comes from rebuilding a family of production forms on one design system. -->
 
+<!-- hosted:strip -->
 Start your code from [`assets/form-kit`](../assets/form-kit/README.md).
+<!-- /hosted:strip -->
 
 ---
 
@@ -21,9 +23,9 @@ Start your code from [`assets/form-kit`](../assets/form-kit/README.md).
 6. **Ship surgically** (§8), read the form back, compare it with the plan.
 7. **Verify on each level** (§9) and write down what was verified where, with the rollback.
 
-Steps 2 and 5 feel skippable and pay for themselves first. The analysis found a button with no event
+Steps 2 and 5 feel skippable and pay for themselves first.<!-- hosted:strip --> The analysis found a button with no event
 and a data load that ran for anonymous visitors. The replica found a validation that could never
-pass in one branch, which no anonymous browser can reach.
+pass in one branch, which no anonymous browser can reach.<!-- /hosted:strip -->
 
 ## 2. Read before you draw: the analysis file
 
@@ -52,9 +54,11 @@ One file per form, kept with its sources. It answers, from the definitions rathe
 JavaScript follows the same split: the runtime function holds the form's logic, and the kit is
 pasted inside it at build time.
 
+<!-- hosted:strip -->
 **Per form, keep:** `src/`, `dist/`, `build.py`, `ids.json`, `backup/`, `test/`, and a README with
 the deploy log. Sources live in the user-data area, never in the framework
 ([07](07-DEPLOY-WORKFLOW.md) §5).
+<!-- /hosted:strip -->
 
 **Move code to a shared layer the second time it is needed,** verbatim. Prove the first form's output
 stays byte-identical. Older forms may keep their copy until their next rebuild; do not rebuild a
@@ -155,7 +159,7 @@ browser, where a script could act as the agent.
 CSS and `visible` are not access control. A public form that loads rows on `FORM_LOAD` sends them to
 every visitor, whatever the page then hides. A condition such as `isConfirmed IS_TRUE` on a text
 default passes for everyone ([08](08-PITFALLS.md)). Check the caller inside the process, and return nothing
-to anyone else ([O14](../../../agents/procesio/IMPLEMENTATION-PATTERNS/05-OPTIMIZING-A-WORKSPACE.md)).
+to anyone else <!-- hosted:strip -->([O14](../../../agents/procesio/IMPLEMENTATION-PATTERNS/05-OPTIMIZING-A-WORKSPACE.md))<!-- /hosted:strip --><!-- hosted:add (see the `patterns-optimizing` topic) -->.
 
 ## 8. Shipping
 
@@ -202,14 +206,16 @@ should do first.
 
 ## 10. Performance: measure, then cut
 
-A rich form can look perfect on a recent laptop and crawl on a budget one. Measure with
+A rich form can look perfect on a recent laptop and crawl on a budget one. <!-- hosted:strip -->Measure with
 [`web perf-probe`](../../web/WEB-AUTOMATION-NOTES.md) at `--cpu-throttle 4`, the page as served
-against variants that turn one thing off:
+against variants that turn one thing off:<!-- /hosted:strip --><!-- hosted:add Measure under 4x CPU throttling, the page as served against variants that turn one thing off. -->
 
+<!-- hosted:strip -->
 ```bash
 python scripts/run-tool.py web perf-probe --url <form> --cpu-throttle 4 \
   --variants '[{"name":"no-loops","css":"*{animation:none!important}"}]'
 ```
+<!-- /hosted:strip -->
 
 Measured on four forms at CPU x4, 1366x768:
 
@@ -226,7 +232,7 @@ Attack in that order. Each line links a measured fix in [08](08-PITFALLS.md):
 1. **The canvas.** Soft gradients at an eighth of the pixels, scaled by the compositor; small shapes
    at 1x and 30 fps; stop on a hidden tab ("The page runs hot").
 2. **Repeating CSS animations.** Stop them behind an `<html>` attribute, generated at build time, so a new
-   one is covered the day it is written (`effects_gate.py`).
+   one is covered the day it is written<!-- hosted:strip --> (`effects_gate.py`)<!-- /hosted:strip -->.
 3. **Paint area.** Move what moves into a pseudo-element no bigger than the moving part ("A thin
    moving strip").
 4. **Boot.** Propagate the scope before the first mount ("The whole page jumps").

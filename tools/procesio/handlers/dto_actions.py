@@ -16,7 +16,7 @@ import json
 from tools._lib import fileroot
 from tools.procesio.actiondef import ActionDef
 from tools.procesio.dto import framework, registry
-from tools.procesio.errors import UsageError
+from tools.procesio.errors import RemovalBlocked, UsageError
 from tools.procesio.handlers.common import add_profile_arg
 
 
@@ -267,6 +267,23 @@ def _process_edit_args(p: argparse.ArgumentParser) -> None:
 _EDIT_ARGS = {"process": _process_edit_args, "form": _form_edit_args}
 
 
+def _would_remove(component, client, resource_id, config, dto, ctx) -> dict:
+    """What the live resource has and this edit leaves out, by kind; {} when the component
+    does not check, the caller allowed removals, or nothing goes."""
+    if not component.removals or ctx.get("_allow_remove"):
+        return {}
+    gone = component.removals(client, resource_id, config, dto, ctx) or {}
+    return {kind: names for kind, names in gone.items() if names}
+
+
+def removal_text(component_name: str, gone: dict, consequence: str) -> str:
+    parts = [f"{len(names)} {kind}: " + ", ".join(names[:12]) + ("…" if len(names) > 12 else "")
+             for kind, names in gone.items()]
+    return (f"this config omits items the live {component_name} has, so saving it would REMOVE "
+            f"them - " + "; ".join(parts) + f". Without --allow-remove {consequence}: include "
+            f"them, or pass --allow-remove if the removal is intended.")
+
+
 def _make_edit(component):
     def func(client, args):
         config = _load_config(args)
@@ -281,9 +298,11 @@ def _make_edit(component):
         ctx["_doc"] = {}
         ctx["_build_warnings"] = []   # created before any copy of ctx, so builders share it
         ctx["_gate_report"] = {}      # the save gate's report, filled by the component's edit
+        ctx["_live"] = {}             # what a component's edit_ctx read of the live resource; shared by every copy of ctx
         if args.dry_run:
             # Build it the way the EDIT would, so the preview shows the ids the edit would keep.
             dto = framework.build_edit_dto(component, client, args.id, config, ctx)
+            gone = _would_remove(component, client, args.id, config, dto, ctx)
             out = {"dry_run": True, "edit": True, "component": component.name,
                    "id": args.id, **_shown("dto", dto, args),
                    # the same gate the edit runs, previewed: the same block a create returns
@@ -296,12 +315,18 @@ def _make_edit(component):
                     f"{ctx['_live_read_error']}. This preview carries nothing over from the live "
                     f"resource, so its ids are new ones, and a real edit stops on the same failure.")
             warnings = (component.lint(dto) if component.lint else []) + ctx["_build_warnings"]
+            if gone:
+                out["would_remove"] = gone
+                warnings = warnings + [removal_text(component.name, gone, "the real edit is refused")]
             if warnings:
                 out["warnings"] = warnings
             return out
         if not component.edit:
             raise UsageError(f"{component.name} does not support edit yet")
         framework.validate_config(component, config)
+        gone = _would_remove(component, client, args.id, config, None, ctx)
+        if gone:
+            raise RemovalBlocked(removal_text(component.name, gone, "nothing was written"), gone)
         resp = component.edit(client, args.id, config, ctx)
         if component.after_save:
             component.after_save(resp)

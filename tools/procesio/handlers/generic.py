@@ -97,6 +97,12 @@ def request(client, args) -> dict:
     path, warn = _unmangle_path(args.path)
     if warn:
         log(warn)
+    if "?" in path:
+        # The caller of this action writes the whole address. The client takes the query
+        # apart from the path (client._checked_path), so it is split off here.
+        from urllib.parse import parse_qsl
+        path, _, tail = path.partition("?")
+        query = {**dict(parse_qsl(tail, keep_blank_values=True)), **(query or {})}
     result = client.request(method, path, query=query, body=body)
     return {"method": method, "path": path, "result": result}
 

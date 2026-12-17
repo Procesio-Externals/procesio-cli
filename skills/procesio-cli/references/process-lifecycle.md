@@ -13,8 +13,8 @@ Create or change one PROCESIO process and prove both its saved design and repres
 ## Inspect
 
 1. Read agent guidance for the current build/test doctrine.
-2. Read the documented intent before the parameters: the process purpose, each action's purpose and the areas on the canvas (`process-docs`; for a workspace, `workspace-docs`). Treat a gap there as part of the work, not as noise. To see the canvas as a person does (areas, labels, connectors), `process-screenshot --id <pid> --out <png>` saves the Process Designer view as a PNG.
-3. Fetch the existing process and input payload shape when editing or running. Since Web-Api v3.4.0 a process may
+2. Read the documented intent before the parameters: the process purpose, each action's purpose and the areas on the canvas (`process-docs`; for a workspace, `workspace-docs`). Treat a gap there as part of the work, not as noise.<!-- hosted:strip --> To see the canvas as a person does (areas, labels, connectors), `process-screenshot --id <pid> --out <png>` saves the Process Designer view as a PNG.<!-- /hosted:strip -->
+3. Fetch the existing process and input payload shape when editing or running. <!-- hosted:strip -->Since Web-Api v3.4.0 a<!-- /hosted:strip --><!-- hosted:add A --> process may
    have an active version: a plain read answers that version and `?draft=true` answers the draft, so read the draft
    before an edit and write the draft back, never the active design (a `PUT` always writes the draft). Triggers and
    a plain run use the active version, so a check of an edit must run the draft, and a result must say which
@@ -38,7 +38,7 @@ Check catalog input-port/output-port declarations against every convergence, bac
 and error path **before freezing** a graph. Use supported Join semantics where appropriate;
 a Join is not a universal loop repair. Validate the composed DTO and later prove actual
 execution. A frozen incompatible graph requires an explicit versioned amendment, not a
-silent redesign. Preserve runtime/designer bindings, including nested attribute paths.
+silent redesign. Preserve runtime/designer bindings, including nested attribute paths.<!-- hosted:strip -->
 
 ### Sensitive API responses: gate before acquisition
 
@@ -52,7 +52,7 @@ pre-persistence suppression/redaction or a separately approved isolated syntheti
 experiment covering success, error and diagnostic paths. Never use real secrets as probes.
 If that boundary is unproved, keep runtime acquisition blocked. An inactive creation preview
 may still be reviewed separately, but does not authorize activation or a scan; ensure the
-creation path cannot auto-execute. Offline checks/non-saving validation do not clear this gate.
+creation path cannot auto-execute. Offline checks/non-saving validation do not clear this gate.<!-- /hosted:strip -->
 
 ## Execute
 

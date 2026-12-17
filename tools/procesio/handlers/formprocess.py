@@ -243,6 +243,165 @@ def _args(p: argparse.ArgumentParser) -> None:
                    help="synchronous wait, seconds (default 120)")
 
 
+# ---------------------------------------------------------------------------
+# formprocess-bench: time a process through the FormProcess routes, the way a page
+# that calls processes from its own code does (publish, then a synchronous launch).
+# ---------------------------------------------------------------------------
+
+def _pct(values, q):
+    """Nearest-rank percentile of a list of numbers (None for an empty list)."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    k = max(0, min(len(ordered) - 1, int(round(q / 100.0 * len(ordered) + 0.5)) - 1))
+    return ordered[k]
+
+
+def _stats(values):
+    if not values:
+        return None
+    return {"n": len(values), "min": round(min(values), 1), "p50": round(_pct(values, 50), 1),
+            "p90": round(_pct(values, 90), 1), "max": round(max(values), 1),
+            "mean": round(sum(values) / len(values), 1)}
+
+
+def _anon_call(client, method, path, *, query=None, body=None, headers=None, timeout=120):
+    """The same call with NO session: no cookie, no workspaceid, only the headers a
+    browser on a public page would send. Answers (status, parsed body)."""
+    import requests
+    from tools.procesio import config
+    url = f"{config.web_base(client.profile)}{path}"
+    hdrs = {"User-Agent": "Mozilla/5.0", "Accept": "application/json",
+            "x-version": config.api_version(client.profile)}
+    if body is not None:
+        hdrs["Content-Type"] = "application/json"
+    hdrs.update(headers or {})
+    resp = requests.request(method, url, params={k: v for k, v in (query or {}).items()
+                                                  if v is not None},
+                            json=body, headers=hdrs, timeout=timeout)
+    text = (resp.content or b"").decode("utf-8", "replace").strip()
+    try:
+        parsed = json.loads(text) if text else None
+    except ValueError:
+        parsed = text
+    return resp.status_code, parsed, len(resp.content or b"")
+
+
+def _auth_call(client, method, path, *, query=None, body=None, headers=None, timeout=120):
+    status, raw, _ = client.request_bytes(method, path, query=query, body=body,
+                                          headers=headers, timeout=timeout)
+    text = (raw or b"").decode("utf-8", "replace").strip()
+    try:
+        parsed = json.loads(text) if text else None
+    except ValueError:
+        parsed = text
+    return status, parsed, len(raw or b"")
+
+
+def _fill_payload(payload: dict, specs) -> dict:
+    """--fill VAR=N puts a string of N ASCII characters in VAR (input-size tests)."""
+    for spec in (specs or []):
+        if "=" not in spec:
+            raise UsageError(f"--fill must be VAR=CHARS, got {spec!r}")
+        var, n = spec.split("=", 1)
+        try:
+            count = int(n)
+        except ValueError as e:
+            raise UsageError(f"--fill size must be an integer, got {n!r}") from e
+        payload[var.strip()] = "x" * count
+    return payload
+
+
+def _one_run(client, args, ws, payload, call):
+    hdr = {"formTemplateWorkspaceId": ws}
+    out = {"ok": False}
+    t0 = time.perf_counter()
+    st, pub, _ = call(client, "POST", f"/api/FormProcess/{args.form_id}/{args.process_id}/publish",
+                      body=payload, headers=hdr, timeout=args.timeout + 30)
+    t1 = time.perf_counter()
+    out["publish_status"] = st
+    out["publish_ms"] = (t1 - t0) * 1000
+    inst = _instance_id(pub) if 200 <= st < 300 else None
+    if not inst:
+        out["error"] = {"stage": "publish", "status": st,
+                        "body": (json.dumps(pub)[:300] if pub is not None else None)}
+        out["total_ms"] = out["publish_ms"]
+        return out
+    body = {"connectionId": None, "flowTemplateId": args.process_id}
+    query = {"runSynchronous": "true", "secondsTimeOut": args.timeout}
+    st2, launched, nbytes = call(client, "POST", f"/api/FormProcess/{args.form_id}/{inst}/launch",
+                                 query=query, body=body, headers=hdr, timeout=args.timeout + 30)
+    t2 = time.perf_counter()
+    out.update({"launch_status": st2, "launch_ms": (t2 - t1) * 1000,
+                "total_ms": (t2 - t0) * 1000, "response_bytes": nbytes, "instance_id": inst})
+    if 200 <= st2 < 300:
+        out["ok"] = True
+        out["response"] = launched
+    else:
+        out["error"] = {"stage": "launch", "status": st2,
+                        "body": (json.dumps(launched)[:300] if launched is not None else None)}
+    return out
+
+
+def formprocess_bench(client, args) -> dict:
+    """Run one process N times through the FormProcess routes and report timings."""
+    from concurrent.futures import ThreadPoolExecutor
+    if args.runs < 1 or args.concurrency < 1:
+        raise UsageError("--runs and --concurrency must be at least 1")
+    ws, ws_source = _form_workspace(client, args)
+    payload = parse_json_arg(args.payload, "payload") if args.payload else {}
+    if not isinstance(payload, dict):
+        raise UsageError("--payload must be a JSON object")
+    payload = _fill_payload(payload, args.fill)
+    call = _anon_call if args.anonymous else _auth_call
+    for _ in range(max(0, args.warmup)):
+        _one_run(client, args, ws, payload, call)
+    if args.concurrency == 1:
+        results = [_one_run(client, args, ws, payload, call) for _ in range(args.runs)]
+    else:
+        with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
+            results = list(pool.map(lambda _i: _one_run(client, args, ws, payload, call),
+                                    range(args.runs)))
+    ok = [r for r in results if r.get("ok")]
+    sample = None
+    if ok:
+        resp = ok[0].get("response")
+        text = json.dumps(resp, ensure_ascii=False) if resp is not None else ""
+        sample = text if len(text) <= args.sample_chars else text[:args.sample_chars] + "..."
+    errors = [r["error"] for r in results if r.get("error")][:5]
+    return {"form_id": args.form_id, "process_id": args.process_id, "workspace_id": ws,
+            "workspace_source": ws_source, "anonymous": bool(args.anonymous),
+            "runs": args.runs, "concurrency": args.concurrency, "warmup": args.warmup,
+            "payload_chars": len(json.dumps(payload)),
+            "ok": len(ok), "failed": len(results) - len(ok),
+            "statuses": sorted({(r.get("publish_status"), r.get("launch_status")) for r in results},
+                               key=str),
+            "publish_ms": _stats([r["publish_ms"] for r in results if "publish_ms" in r]),
+            "launch_ms": _stats([r["launch_ms"] for r in ok]),
+            "total_ms": _stats([r["total_ms"] for r in ok]),
+            "response_bytes": _stats([r["response_bytes"] for r in ok]),
+            "errors": errors, "sample_response": sample}
+
+
+def _bench_args(p: argparse.ArgumentParser) -> None:
+    add_profile_arg(p)
+    p.add_argument("--form-id", dest="form_id", required=True, help="form template id")
+    p.add_argument("--process-id", dest="process_id", required=True,
+                   help="process (flow template) id to run through the form routes")
+    p.add_argument("--payload", help="input variables as a JSON object")
+    p.add_argument("--fill", action="append",
+                   help="VAR=CHARS: put a string of CHARS characters in VAR (repeatable)")
+    p.add_argument("--runs", type=int, default=10, help="measured runs (default 10)")
+    p.add_argument("--concurrency", type=int, default=1, help="parallel runs (default 1)")
+    p.add_argument("--warmup", type=int, default=1, help="unmeasured runs first (default 1)")
+    p.add_argument("--anonymous", action="store_true",
+                   help="send the calls with NO PROCESIO session (no cookie, no workspaceid)")
+    p.add_argument("--timeout", type=int, default=60,
+                   help="secondsTimeOut of the synchronous launch (default 60)")
+    p.add_argument("--sample-chars", dest="sample_chars", type=int, default=600,
+                   help="characters of the first successful response to return (default 600)")
+
+
 ACTIONS = {
     "run-form-with-files": ActionDef(
         func=run_form_with_files, add_args=_args, needs_client=True,
@@ -252,5 +411,15 @@ ACTIONS = {
                     "scoped to the FORM's workspace (the formTemplateWorkspaceId header): "
                     "--workspace-id when given, else read from the form, all zeros for a "
                     "personal workspace; the answer says which under `workspace_source`.",
+    ),
+    "formprocess-bench": ActionDef(
+        func=formprocess_bench, add_args=_bench_args, needs_client=True,
+        description="Time a process through the FormProcess routes the way a page that calls "
+                    "processes from its own code does: publish, then a synchronous launch, N "
+                    "times (optionally in parallel). Reports publish/launch/total ms "
+                    "(min/p50/p90/max), response sizes, HTTP statuses and a sample answer. "
+                    "--anonymous sends the calls with no PROCESIO session, to test whether a "
+                    "private form's processes can be started from outside; --fill VAR=CHARS "
+                    "builds large inputs for size tests.",
     ),
 }

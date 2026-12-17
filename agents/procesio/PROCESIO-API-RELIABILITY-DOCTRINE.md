@@ -5,10 +5,10 @@ operating processes and forms. These are platform truths, not project quirks -
 they hold for any workspace. Each was learned by hitting it live; the `procesio`
 tool now ENFORCES most of them so you cannot silently violate them (see the
 guardrails table at the end), but the operating rules still shape how you sequence
-your calls and how you decide a change actually landed.
+your calls and how you decide a change actually landed.<!-- hosted:strip -->
 
 Load this any time you are about to script a sequence of PROCESIO calls:
-`python scripts/run-agent.py procesio guidance --topic reliability`.
+`python scripts/run-agent.py procesio guidance --topic reliability`.<!-- /hosted:strip -->
 
 ---
 
@@ -45,8 +45,8 @@ so a stalled call used to run until the process was killed. The client now impos
 a **total wall-clock deadline** per call, by class - definition/list/schedule
 **reads ~90 s**, definition **writes (PUT) ~180 s** - and on expiry raises a
 structured `deadline_exceeded` error (`outcome:"unknown"`, exit non-zero) instead
-of hanging. `run-process` is **exempt** (see §4). Opt out with
-`AAT_PROCESIO_NO_DEADLINE=1` if you are deliberately waiting on something slow.
+of hanging. `run-process` is **exempt** (see §4).<!-- hosted:strip --> Opt out with
+`AAT_PROCESIO_NO_DEADLINE=1` if you are deliberately waiting on something slow.<!-- /hosted:strip -->
 
 ## 4. Client-side abort ≠ server-side stop
 
@@ -74,13 +74,13 @@ network errors, with jittered backoff inside the deadline. `POST/PUT/PATCH/DELET
 are **never** retried: re-POSTing an execution double-runs a process with real
 side effects, and a timed-out write may already have applied. If a write fails or
 times out, treat the outcome as **unknown** and verify behaviourally (§2) before
-resending. Opt out of retries with `AAT_PROCESIO_NO_RETRY=1`.
+resending.<!-- hosted:strip --> Opt out of retries with `AAT_PROCESIO_NO_RETRY=1`.<!-- /hosted:strip -->
 
 ## 7. Form-build traps (accepted silently by the server)
 
 These cost a debugging session each because the server accepts them without
 complaint. `form-update` now emits non-blocking **lint warnings** for the first
-three; full detail in `tools/procesio/FORM-DEV-GUIDE/08-PITFALLS.md`.
+three; full detail in <!-- hosted:strip -->`tools/procesio/FORM-DEV-GUIDE/08-PITFALLS.md`<!-- /hosted:strip --><!-- hosted:add the `forms-pitfalls` topic -->.
 
 - **Phantom `parentId`** - an element whose `parentId` matches no element id
   renders on NO pane. Tab/container membership is by `parentId` = a container
@@ -104,9 +104,9 @@ three; full detail in `tools/procesio/FORM-DEV-GUIDE/08-PITFALLS.md`.
 | Rule | Enforcement in the `procesio` tool |
 |---|---|
 | §2 writes can lie | `put-projects` reports HTTP status/elapsed and WARNS on an empty body |
-| §3 no total deadline | class-aware wall-clock deadline → `deadline_exceeded` (`AAT_PROCESIO_NO_DEADLINE=1` to opt out) |
+| §3 no total deadline | class-aware wall-clock deadline → `deadline_exceeded`<!-- hosted:strip --> (`AAT_PROCESIO_NO_DEADLINE=1` to opt out)<!-- /hosted:strip --> |
 | §4 abort ≠ stop | `run-process` exempt from the deadline; keeps its own `--timeout` |
-| §6 retry reads only | GET-only retry with backoff; POST/PUT never retried (`AAT_PROCESIO_NO_RETRY=1` to opt out) |
+| §6 retry reads only | GET-only retry with backoff; POST/PUT never retried<!-- hosted:strip --> (`AAT_PROCESIO_NO_RETRY=1` to opt out)<!-- /hosted:strip --> |
 | §7 form traps | `form-update` DTO lints; `form-set-element-event --replace-action` |
 
 The rules the tool does NOT enforce - sequential sequencing (§1), behavioural

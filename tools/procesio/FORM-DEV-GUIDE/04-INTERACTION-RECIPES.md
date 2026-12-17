@@ -481,10 +481,10 @@ from **one** click. The obvious chain (`JS validator` → `MAP_FORM_DATA when
 decide the design:
 
 1. **An `input`/`number-input` value reaches the form model 500 ms after the DOM
-   write** (`Element.component.vue`, `onInputDebounced`). A MAP condition later in
+   write**<!-- hosted:strip --> (`Element.component.vue`, `onInputDebounced`)<!-- /hosted:strip -->. A MAP condition later in
    the same chain reads the value from before the JS ran, so the first click never
-   passes. That is why these forms end up with "validate twice, then confirm".
-   Since ui-builder 1.45 the runtime writes pending TYPED values before a chain
+   passes. That is why these forms end up with "validate twice, then <!-- hosted:strip -->confirm".
+   Since ui-builder 1.45 the runtime<!-- /hosted:strip --><!-- hosted:add confirm". The runtime --> writes pending TYPED values before a chain
    starts, but not between its steps, so a value the chain's own JS writes is still
    late ([08](08-PITFALLS.md), "clicked twice").
 2. **A field's own `onInputEvents` chain fires when that value lands**, including
@@ -534,9 +534,9 @@ Rules that keep it safe:
   Any non-empty text counts as true. Variables that a render process fills later
   still hold that text until the process result lands, and on a form with two
   variants both "IS_TRUE" branches ran: two lock MAPs fought over which Modify
-  button to show, and the wrong one then unlocked the other variant's fields.
+  button to show, and the wrong one then unlocked the other variant's <!-- hosted:strip -->fields.
   `formlint` (every `form-update` / `form-add-element`) and
-  `form-set-element-chains` now warn about this condition.
+  `form-set-element-chains` now warn about this condition.<!-- /hosted:strip --><!-- hosted:add fields. The form write tools warn about this condition. -->
 - **Previous needs no handler.** A MAP-set `disabled`/`visible` survives the
   renderer destroying and rebuilding the step, so a step you come back to is still
   locked and still shows Modify. The stepper's own Next stays available there,
@@ -676,7 +676,7 @@ Verified 2026-10-22:
   inside as the fallback) and let the runtime insert the iframe.
 - **Keyless URL:** `https://www.google.com/maps?q=<query>&z=16&hl=<lang>&output=embed`.
   It redirects to `/maps/embed?...`, which sends no `X-Frame-Options` and no
-  `frame-ancestors`, so it frames fine. The forms host itself sends no CSP.
+  `frame-ancestors`, so it frames fine.<!-- hosted:strip --> The forms host itself sends no CSP.<!-- /hosted:strip -->
 - **What the query decides.** A bare street address can come back with no pin at all.
   "<Business name>, <street and number>, <city>" pins the business listing, labelled
   with its name. In a frame about 260px tall Google leaves out the place card, which
@@ -721,8 +721,8 @@ fine on the public forms host from form-level code. The rules that made it work:
 - **Size:** a whole React app of 2.1 MB (script plus stylesheet with inlined fonts, carried as
   string literals and injected into the page once) was accepted, served and read back identical
   (2026-11-22); the app drew about 1.15 s after navigation start. Write such a payload
-  ASCII-only (JSON escapes): a character outside the Basic Multilingual Plane came back from the
-  form-code cipher as a lone surrogate. About 54 KB of form JavaScript was the earlier proof. Generate
+  ASCII-only (JSON escapes): a character outside the Basic Multilingual Plane came back from <!-- hosted:strip -->the
+  form-code cipher<!-- /hosted:strip --><!-- hosted:add the stored form code --> as a lone surrogate. About 54 KB of form JavaScript was the earlier proof. Generate
   textures and sprites in code (offscreen canvas, then `getImageData`) instead of embedding images,
   so the whole app stays one file inside `Data.code`.
 - **An app that scrolls the document must release `html` and `body` from the host (verified
@@ -750,10 +750,12 @@ fine on the public forms host from form-level code. The rules that made it work:
   `:where(html.<mounted>) li { list-style-type: inherit }` and
   `:where(html.<mounted>) body :is(p, h1, ..., ul, ol, blockquote) { margin: revert; padding: revert }`
   (`revert` = the browser's default).
+  <!-- hosted:strip -->
 - **Test it in a replica first:** a page with a fake `.form-builder--paragraph`, the installer run
   from a hidden `srcdoc` iframe (the way the renderer runs it), the iframe cloned twice to prove that
   a re-trigger installs nothing twice, and the paragraph's `innerHTML` replaced to prove the
   re-attach. Then open the minted URL headless and check that `.x-mount .<root>` exists.
+  <!-- /hosted:strip -->
 - **Prefix the app's own selectors with its root id (seen 2026-11-23).** A reset written as
   `#app-root button { background: none }` has specificity (1,0,1). It beats every `.component`
   rule (0,1,0), so styled buttons lose their colours and white-on-white text disappears. Write
@@ -764,19 +766,19 @@ fine on the public forms host from form-level code. The rules that made it work:
 
 - Let Sortable move the DOM node, then put the node back in `onEnd` (remove it, then `from.insertBefore(item, from.children[oldIndex])`) and replay the move as a state change. If the node stays where Sortable left it, React and the DOM disagree on the next render.
 - Parent rows with children: one Sortable on the `<table>` with `draggable: 'tbody.group'` (each group is a `<tbody>`), and one per `<tbody>` with `draggable: 'tr.child'`. A parent then moves with its children, and a child moves only among its siblings.
-- Set `forceFallback: true`. Sortable then works with pointer events instead of HTML5 drag, and a test driver reproduces a drag with stepped mouse moves (`page.mouse.move(x, y, steps=20)` between `down` and `up`). Playwright's `drag_and_drop` did not move a native HTML5 Sortable item.
+- Set `forceFallback: true`. Sortable then works with pointer events instead of HTML5 drag<!-- hosted:strip -->, and a test driver reproduces a drag with stepped mouse moves (`page.mouse.move(x, y, steps=20)` between `down` and `up`). Playwright's `drag_and_drop` did not move a native HTML5 Sortable item<!-- /hosted:strip -->.
 
 ## A real-time multiplayer app on saved queries (verified live 2026-11-23)
 
 A two-player turn-based game ran on a public form with no server of its own. The Data Store
-held the state, saved form queries ([`../PROCESIO-FORM-QUERIES-NOTES.md`](../PROCESIO-FORM-QUERIES-NOTES.md))
+held the state, saved form queries<!-- hosted:strip --> ([`../PROCESIO-FORM-QUERIES-NOTES.md`](../PROCESIO-FORM-QUERIES-NOTES.md))<!-- /hosted:strip -->
 were the API, and each browser polled. Each query takes about 100 ms. Polling every 350 ms
 while waiting for the other side, the opponent saw a move 0.35 to 0.95 s after it was made, and
 the player who moved saw it at once (the move is drawn before the write returns). The same shape
 fits anything where people take turns: quizzes, votes, approvals done together, board games.
 
-- **Identity is a token, checked in SQL.** A query on a public form runs as the owner and trusts
-  nothing it is sent. Keep a sessions table (random token -> user key). Every query starts with
+- **Identity is a token, checked in SQL.** <!-- hosted:strip -->A query on a public form runs as the owner and trusts
+  nothing it is sent.<!-- /hosted:strip --><!-- hosted:add Any visitor can run a public form's saved query with any values, so the query must check everything itself. --> Keep a sessions table (random token -> user key). Every query starts with
   `SET @me = (SELECT UserKey FROM <sessions> WHERE Token = @token AND ExpiresAt > UTC_TIMESTAMP() LIMIT 1);`
   and every write carries `@me IS NOT NULL AND <@me owns this row>` in its `WHERE`. A user key the
   browser sends is never trusted. Hash passwords in SQL (`SHA2(CONCAT(salt, @pw), 256)`), with the

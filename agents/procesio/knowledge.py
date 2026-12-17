@@ -107,19 +107,19 @@ TOPICS: dict[str, tuple[str | Path, str]] = {
 CONFIG_DIR = KB_DIR.parents[1] / "tools" / "procesio" / "dto"
 CONFIG_TOPICS: dict[str, tuple[str, str, str]] = {
     "process-config": ("process", "process",
-                       "The shape of the config that process-create and process-edit take: "
+                       "The shape of the config that a create and an edit of a process take: "
                        "the JSON Schema and a config that works"),
     "form-config": ("form", "form",
-                    "The shape of the config that form-create and form-edit take: "
+                    "The shape of the config that a create and an edit of a form take: "
                     "the JSON Schema and a config that works"),
     "webhook-config": ("webhook", "webhook",
-                       "The shape of the config that webhook-create and webhook-edit take: "
+                       "The shape of the config that a create and an edit of a webhook take: "
                        "the JSON Schema and a config that works"),
     "document-config": ("document", "document template",
-                        "The shape of the config that document-create and document-edit take: "
+                        "The shape of the config that a create and an edit of a document template take: "
                         "the JSON Schema and a config that works"),
     "datatype-config": ("datatype", "data model",
-                        "The shape of the config that datatype-create and datatype-edit take: "
+                        "The shape of the config that a create and an edit of a data model take: "
                         "the JSON Schema and a config that works"),
 }
 
@@ -171,8 +171,20 @@ _ALL_EXCLUDED = {t for t in TOPICS if t.startswith(("forms-", "patterns-"))}
 # of schema that only a caller about to write that one object needs.
 
 
+def _path(topic: str) -> Path:
+    filename = TOPICS[topic][0]
+    return filename if isinstance(filename, Path) else KB_DIR / filename
+
+
+def _served(topic: str) -> bool:
+    """False for a topic whose file this installation does not carry. A hosted image leaves
+    out the topics that only make sense on a developer's machine, and a topic that is not
+    there is not offered."""
+    return _path(topic).exists()
+
+
 def topics() -> list[str]:
-    return list(TOPICS.keys()) + list(CONFIG_TOPICS.keys())
+    return [t for t in TOPICS if _served(t)] + list(CONFIG_TOPICS.keys())
 
 
 def _source(path: Path) -> str:
@@ -291,21 +303,35 @@ def load(topic: str) -> dict:
             "source": _source(shape["source"]),
             "content": _config_content(topic, shape),
         }
-    if topic not in TOPICS:
+    if topic not in TOPICS or not _served(topic):
         raise KeyError(
             f"unknown topic: {topic}. Known: {', '.join(topics())}")
-    filename, label = TOPICS[topic]
-    path = filename if isinstance(filename, Path) else KB_DIR / filename
-    if not path.exists():
-        raise FileNotFoundError(f"knowledge file missing: {path}")
+    label = TOPICS[topic][1]
+    path = _path(topic)
     return {
         "topic": topic,
         "label": label,
         "source": _source(path),
-        "content": path.read_text(encoding="utf-8"),
+        "content": _without_hosted_marks(path.read_text(encoding="utf-8")),
     }
+
+
+# A guidance file marks the passages a hosted image leaves out, and the wording that image
+# gets in their place (webplatform/docker/select_image_files.py). Read from the repository,
+# the file is served as it was written: the marks go, the text they surround stays, and the
+# wording for the image is not shown. In an image the build has already applied the marks, so
+# there is nothing here to remove.
+_HOSTED_MARK = re.compile(
+    r"(?m)^[ \t]*<!-- /?hosted:strip -->[ \t]*\n"      # a mark alone on its line, with the line
+    r"|(?ms:^[ \t]*<!-- hosted:add(?:(?!-->).)*-->[ \t]*\n)"
+    r"|<!-- /?hosted:strip -->"
+    r"|(?s:<!-- hosted:add(?:(?!-->).)*-->)")
+
+
+def _without_hosted_marks(text: str) -> str:
+    return _HOSTED_MARK.sub("", text) if "hosted:" in text else text
 
 
 def load_all() -> list[dict]:
     """Every topic that belongs in a `topic=all` answer (see _ALL_EXCLUDED)."""
-    return [load(t) for t in TOPICS if t not in _ALL_EXCLUDED]
+    return [load(t) for t in TOPICS if t not in _ALL_EXCLUDED and _served(t)]

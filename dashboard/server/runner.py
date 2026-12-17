@@ -145,6 +145,17 @@ def _release_uid(uid: int) -> None:
         _uids_in_use.discard(uid)
 
 
+def _isolated_env(proc_env: dict[str, str], home: str) -> dict[str, str]:
+    """The environment of an isolated call. Its private folder is also its file root
+    (tools/_lib/fileroot.py): a path the caller names is read and written inside that folder
+    or refused, so a call run for somebody else cannot open a file of the host, of this
+    server, or of another user's data. A host that made its own root for the call keeps it."""
+    env = {**proc_env, "HOME": home, "TMPDIR": home, "TEMP": home, "TMP": home,
+           "PYTHONDONTWRITEBYTECODE": "1"}
+    env.setdefault("AAT_FILE_ROOT", home)
+    return env
+
+
 def _run_isolated(cmd: list[str], stdin_text: str | None, timeout: float,
                   proc_env: dict[str, str], uids: range, gid: int) -> dict[str, Any]:
     """Run `cmd` as a fresh uid, in its own session, with a private HOME/TMP that is removed after."""
@@ -154,8 +165,7 @@ def _run_isolated(cmd: list[str], stdin_text: str | None, timeout: float,
     try:
         os.chown(home, uid, gid)
         os.chmod(home, 0o700)
-        env = {**proc_env, "HOME": home, "TMPDIR": home, "TEMP": home, "TMP": home,
-               "PYTHONDONTWRITEBYTECODE": "1"}
+        env = _isolated_env(proc_env, home)
         proc = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", errors="replace", cwd=str(PROJECT_ROOT), env=env,

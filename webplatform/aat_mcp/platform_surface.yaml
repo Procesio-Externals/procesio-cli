@@ -733,13 +733,13 @@ tools:
   - name: procesio_create_data_store_from_json
     title: Create a Data Store from JSON
     description: >
-      Create a Data Store whose columns are taken from a JSON sample, or from a URL that
-      returns JSON.
+      Create a Data Store whose columns are taken from a JSON sample: one object, not a
+      list. Pass the JSON itself: nothing here fetches an address.
     target: {tool: procesio, action: datastore-from-json}
     read_only: false
     destructive: false
     args:
-      - {flag: payload, type: object, required: true, description: 'The request: {"name", "description"?, "content": "<raw JSON, or a URL that returns JSON>", "primaryKeyAttributeNames"?: [...]}.'}
+      - {flag: payload, type: object, required: true, description: 'The request: {"name", "description"?, "content": "<one JSON object, as text: a sample row>", "primaryKeyAttributeNames": ["<an attribute of the sample>"]}. At least one primary key is needed.'}
 
   - name: procesio_add_data_store_rows
     title: Add rows to a Data Store
@@ -1122,4 +1122,4 @@ tools:
     args:
       - {flag: section, type: string, description: "Read only these sections: numbers from the outline (3, or 3.2), several separated by commas, or a piece of one heading."}
       - {flag: outline, type: boolean, description: "Return the topic's sections (number, title, size) in place of its content."}
-      - {flag: topic, type: string, required: true, description: "Config shapes (JSON Schema and a working example): process-config, form-config, webhook-config, document-config, datatype-config. Processes: playbook, best-practices, visual-organization, datastore, scheduling, environments, reliability, boundary. Forms: forms (the index), forms-anatomy, forms-process, forms-interaction, forms-code, forms-dom, forms-motion, forms-deploy, forms-redesign, forms-pitfalls. House style: patterns (the index), patterns-processes, patterns-forms, patterns-integrations, patterns-database, patterns-optimizing."}
+      - {flag: topic, type: string, required: true, description: "Config shapes (JSON Schema and a working example): process-config, form-config, webhook-config, document-config, datatype-config. Processes: playbook, best-practices, visual-organization, datastore, scheduling, reliability. Forms: forms (the index), forms-anatomy, forms-process, forms-interaction, forms-code, forms-dom, forms-motion, forms-deploy, forms-redesign, forms-pitfalls. House style: patterns (the index), patterns-processes, patterns-forms, patterns-integrations, patterns-database, patterns-optimizing."}

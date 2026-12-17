@@ -13,20 +13,17 @@ Whether PROCESIO fits a problem, what it costs or how to size it is the `procesi
 
 1. **Workspace.** Call `procesio_list_workspaces`. If there are several and the person did not name one, ask. Then pass its `workspace_id` in every call: without it a call acts in the default workspace.
 2. **What exists.** Find the resource with its list tool and read it before you plan a change. `procesio_read_process` and `procesio_read_form` return readable text and cost the least.
-3. **Guidance.** Load the topics for the task with `procesio_get_guidance`. A large topic answers with its outline first; ask for the sections you need.
+3. **Guidance.** Before you create or replace something from a `config`, load its topic with `procesio_get_guidance`. A large topic answers with its outline first; ask for the sections you need.
 
 | Task | Topics |
 |---|---|
-| Build or change a process | `playbook`, `process-config` |
-| Build or change a form | `forms`, `form-config` |
+| Build or change a process | `process-config` |
+| Build or change a form | `form-config` |
 | Create a webhook | `webhook-config` |
-| Schedule a process | `scheduling` |
-| Store data in PROCESIO | `datastore` |
 | Create a document template | `document-config` |
 | Create a data model | `datatype-config` |
-| Design something larger | `patterns`, `best-practices` |
 
-The shape of a `config` argument is only in those topics. Do not guess property names.
+The shape of a `config` argument is only in those topics. Do not guess property names. The server has no other topics: for a schedule or a Data Store, the tool's own description says what it takes.
 
 ## Build a process
 

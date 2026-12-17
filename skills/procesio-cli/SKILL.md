@@ -27,8 +27,8 @@ Use this skill to **do work against a PROCESIO installation**. It chooses and se
 ## Boundary
 
 - Product fit, pricing, sizing, comparisons, compliance, or automation strategy without a requested platform change: use `procesio-platform-advisor`.
-- Optimize T-SQL itself: use `sql-server-optimizer`. Return here to verify the surrounding process.
-- Author, refactor, or evaluate an Agent Skill: use `agent-skill-engineer`. Repository code, manifests, MCP, CI, and skill integration belong to `procesio-cli-maintainer`.
+- Optimize T-SQL itself: use `sql-server-optimizer`. Return here to verify the surrounding process.<!-- hosted:strip -->
+- Author, refactor, or evaluate an Agent Skill: use `agent-skill-engineer`. Repository code, manifests, MCP, CI, and skill integration belong to `procesio-cli-maintainer`.<!-- /hosted:strip -->
 
 ## Operating workflow
 
@@ -38,7 +38,7 @@ Use this skill to **do work against a PROCESIO installation**. It chooses and se
 4. **Choose the narrowest executor.** Use an agent for a complete methodology and a tool for one explicit operation. Prefer curated actions over generated endpoint wrappers; use raw request only as a documented escape hatch.
 5. **Read current state.** Fetch the resource and any dependency that constrains the change. Save IDs and relevant before-state in the working record.
 6. **Preview the mutation locally.** Inspect the exact payload and intended effect without dispatching it; explain the expected blast radius. A dry-run or validation call is safe only if its installed contract proves no side effects. Creating a draft/disabled resource is still a mutation requiring approval.
-7. **Cross the approval boundary once.** A user request to design or investigate is not permission to mutate. Obtain explicit operator approval of the exact action, target, payload and side-effect budget BEFORE either CLI or MCP execution endpoint. Do not call the unconfirmed MCP path as a preview: inherited argument-insensitive gating can execute a mutation there. The confirmed variant is not the sole gate; both paths require prior approval. Never split one hidden broad mutation across several apparently narrow calls.
+7. **Cross the approval boundary once.** A user request to design or investigate is not permission to mutate. Obtain explicit operator approval of the exact action, target, payload and side-effect budget BEFORE either CLI or MCP execution endpoint.<!-- hosted:strip --> Do not call the unconfirmed MCP path as a preview: inherited argument-insensitive gating can execute a mutation there. The confirmed variant is not the sole gate; both paths require prior approval.<!-- /hosted:strip --> Never split one hidden broad mutation across several apparently narrow calls.
 8. **Execute once, then observe.** Do not retry a write until you know whether the first request committed. Treat timeout and transport loss as unknown outcomes and re-read state.
 9. **Prove the real result.** Re-read the saved resource, run the process, inspect the instance, exercise the browser, query the database, or download the produced file—whichever observes the user's actual outcome.
 10. **Report evidence.** Return the target IDs, action taken, before/after facts, proof performed, and checks that remain manual. A successful HTTP response alone is not completion.
@@ -56,23 +56,24 @@ Load only the playbook that matches the requested outcome:
 | Create, change, validate, run, or audit a process; gate sensitive response acquisition | `references/process-lifecycle.md` |
 | Diagnose a failed, silent, or incorrect process run | `references/process-debugging.md` |
 | Build or change a form and verify it as a user | `references/form-e2e.md` |
-| Embed a form in another web page or application | `references/form-embed.md` |
+| Embed a form in another web page or application | `references/form-embed.md`<!-- hosted:strip --> |
 | Generate, install, test, and improve a custom-action connector | `references/connector-lifecycle.md` |
-| Move resources across workspaces or installations | `references/transport-environments.md` |
+| Move resources across workspaces or installations | `references/transport-environments.md`<!-- /hosted:strip --> |
 | Create or change schedules and webhook triggers | `references/schedules-webhooks.md` |
 | Create documents, run generation, and inspect produced files | `references/documents-files.md` |
-| Change data models or prove native datastore/database/workbook effects, including nullable mappings | `references/data-verification.md` |
-| Configure profiles, workspace scope, credentials, users, or API keys | `references/credentials-admin.md` |
+| Change data models or prove native datastore/database/workbook effects, including nullable mappings | `references/data-verification.md`<!-- hosted:strip --> |
+| Configure profiles, workspace scope, credentials, users, or API keys | `references/credentials-admin.md`<!-- /hosted:strip --> |
 
 ## Discovery and setup
 
-Run repository-root CLI commands from the configured source checkout, not from an installed skill directory. Before any operation, enforce the approved profile, environment, workspace and action scope; examples omit installation-specific selectors, which must be supplied explicitly. Local discovery is not permission for remote reads or execution.
+<!-- hosted:strip -->Run repository-root CLI commands from the configured source checkout, not from an installed skill directory. Before any operation, enforce the approved profile, environment, workspace and action scope; examples omit installation-specific selectors, which must be supplied explicitly. Local discovery is not permission for remote reads or execution.
 
 ```bash
 python scripts/list-tools.py
 python scripts/run-tool.py procesio check-auth
 python scripts/run-tool.py procesio list-processes
 ```
+<!-- /hosted:strip -->
 
 MCP is optional. Inspect the installed schema first: use a narrow `query` and optional `name` on `capabilities` only when supported; otherwise use local CLI help/manifests. Likewise, use `get_skill` with a `resource` field only when that feature exists. Coding agents can read referenced files natively, relative to this skill root; no MCP resource extension or CLI resource flag is required. Load only the needed file.
 
@@ -81,16 +82,21 @@ MCP is optional. Inspect the installed schema first: use a narrow `query` and op
 ### Process lifecycle
 
 Use the `procesio` agent when the work includes building, validating, executing, or auditing a process as one outcome:
+<!-- hosted:add
 
+Its actions: `guidance`, `verify --process-id <id> --run`, `audit --process-id <id>`.
+
+--><!-- hosted:strip -->
 ```bash
 python scripts/run-agent.py procesio guidance
 python scripts/run-agent.py procesio verify --process-id <id> --run --payload '{}'
 python scripts/run-agent.py procesio audit --process-id <id>
 ```
+<!-- /hosted:strip -->
 
 Validation is a prerequisite, not proof of runtime behavior. For a change, verify against the target workspace and a representative input.
 
-Every process created or changed documents itself: its purpose, each action's purpose in it, and titled areas on the canvas once it has more than 3 actions besides Start/Stop. Start any analysis of a process or workspace from that documented intent.
+Every process created or changed documents itself: its purpose, each action's purpose in it, and titled areas on the canvas once it has more than 3 actions besides Start/Stop. Start any analysis of a process or workspace from that documented intent.<!-- hosted:strip -->
 
 ### Connector lifecycle
 
@@ -110,7 +116,7 @@ Do a handful of calls yourself. For larger independent pieces, choose each sub-a
 python scripts/run-tool.py model-router plan --main-model <your model id> --host <claude-code|codex|opencode> --tasks '[{"title": "Find ..."}, {"title": "Implement ..."}]'
 ```
 
-Give every sub-agent a check its result must pass, and move one model up, once, when it fails. Publishing, deleting, activating a process version and any other change people see stay with you. If you reach PROCESIO through an MCP connection in a chat application, that application owns its models: narrow the filters and batch the edits instead.
+Give every sub-agent a check its result must pass, and move one model up, once, when it fails. Publishing, deleting, activating a process version and any other change people see stay with you. If you reach PROCESIO through an MCP connection in a chat application, that application owns its models: narrow the filters and batch the edits instead.<!-- /hosted:strip -->
 
 ### One narrow operation
 
@@ -124,13 +130,13 @@ Use a registered tool action when the requested outcome is one read or one expli
 | Form changed | Re-fetch, publish or open intended URL, exercise relevant controls in a real browser, inspect page/console/network diagnostics |
 | Webhook or schedule changed | Re-fetch saved trigger, invoke or wait in a controlled case, inspect the resulting process instance |
 | Document changed | Run generation and inspect or download the produced artifact, not only the template DTO |
-| Data model or SQL behavior changed | Re-fetch schema and inspect the actual database/result side effect |
+| Data model or SQL behavior changed | Re-fetch schema and inspect the actual database/result side effect<!-- hosted:strip --> |
 | Connector changed | Upload, test the custom action, inspect response mapping and failure behavior |
-| Export/import completed | Inventory the destination resources and verify dependencies, names, IDs, and activation state |
+| Export/import completed | Inventory the destination resources and verify dependencies, names, IDs, and activation state<!-- /hosted:strip --> |
 
 ## Failure recovery
 
-- `check-auth` returns `authenticated: false`: **hard stop**. Do not probe another PROCESIO endpoint or infer success from `mode` or from a `403`. Inspect only local non-secret profile/environment metadata, correct or rotate the credential, then retry `check-auth`.
+- `check-auth` returns `authenticated: false`: **hard stop**. Do not probe another PROCESIO endpoint or infer success from `mode` or from a `403`. <!-- hosted:strip -->Inspect only local non-secret profile/environment metadata, correct or rotate the credential, then retry `check-auth`.<!-- /hosted:strip --><!-- hosted:add Tell the user the sign-in failed and stop. -->
 - `not_found`: re-resolve the resource in the intended workspace; do not substitute a similarly named object silently.
 - `permission_denied` after a successful auth check: inspect workspace scope and role. Do not retry unchanged permissions.
 - timeout or dropped connection after a write: classify as **unknown outcome**, re-read by stable ID or idempotency key, then decide whether a retry is safe.

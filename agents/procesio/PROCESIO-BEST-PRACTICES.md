@@ -1,18 +1,18 @@
 # PROCESIO implementation best practices (distilled)
 
 Agent-scoped guidance: the standards a build must meet, not tool mechanics. The
-agent applies these when designing and reviewing any process, form, or use case.
+agent applies these when designing and reviewing any process, form, or use case.<!-- hosted:strip -->
 
 **Source:** Google Doc "Best practices for implementing with PROCESIO"
 (`docId 1t0nqrVKEJwkuubhiIDpRcXd3OubClmfmmbfav953dZo`, captured 2026-06-25).
 Captured here per Hard rule 6 so the standard survives chat compaction. Re-pull the
-doc if it changes; this is a distillation, the doc is the source of truth.
-Platform tricks: https://docs.procesio.com/platform-tricks
+doc if it changes; this is a distillation, the doc is the source of truth.<!-- /hosted:strip -->
+Platform tricks: https://docs.procesio.com/platform-tricks<!-- hosted:strip -->
 
 The source doc has 6 image-only examples (bad vs good parameter handling; the
 5-Decisional ~2s vs single-Decisional <200ms speed comparison; the JSON-to-Data-Model
 extraction diagram) that carry no alt text and are not reproduced here - open the doc
-for the visuals. The principles they illustrate are captured in sections 2, 9 and 10.
+for the visuals. The principles they illustrate are captured in sections 2, 9 and 10.<!-- /hosted:strip -->
 
 ---
 
@@ -20,8 +20,8 @@ for the visuals. The principles they illustrate are captured in sections 2, 9 an
 
 - One measurable KPI per process (e.g. "reduce onboarding cycle time by 30%").
 - Map as-is -> to-be: triggers, systems, data contracts, SLAs, exceptions.
-- Define RACI early: business owner, builder(s), reviewer/QA, approver, operator.
-  Use the `bpof-expert` skill for process mapping and RACI.
+- Define RACI early: business owner, builder(s), reviewer/QA, approver, operator.<!-- hosted:strip -->
+  Use the `bpof-expert` skill for process mapping and RACI.<!-- /hosted:strip -->
 
 ## 2. Solution design
 
@@ -93,8 +93,8 @@ The DB credential (catalog type **`SQL`**) is now multi-engine: it carries a **s
 type** (`DbClientType` - `MSSQL=1`, `MYSQL=2`), so the same `Execute Query` / `Execute
 Command` actions run against **MySQL** by binding a MySQL-typed DB credential.
 **Redis** shipped as its own credential type + connector. No new action families - pick
-the engine on the credential. Outbound DB hosts are SSRF-guarded by a host blacklist, so
-a private/blacklisted host is rejected at connect time. Bind values as **parameters**,
+the engine on the credential. <!-- hosted:strip -->Outbound DB hosts are SSRF-guarded by a host blacklist, so
+a private/blacklisted host is rejected at connect time.<!-- /hosted:strip --><!-- hosted:add A database host on a private or blocked address is refused when the action connects. --> Bind values as **parameters**,
 never inline - the injection-safe `@param` map is engine-agnostic. **Data Store** (the
 tenant table feature) is separate - see the `datastore` guidance topic; scheduling a
 process on a cron is the `scheduling` topic.
@@ -127,7 +127,7 @@ Use the `sql-server-optimizer` skill for any SQL in a SQL action. Core rules:
   process for work a form cannot do: other systems, documents, emails, approvals, logic over
   several steps. Data the form needs when it opens goes on the form's onLoad event, and a
   dropdown's options come from the same read. The `audit` finding `datastore-read-only` marks
-  a process that only reads a Data Store. Measured on production (2026-11-19, a 200-row store, 50 rows returned, 25 runs each): a saved query answers in a median of 29 ms and a row READ in 33 ms, one call each; the same read through a one-action process takes a median of 266 ms over two calls (publish, then a synchronous launch) and leaves a process instance per click. In the browser the click took about 55-80 ms against 210-290 ms. A real process has more than one action, so the gap only grows.
+  a process that only reads a Data Store. Measured<!-- hosted:strip --> on production<!-- /hosted:strip --> (<!-- hosted:strip -->2026-11-19, <!-- /hosted:strip -->a 200-row store, 50 rows returned, 25 runs each): a saved query answers in a median of 29 ms and a row READ in 33 ms, one call each; the same read through a one-action process takes a median of 266 ms over two calls (publish, then a synchronous launch) and leaves a process instance per click. In the browser the click took about 55-80 ms against 210-290 ms. A real process has more than one action, so the gap only grows.
 - **>=90% of clicks under 1s.** Limit calls to processes (Forms have features that
   avoid most calls). When you must call a process, keep it to a minimum number of
   actions (1 ideal, 3 still ok, 5 bad, >5 really bad) and optimize it for speed
@@ -141,8 +141,8 @@ Use the `sql-server-optimizer` skill for any SQL in a SQL action. Core rules:
 ## 10. Optimize for speed
 
 - Every action costs ~10ms of orchestration, and a Node more: ~45 ms of wall-clock per extra trivial
-  Node (measured 2026-11-30: 1 Node 163 ms vs 6 Nodes ~380 ms per synchronous run), while billing
-  counts a Node as a flat ~4 ms whatever it computes. Some are natively slower (Decisional), some faster
+  Node<!-- hosted:strip --> (measured 2026-11-30: 1 Node 163 ms vs 6 Nodes ~380 ms per synchronous run), while billing
+  counts a Node as a flat ~4 ms whatever it computes<!-- /hosted:strip -->. Some are natively slower (Decisional), some faster
   (numeric Add). An action gets slower when it parses/injects large data, or talks
   to an external system (Call API, SQL, FTP).
 - Levers: reduce action count at all costs; use scripting actions effectively
@@ -167,9 +167,9 @@ When a flow contains a `Call Subprocess` / `Trigger Subprocess`, set the node's 
 (the builder accepts `name` on any action) to describe **what that call does in this flow**,
 or the **called process's name** - whichever reads clearer for the context. Never ship the
 generic "Call Subprocess" label: on a canvas with several subprocess calls they become
-indistinguishable and the flow is unreadable. Examples: `"Citește Contacte proprietari
+indistinguishable and the flow is unreadable. Examples: <!-- hosted:strip -->`"Citește Contacte proprietari
 (read-range)"`, `"Adaugă rândul în Colectare acte (append-row)"`, `"Creează folder Ap.<nr>
-(create-folder)"`. The right name varies by context - pick the one that makes the canvas
+(create-folder)"`<!-- /hosted:strip --><!-- hosted:add `"Read owner contacts (read-range)"`, `"Append the row to the collection sheet (append-row)"`, `"Create the folder (create-folder)"` -->. The right name varies by context - pick the one that makes the canvas
 self-explanatory.
 
 ## Form: pre-fill controls from URL query params (validated live 2026-07-22)
@@ -177,16 +177,16 @@ self-explanatory.
 A published PROCESIO form pre-fills a control from a URL query parameter **whose key
 equals the control's binding `name`**. Open `https://forms.procesio.app/{tinyUrl}?<name>=<value>`
 and the control renders with `<value>`. The match is on the config `name` (field/binding
-name), NOT the DOM `id`/`name` (empty on the rendered input). Unmatched params are ignored.
+name), NOT the DOM `id`/`name` (empty on the rendered input). Unmatched params are ignored.<!-- hosted:strip -->
 Undocumented by PROCESIO, but confirmed live (form with `cod`+`apartament` controls opened
-at `?cod=TEST123&apartament=27` → both pre-filled). Percent-encode a value that holds `&` (`%26`) or `+`
-(`%2B`): from form-runtime v1.35.0 (2026-12-10) it arrives whole, on v1.34.0 it was cut at the `&` and a `+`
-became a space (read in source).
+at `?cod=TEST123&apartament=27` → both pre-filled).<!-- /hosted:strip --> Percent-encode a value that holds `&` (`%26`) or `+`
+(`%2B`)<!-- hosted:strip -->: from form-runtime v1.35.0 (2026-12-10) it arrives whole, on v1.34.0 it was cut at the `&` and a `+`
+became a space (read in source)<!-- /hosted:strip -->.
 
 Use it to **seed a form from a per-record link**: give each record a stable, URL-safe token,
 name a control after the query key, distribute `…?token=<value>`. Then a form event (e.g.
-`on: open → do: process`) can read that seed control and fetch the rest. This is the mechanism
-behind a document-collection form that gives each apartment its own link (`?cod=`).
+`on: open → do: process`) can read that seed control and fetch the rest.<!-- hosted:strip --> This is the mechanism
+behind a document-collection form that gives each apartment its own link (`?cod=`).<!-- /hosted:strip -->
 To make a form public + get the link: `isPrivate:false` + publish, then
 `POST /api/CustomUrl/FormTemplate {Type:3,EntityType:1,EntityId:<formTemplateId>,Url:<slug>}`
 
@@ -203,12 +203,12 @@ piece of text that only the selected option produces, such as the description th
 under the chooser. Two loads settle it; one load proves nothing.
 → `tinyUrl` → `forms.procesio.app/{tinyUrl}`.
 
-## Recipe: a dynamic, TYPED PROCESIO document (AAT_ Company Brief - live)
+## Recipe: a dynamic, TYPED PROCESIO document<!-- hosted:strip --> (AAT_ Company Brief - live)<!-- /hosted:strip -->
 A branded PDF whose repeating table + scalars are filled from a live API call:
 1. **Table rows <- `Call API` -> a typed `list<item>` model.** Point the Call API Response
    Body at e.g. `AAT_GoogleResponse {items: list<AAT_SearchHit>}`; PROCESIO deserializes by
    `jsonProperty`. docMap the doc's `hits` list `<- {var: googleResponse, path:[items_attr]}`.
-   (The Javascript action canNOT build a typed list - see tool PROCESIO-API-NOTES.)
+   (The Javascript action canNOT build a typed list<!-- hosted:strip --> - see tool PROCESIO-API-NOTES<!-- /hosted:strip -->.)
 2. **Scalars** - use the **Node** scripting action (raw output) and map straight onto the doc
    vars; OR with the **Javascript** action route through an envelope model
    `{result:{searchTerm, generatedOn, resultCount, heroImageUrl}}` + docMap `path:[result,
@@ -240,7 +240,7 @@ Resolve via FIELD VALIDITY, not JS `.disabled` toggling:
 
 **Variable TYPES must match EXACTLY for anything that passes between Process / Document /
 Form.** An input's type, an output's type, and a binding's type must be identical, or the
-consumer rejects it. Real failure (AAT_ v2): Send Email "Map attachment" is `List<File>`, so
+consumer rejects it. Real failure<!-- hosted:strip --> (AAT_ v2)<!-- /hosted:strip -->: Send Email "Map attachment" is `List<File>`, so
 Process 3's input was made `List<File>` - but the FORM sends a single `File`, so the form
 **could not START the process** (a silent type mismatch between the form output and the
 process input). Always check the chain: Form control type → process INPUT type → action
@@ -260,9 +260,9 @@ by the caller - the form button's inputMap, the webhook payload, or the run payl
 not mark it Required. Audit the form↔process input map against the process's Required vars.
 
 
-## Creating nodes/actions in a flow via API (WORKS - userpass; verified 2026-07-05)
+## Creating nodes/actions in a flow via API<!-- hosted:strip --> (WORKS - userpass; verified 2026-07-05)<!-- /hosted:strip -->
 
-Adding a NEW node to a flow via `PUT /api/Projects` works with the default userpass `account` profile.
+Adding a NEW node to a flow via `PUT /api/Projects` works<!-- hosted:strip --> with the default userpass `account` profile<!-- /hosted:strip -->.
 No designer UI needed. The one trap: do NOT copy an existing node to make a new one - a copied node
 carries the source flow's stale variable bindings in `customData.configuration`, and the validator then
 throws a diagnostic-free `HTTP 500 "Object reference not set to an instance of an object"`. Instead:
@@ -281,13 +281,13 @@ throws a diagnostic-free `HTTP 500 "Object reference not set to an instance of a
 4. Files from text: a Node cannot return a FileModel (no inline content). Use **`Base64 To File`**
    (actionId 6fad5599; settings Base64 String, File Name -> File output) to turn a base64 string into a
    stored FileModel; then Call API `/media` upload (FORM_DATA `file`=FILE type, `type`=mime).
-5. Validate via `POST /api/Projects/validate` (empty body = valid) before PUT.
+5. Validate via `POST /api/Projects/validate` (empty body = valid) before PUT.<!-- hosted:strip -->
 
 Best path: `tools/procesio/dto/process/builder.py` already builds correct DTOs data-driven from the live
 catalog (`_action_node` = clean template config + values; `_edit` rebuilds a whole flow and PUTs). Prefer
 it for full-flow builds; replicate `_action_node`'s recipe for a surgical single-node insert into a
 fetched (lowercase-keyed) flow. Worked example: added Build VCF (Node) + Base64 To File to Chat Flow/Send
-Export to produce a `.vcf` bulk export (scratchpad build_vcf_flow3.py pattern).
+Export to produce a `.vcf` bulk export (scratchpad build_vcf_flow3.py pattern).<!-- /hosted:strip -->
 
 
 ## Field learnings 2026-07-05 (designer review + real-corpus E2E) - AUTHORITATIVE
@@ -301,19 +301,19 @@ Export to produce a `.vcf` bulk export (scratchpad build_vcf_flow3.py pattern).
    follow the Node with a Decisional `errVar IS_NOT_EMPTY -> error join`; (c) compose the user-facing
    error message from the error vars in one downstream Node (values from the FAILED action are unset - 
    never map them into the notice directly). Proven: 6 silently-dying turns became 6 successes.
-3. **Huge values (base64 media) are NOT an engine limit** (corrected 2026-09-21). A controlled probe through
+3. **Huge values (base64 media) are NOT an engine limit**<!-- hosted:strip --> (corrected 2026-09-21). A controlled probe through
    `/run` carried a 4 MB string intact through a Node `<%N%>` injection, a Decisional `IS_NOT_EMPTY`, the native
    **Length** action (template 057d754a: Input String, Result), Map Data, subprocess maps and SQL parameters, on a
    plain variable and on a data-model attribute alike. The earlier note that 100 KB+ values "materialize as EMPTY"
    in a Node or Decisional was an artefact of the middleware that fed the flow (it capped its own payload), not of
-   PROCESIO. Length is still the cheapest way to test a big value's presence; it is not a workaround.
+   PROCESIO. Length is still the cheapest way to test a big value's presence; it is not a workaround.<!-- /hosted:strip --><!-- hosted:add : a 4 MB string passes intact through a Node, a Decisional, the native **Length** action, Map Data, subprocess maps and SQL parameters. Length is the cheapest test that a big value is present. -->
 4. **For Each via API** (template dbef0804-66a9-4f8f-872c-ece1b89b8fdb, shape `area`): params =
    For Each Item (57b5b1eb…, the per-iteration var) + In List (2d5f230f…) + timeout + 2 ignore
    literals. The FE node has TWO type-0 ports: first -> loop-body entry child, second -> the after-loop
-   node. Children carry `parentId` = FE id; the LAST child ports BACK to the FE (loop-back edge).
+   node. Children carry `parentId` = FE id; the LAST child ports BACK to the FE (loop-back edge).<!-- hosted:strip -->
 5. **Workspace header is mandatory on run/launch**: `ProcesioClient(workspace_id=…)`. Without it,
    `/api/Webhooks/launch` and `run-process` bind LARGE attribute values as EMPTY (looks like an engine
-   bug, is actually your missing header), and admin flows 400/502.
+   bug, is actually your missing header), and admin flows 400/502.<!-- /hosted:strip -->
 6. **WhatsApp bulk contact export**: document sends get the MIME's extension APPENDED by WhatsApp
    (filename `Contacts.vcf` + text/plain ⇒ phone receives `Contacts.vcf.txt`, unimportable). No allowed
    /media MIME maps to .vcf. Correct approach: native `type:"contacts"` messages (array, chunk ~15 per
@@ -323,11 +323,11 @@ Export to produce a `.vcf` bulk export (scratchpad build_vcf_flow3.py pattern).
 ### Validation: trust the designer's Process Errors (2026-07-06, corrected)
 **A 2026-07-05 note wrongly dismissed the designer's Process Errors as stale phantoms. They are REAL
 and block SAVE. Trust them.** There are two layers:
-- **Runtime** - `POST /api/Projects/validate` (the only server validate endpoint): checks
-  `parameters[]`, returns EMPTY when valid. Does NOT catch designer-layer problems - a flow can pass
-  it yet be unsavable.
-- **Designer** - the client-side "Process Errors" panel blocks SAVE; it validates `customData`
-  (designer maps + code chips). No server endpoint exists for it.
+- **Runtime** - `POST /api/Projects/validate`<!-- hosted:strip --> (the only server validate endpoint)<!-- /hosted:strip -->: checks
+  `parameters[]`, returns EMPTY when valid.<!-- hosted:strip --> Does NOT catch designer-layer problems - a flow can pass
+  it yet be unsavable.<!-- /hosted:strip -->
+- **Designer** - the <!-- hosted:strip -->client-side <!-- /hosted:strip -->"Process Errors" panel blocks SAVE; it validates `customData`
+  (designer maps + code chips).<!-- hosted:strip --> No server endpoint exists for it.<!-- /hosted:strip -->
 - **Replicate the designer check offline with `procesio flow-lint --id <flow> --workspace-id <ws>`**
   (a Node binding an error-scope/undeclared variable in code; a required subprocess input left
   unmapped or with a dead source in the `customData` process-inputs map). Never call a flow "done"

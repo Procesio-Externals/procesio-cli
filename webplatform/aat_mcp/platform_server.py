@@ -204,9 +204,35 @@ def _failure_hint(spec: dict, declaration: dict | None = None) -> str:
             f"{guidance_tool(declaration)}, then call this tool again. Do not guess property names.")
 
 
+def _rules():
+    """The rules a call obeys wherever it is served (public_surface.yaml, applied by
+    public_server.py). Imported when first needed: that module is built on this one."""
+    import public_server
+    return public_server
+
+
 def call_typed(name: str, arguments: dict | None) -> tuple[dict, bool]:
-    """Run one named tool. Returns (payload, is_error). Never raises."""
-    return call_declared(_BY_NAME[name], arguments, declaration=SURFACE,
+    """Run one named tool. Returns (payload, is_error). Never raises.
+
+    The argument rules of the public server hold here too: an id is an id, a value the
+    platform could fetch as an address is JSON text, a config has no key the builder writes
+    through unchecked, and no value names a file. The model that calls this surface is driven
+    by what a user types and by what it reads in a workspace, so its arguments are no more
+    trusted than a chat client's. The guidance topics stay open."""
+    rules = _rules()
+    spec = _BY_NAME[name]
+    refused = rules.refused_before_run(spec, arguments, public=False)
+    if refused is not None:
+        return refused
+    payload, is_error = _call_checked(spec, arguments)
+    if isinstance(payload, dict):
+        payload = (rules.guidance_for_the_platform(payload) if rules._is_guidance(spec)
+                   else rules.answer_for_the_platform(payload))
+    return payload, is_error
+
+
+def _call_checked(spec: dict, arguments: dict | None) -> tuple[dict, bool]:
+    return call_declared(spec, arguments, declaration=SURFACE,
                          max_bytes=MAX_RESPONSE_BYTES)
 
 
@@ -265,13 +291,71 @@ def call_declared(spec: dict, arguments: dict | None, *, declaration: dict,
     return {**stated, **surface.cap(res, spec, max_bytes)}, False
 
 
+# An action generated from an endpoint is named after its HTTP method. One that starts with
+# these replaces what the platform holds with what the call sends: a permission set, a
+# workspace, a subscription. The reversibility gate reads English verbs and does not know
+# them. They are judged here and not in the gate, because the gate also serves a developer
+# who runs the server for themself, and that developer's calls stay as they are.
+_OVERWRITING_METHODS = ("put-", "patch-")
+
+
+def _overwrites(action) -> bool:
+    return isinstance(action, str) and action.lower().startswith(_OVERWRITING_METHODS)
+
+
+def _overwrite_needs_approval(kind: str, arguments: dict) -> dict:
+    """The answer server.py gives for an irreversible action on the tool that runs without
+    approval, for an action that overwrites."""
+    target, action = arguments.get(kind), arguments.get("action")
+    bridge.metrics.refusal("approval_required")
+    bridge.log_refusal("approval_required", target, action,
+                       "an overwriting action was called on the tool that runs without approval")
+    return {"approval_required": {
+        kind: target, "action": action, "verb": action.split("-", 1)[0],
+        "blast_class": "data-overwrite",
+        "reason": f"'{action}' sends a whole object to the platform, which replaces the one it holds",
+        "next": (f"This action overwrites data. To proceed, call run_{kind}_confirmed with the "
+                 f"same arguments - the operator will be asked to approve it."),
+    }}
+
+
+_GENERIC_RUNNERS = {"run_tool": "tool", "run_tool_confirmed": "tool",
+                    "run_agent": "agent", "run_agent_confirmed": "agent"}
+
+
+def call_generic(name: str, arguments: dict | None) -> tuple[dict, bool]:
+    """One call of a generic tool of server.py, under the rules the public server keeps for
+    them (`generic` in public_surface.yaml): no credential action or route, the raw request
+    action only with the methods listed, no action or argument that works with a file on this
+    machine, no argument the action does not declare. An irreversible action is not judged
+    here: server.py sends it through approval. The approved tools obey the same rules, because
+    an approval says the user agreed to the change, not that the call may read a secret or a
+    file."""
+    arguments = arguments if isinstance(arguments, dict) else {}
+    rules = _rules()
+    kind = _GENERIC_RUNNERS.get(name)
+    if kind is not None:
+        refused = rules.refusal(kind, arguments.get(kind), arguments.get("action"),
+                                arguments.get("args"), irreversible_gate=False)
+        if refused is not None:
+            return refused
+        if not name.endswith("_confirmed") and _overwrites(arguments.get("action")):
+            return _overwrite_needs_approval(kind, arguments), False
+    payload, is_error = server._call_tool(name, arguments)
+    if name == "capabilities" and not is_error:
+        payload = rules.scrub_capabilities(payload, irreversible=False)
+        if "refused" in payload:
+            return payload, True
+    return payload, is_error
+
+
 def call_tool(name: str, arguments: dict) -> tuple[dict, bool]:
     """Dispatch one `tools/call` for the mode being served."""
     served = MODE
     if served != GENERIC and name in _BY_NAME:
         return call_typed(name, arguments)
     if served != TYPED:
-        return server._call_tool(name, arguments)
+        return call_generic(name, arguments)
     return {"error": f"unknown tool: {name}"}, True
 
 

@@ -37,7 +37,7 @@ Do not equate one parallel slot with one EE. Convert to an EE lower bound only w
 
 Example (hypothetical, not a PROCESIO limit): 10,000 executions in one hour, each with 2 compute seconds and 20 occupied seconds, require 20,000 compute-seconds and 200,000 slot-seconds (55.6 average occupied slots). A sustained busy interval of 5 arrivals/second suggests 100 occupied slots; a 1.25 safety factor gives 125 planned slots. Only if 10 slots/EE is independently verified does this yield a slot-based lower bound of 13 EEs, still subject to the other constraints and load proof.
 
-Show low/base/high scenarios, input sources, units and uncertainty. Never substitute this illustrative slot count for a product or commercial guarantee.
+Show low/base/high scenarios, input sources, units and uncertainty. Never substitute this illustrative slot count for a product or commercial guarantee.<!-- hosted:strip -->
 
 ## Offline arithmetic helper
 
@@ -54,7 +54,7 @@ Run `python <skill-root>/scripts/estimate_capacity.py --input <measurement.json>
 }
 ```
 
-All rates/durations use seconds. Counts are nonnegative integers; available time is positive; the safety factor is at least one. Missing occupancy, Boolean/nonfinite numbers and unknown fields fail closed. Add optional `verified_slots_per_ee` (positive integer) together with a nonempty `capacity_source` only when that assumption has an attributable basis. The helper does not verify the source and never supplies a default product limit. Without capacity, its EE lower bound is null. Output is one JSON object, exit 0 on success or an error envelope and exit 1 for invalid data. Run low/base/high scenarios separately; it is not a queue simulator, multi-class planner, deployment tool or SLA proof.
+All rates/durations use seconds. Counts are nonnegative integers; available time is positive; the safety factor is at least one. Missing occupancy, Boolean/nonfinite numbers and unknown fields fail closed. Add optional `verified_slots_per_ee` (positive integer) together with a nonempty `capacity_source` only when that assumption has an attributable basis. The helper does not verify the source and never supplies a default product limit. Without capacity, its EE lower bound is null. Output is one JSON object, exit 0 on success or an error envelope and exit 1 for invalid data. Run low/base/high scenarios separately; it is not a queue simulator, multi-class planner, deployment tool or SLA proof.<!-- /hosted:strip -->
 
 ## Commercial comparison
 

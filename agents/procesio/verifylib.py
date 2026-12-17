@@ -216,7 +216,7 @@ def verify_process(invoke: Callable, process_id: str, *, profile: str | None = N
                                  {"code": e.code, "message": e.message}))
     else:
         checks.append(_check("run-instance", "run", "skip",
-                             {"reason": "not run; pass --run to execute the process"}))
+                             {"reason": "not run; ask for a run to execute the process"}))
 
     # practice findings (non-gating) + verdict ---------------------------------
     full = audit.audit_process(flow)

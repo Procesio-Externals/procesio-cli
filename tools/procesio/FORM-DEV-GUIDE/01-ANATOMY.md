@@ -20,14 +20,14 @@ PATCH /api/FormTemplate/{id}?state=   -> publish/unpublish
 `{id, name, isPrivate, type, status, state, assignees, customUrl, data}`; the PUT
 wants `{Id, Name, IsPrivate, Type, Status, State, Assignees, CustomUrl, Data}`.
 Map explicitly - echoing back an unexpected extra field from the GET is how a PUT
-starts failing for reasons nobody can see. The canonical map lives in
-`handlers/form_code.py::_PUT_KEYS`.
+starts failing for reasons nobody can see.<!-- hosted:strip --> The canonical map lives in
+`handlers/form_code.py::_PUT_KEYS`.<!-- /hosted:strip -->
 
 **The PUT replaces the whole template.** A top-level field the PUT leaves out is
 cleared, not kept: omitting `Data` empties the design, `Assignees` drops the
 assignees, `IsPrivate` makes a private form public. Newer builds also return
-`queries` (the form's saved Data Store queries, run by id from form events); they
-are echoed through `_OPTIONAL_PUT_KEYS` only when the GET returns them, so a
+`queries` (the form's saved Data Store queries, run by id from form events); <!-- hosted:strip -->they
+are echoed through `_OPTIONAL_PUT_KEYS` only<!-- /hosted:strip --><!-- hosted:add they are sent back only --> when the GET returns them, so a
 surgical save keeps them and an older build receives nothing new.
 
 `Status = 1` (PUBLISHED) + `State = true` publishes. A `CustomUrl` gives the form
@@ -72,8 +72,8 @@ top-level entry in one flat array and points at its parent:
 
 - **`section`** decides where in the shell it renders. `heading` defaults to
   `header`, `button` to `footer`, everything else to `body`.
-- **`type`** must be one of the known control types. The full list is the file
-  names in `dto/form/elements/*.json`:
+- **`type`** must be one of the known control types. <!-- hosted:strip -->The full list is the file
+  names in `dto/form/elements/*.json`:<!-- /hosted:strip --><!-- hosted:add The full list: -->
 
   `approval, assignee, button, chart, chat, checkbox, column, columns,
   datetime-input, divider, dropdown, dynamic-table-row, file-upload, file-viewer,
@@ -81,9 +81,9 @@ top-level entry in one flat array and points at its parent:
   select, side-panel, signature-pad, static-table-row, step, stepper, tab, table,
   tabs, textarea`
 
-  Each of those `.json` files is a **captured golden**: a real element of that type
+  <!-- hosted:add Every type has a reference element with every config present and valid, and the build tools start from it. --><!-- hosted:strip -->Each of those `.json` files is a **captured golden**: a real element of that type
   with every config present and valid. Building a new element = clone the golden,
-  assign fresh ids, override the semantic configs. Never hand-author an element
+  assign fresh ids, override the semantic configs.<!-- /hosted:strip --> Never hand-author an element
   from scratch - you will omit a config the renderer silently depends on.
 
 ### Layout containers
@@ -126,7 +126,7 @@ set:
 
 ### `visible` is NOT a hide
 
-`Element.component.vue` renders under `v-if`. Setting `visible: false` **removes
+<!-- hosted:add The renderer draws every element under `v-if`. --><!-- hosted:strip -->`Element.component.vue` renders under `v-if`.<!-- /hosted:strip --> Setting `visible: false` **removes
 the node from the DOM** - it is not hidden, it is destroyed. Consequences run
 through this whole guide: entrance animations re-fire on every step change (good),
 exit transitions are impossible (the node is already gone), and any state you
@@ -175,15 +175,15 @@ Each trigger has its own config key whose value is `{debounce, events: [...]}`:
 
 **A fresh element carries the key with a `null` value.** That is what "no handler"
 looks like - it is not an error and not a missing field. The runtime also accepts a bare
-list of events as the value (`trigger.ts::getTriggersDataByKey` wraps it with the default
-debounce); `form-get-element-events` reads both shapes, and `form-set-element-event`
+list of events as the value (<!-- hosted:strip -->`trigger.ts::getTriggersDataByKey` wraps it with the default
+debounce<!-- /hosted:strip --><!-- hosted:add it is wrapped with the default debounce -->); `form-get-element-events` reads both shapes, and `form-set-element-event`
 writes `{debounce, events}`.
 
 **Older forms really do carry the bare list, so every reader must accept both shapes.** In a
 workspace with forms built over several platform versions, the older ones stored every element
 event as a bare list. A reader that only looks for `value.events` sees those forms as having no
-element events at all, without any error: `form-digest` did exactly that until it was fixed, and
-one form with ten RUN_PROCESS buttons read as having none. When you count, map or strip a
+element events at all, without any error<!-- hosted:strip -->: `form-digest` did exactly that until it was fixed, and
+one form with ten RUN_PROCESS buttons read as having none.<!-- /hosted:strip --><!-- hosted:add . --> When you count, map or strip a
 form's process calls (a duplicate that must call nothing, an audit), read both shapes, and check
 the result with a plain search for `"RUN_PROCESS"` in the DTO.
 
@@ -207,11 +207,11 @@ the result with a plain search for `"RUN_PROCESS"` in the DTO.
 | messagesfetch / messagesent | `onMessagesFetchEvents` / `onMessageSentEvents` | `CHAT_MESSAGES_FETCH` / `CHAT_MESSAGE_SENT` |
 | signed / declined / completed (document-signing) | `onSignedEvents` / `onDeclinedEvents` / `onCompletedEvents` | `SIGNING_SIGNED` / `SIGNING_DECLINED` / `SIGNING_COMPLETED` |
 
-Source of truth: `dto/form/builder.py::_EVENT_KEY` / `_EVENT_TYPE`, verified against
+<!-- hosted:add A wrong event type saves without an error and simply never fires. --><!-- hosted:strip -->Source of truth: `dto/form/builder.py::_EVENT_KEY` / `_EVENT_TYPE`, verified against
 the renderer's `trigger.ts` `TriggerKey` enum and `FieldEvents.component.vue`.
 **Never re-derive this table in new code** - import the builder's maps, as
 `handlers/form_events.py` does. A wrong event type is silently accepted by the API
-and simply never fires.
+and simply never fires.<!-- /hosted:strip -->
 
 ### Event actions
 

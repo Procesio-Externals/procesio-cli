@@ -1,9 +1,9 @@
 # PROCESIO visual organization & build patterns (agent guidance)
 
 How to lay out a process so a human can read it, and the build patterns that recur in
-production. Agent-scoped: these are standards a build should meet, not tool mechanics.
+production. Agent-scoped: these are standards a build should meet, not tool mechanics.<!-- hosted:strip -->
 The DTO shapes behind every claim are in `tools/procesio/PROCESIO-RESOURCE-MODEL-NOTES.md`;
-the deterministic re-layout engine is `tools/procesio/layout/` (README there).
+the deterministic re-layout engine is `tools/procesio/layout/` (README there).<!-- /hosted:strip -->
 Additive to [PROCESIO-BEST-PRACTICES.md](PROCESIO-BEST-PRACTICES.md) (§2 modularize,
 §10 speed) - it does not replace anything there.
 
@@ -75,7 +75,7 @@ The actions that carry most real systems, and the shapes they form:
   the fast path is a typed Data Model read directly (best-practices §10). Reserve the
   extract family for genuinely dynamic shapes.
 - **Script to do more per node.** A `Node` script often replaces a chain of primitives
-  (and `Node` returns raw, typed output; `Javascript` wraps `{result}` - see API notes).
+  (and `Node` returns raw, typed output; `Javascript` wraps `{result}`<!-- hosted:strip --> - see API notes<!-- /hosted:strip -->).
   Fewer nodes = faster + more readable.
 - **Throw on purpose.** `Throw` raises a controlled error into the error port - use it to
   fail loudly on a business-rule violation instead of letting bad data flow on.
@@ -84,7 +84,8 @@ The actions that carry most real systems, and the shapes they form:
 
 ## 5. Forms: design for the user, route approvals cleanly
 
-(DTO detail in the resource-model note; here the standards.)
+<!-- hosted:strip -->
+(DTO detail in the resource-model note; here the standards.)<!-- /hosted:strip -->
 
 - **Calls to processes are the expensive part of a form.** A control's `RUN_PROCESS`
   event should call a process of 1-3 actions, optimized for speed (best-practices §9).
@@ -114,8 +115,8 @@ The actions that carry most real systems, and the shapes they form:
   raise `RUN_DATA_STORE_OPERATION` (READ/ADD/UPDATE/DELETE) straight against a data store,
   with input/output maps and (for every op except ADD) filters, or QUERY to run one of the
   form's saved SQL queries. Use it, not a process, whenever the form only reads or writes
-  Data Store rows: one call instead of a process run, about 9x faster in a production
-  measurement. See the `datastore` topic.
+  Data Store rows: one call instead of a process run, about 9x faster<!-- hosted:strip --> in a production
+  measurement<!-- /hosted:strip -->. See the `datastore` topic.
 
 ## 6. Shapes in the Process Designer: AREAS that name groups of actions
 
@@ -140,21 +141,21 @@ answer. Keep each area's actions consecutive in the flow and its text to one sen
 a long text wraps over the row above and the tool warns (`AREA_TEXT_LONG`). An area drawn
 as more than 2 rectangles (`AREA_FRAGMENTED`) means its actions are scattered: a typical
 case is a Decisional's one-action default branch placed far from the Decisional; give that
-branch its own area or join it to the area it leads into. Check the result with
-`process-screenshot`, not just the stored coordinates.
+branch its own area or join it to the area it leads into.<!-- hosted:strip --> Check the result with
+`process-screenshot`, not just the stored coordinates.<!-- /hosted:strip -->
 
 ## 7. When you build or re-organize a process
 
 - After building programmatically, the node positions the builder emits are functional
   but not tidy. Run the layout tool to make the diagram readable before handover - 
-  deterministic, so it won't fight a future edit:
+  deterministic, so it won't fight a future edit<!-- hosted:strip -->:
   `python scripts/run-tool.py procesio layout-flow --in <export.procesio> --out <tidy.procesio>`
-  (changes only positions; re-imports cleanly). `inspect-flow` gives a structural summary
+  (changes only positions; re-imports cleanly)<!-- /hosted:strip -->. `inspect-flow` gives a structural summary
   (counts, families, branches, smells); `read-flow-graph` gives the raw node/edge model.
 - Until then, if you place nodes by hand, follow §2: left-to-right by level, center
   children, error ports below, and a `Join` only where branches truly reunite.
 - Verify the diagram communicates: open it and check a stranger could narrate the flow.
-  That check is part of "done" (playbook §C/§E spirit - verified behavior + handover).
+  That check is part of "done" (playbook §C/§E spirit - verified behavior + handover).<!-- hosted:strip -->
 
 
 ## Layout engine upgrade 2026-07-05 (brief: "fix the tool so it layouts right")
@@ -188,4 +189,4 @@ LEGACY engine remains the default (ELK is opt-in backup via LAYOUT_ENGINE=elk).
    setting must hold the GUID-reference form (variableId[.attributeId]), NOT the runtime `<%N%>`
    form - the designer renders `<%N%>` literally and the variable picker breaks. Convert with
    the param's variable map (flowpatch `_config_value_from_param` pattern). Synced on 9 authored
-   Nodes across v2/HCT/SendExport/PEC.
+   Nodes across v2/HCT/SendExport/PEC.<!-- /hosted:strip -->

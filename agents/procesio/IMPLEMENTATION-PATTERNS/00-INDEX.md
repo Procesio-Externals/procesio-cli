@@ -1,9 +1,9 @@
 # Implementation patterns: how this team builds in PROCESIO
 
-These patterns were distilled from a full audit of a production workspace: 9 forms, 91 processes and a
+These patterns <!-- hosted:strip -->were distilled from a full audit of a production workspace: 9 forms, 91 processes and a
 SQL Server database with 51 tables and 23 stored procedures. That workspace covers form-driven request
 intake, agent review, LLM document extraction, ERP integration, SFTP archiving and multi-party
-e-signing. Every client-specific value has been removed. What remains is the **house style**: the
+e-signing. Every client-specific value has been removed. What remains is<!-- /hosted:strip --><!-- hosted:add are --> the **house style**: the
 techniques this team actually uses, stated so a builder in any workspace can apply them.
 
 The best-practices and playbook docs say what good looks like. These docs show how we build it here.
@@ -22,9 +22,9 @@ marks whether it is **NEW**, **REFINES** an existing rule, or **CONFIRMS** one.
 
 Treat these as the house rules going forward:
 
-- **Never paste a process variable into SQL text** (`N'{{v}}'`). Bind parameters instead (`sql-parameterize`).
+- **Never paste a process variable into SQL text** (`N'{{v}}'`). Bind parameters instead (`sql-parameterize`).<!-- hosted:strip -->
   In the audited workspace almost every SQL node pasted values. A single apostrophe broke the save, and a
-  token from a public URL reached the database unfiltered.
+  token from a public URL reached the database unfiltered.<!-- /hosted:strip -->
 - **Hiding a section is not access control.** A public form that loads data on FORM_LOAD has already sent
   that data to the browser.
 - **Wire error ports on every integration node** (HTTP, SFTP, SQL, LLM). An integration with no error port
@@ -32,7 +32,7 @@ Treat these as the house rules going forward:
 - **Keep secrets in credentials, never in application tables.**
 - **When a later event in the same click chain needs a process's outputs, run that process with `syncRun`.**
 - **Fix a JS runtime at one version on every element that installs it.** If each element carries a
-  different version, every one of them installs a fresh copy and the listeners pile up.
+  different version, every one of them installs a fresh copy and the listeners pile up.<!-- hosted:strip -->
 
 ## Workspace-specific knowledge (user data, not here)
 
@@ -58,4 +58,4 @@ To audit a new workspace, reproduce the folder with these steps:
 2. `flow-digest --in raw/processes --out processes --names names.json`.
 3. `form-digest --in raw/forms --processes raw/processes --out forms`.
 4. `sqlserver schema-extract --profile <p> --out db-schema`.
-5. Read and curate the results into `knowledge/`.
+5. Read and curate the results into `knowledge/`.<!-- /hosted:strip -->

@@ -180,6 +180,17 @@ def _edit(client, resource_id, config, ctx):
     return client.get(f"/api/DocumentTemplate/{resource_id}")
 
 
+def _removals(client, resource_id, config: dict, _dto, _ctx) -> dict:
+    """The variables the live template has and the config leaves out."""
+    current = client.get(f"/api/DocumentTemplate/{resource_id}")
+    if isinstance(current, dict) and isinstance(current.get("result"), dict):
+        current = current["result"]
+    want = {str(v.get("name") or "") for v in config.get("variables") or []}
+    live = [v.get("name") for v in (current or {}).get("variables") or []
+            if isinstance(v, dict) and v.get("name")]
+    return {"variable(s)": [n for n in live if n not in want]}
+
+
 COMPONENT = Component(
     name="document",
     description="PROCESIO document template: HTML body with <%placeholder%> variables.",
@@ -190,4 +201,5 @@ COMPONENT = Component(
     extract_id=_extract_id,
     prepare_ctx=prepare_ctx,
     edit=_edit,
+    removals=_removals,
 )

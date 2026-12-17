@@ -1,6 +1,6 @@
 # Capability map
 
-This map is intentionally stable and high-level. Discover exact current operations through the repository registry rather than copying a volatile action count into prose.
+This map is intentionally stable and high-level.
 
 | Area | Typical outcome | How to verify |
 |---|---|---|

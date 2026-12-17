@@ -27,10 +27,14 @@ A `RUN_PROCESS` event on a control's trigger ([01](01-ANATOMY.md) §6):
 **`syncRun: true` holds the line open** until the process finishes - verified live
 across a multi-second external API call.
 
+<!-- hosted:strip -->
 **Pinned versions (2026-12-15).** The public form host runs form-runtime v1.35.0, which pins ui-builder
 1.52.0; the designer's form preview (user-playground v1.119.0) pins ui-builder 0.203.0. Timing and
 ordering therefore follow the host, and the preview can differ from it.
+<!-- /hosted:strip -->
+<!-- hosted:add Timing and ordering follow the public form host; the designer's preview can differ from it. -->
 
+<!-- hosted:strip -->
 **After-submit events and the thank-you message: coming with form-runtime v1.36 (ui-builder 1.53.0), not on
 production yet (read in source, release candidate).** Today the form fires its `FORM_AFTER_SUBMIT` events
 (and an approval element's after-approve / after-reject events) when it shows the message, without waiting.
@@ -40,9 +44,11 @@ then shows the message and posts the embed `submit` event. An event chain waits 
 synchronous process holds the message until it ends. While a submit is under way the page asks before it is
 left and a banner asks the visitor to keep the page open. A form that relies on an after-submit event
 finishing after the thank-you shows will change order. Re-read this note when v1.36 reaches the public host.
+<!-- /hosted:strip -->
+<!-- hosted:add A form fires its `FORM_AFTER_SUBMIT` events (and an approval element's after-approve / after-reject events) when it shows the message, without waiting for them. -->
 
-**`syncRun: false` launches without waiting, but the chain still waits for the result**
-(measured 2026-11-30 on forms.procesio.app, form-runtime 1.34.0: a click chain of async RUN_PROCESS (a 6 s Node) -> MAP reading its output -> script stamping the time, twice). The launch answered in about 75 ms; the MAP and the script ran only
+**`syncRun: false` launches without waiting, but the chain still waits for the <!-- hosted:strip -->result**
+(measured 2026-11-30 on forms.procesio.app, form-runtime 1.34.0: a click chain of async RUN_PROCESS (a 6 s Node) -> MAP reading its output -> script stamping the time, twice)<!-- /hosted:strip --><!-- hosted:add result** (measured with a 6 s process) -->. The launch answered in about 75 ms; the MAP and the script ran only
 at about 6.6 s, right after the runtime's one `GET .../variables` read, and both saw the output;
 the `outputMap` populated. A second button clicked 1.5 s into the run was `disabled`: the form
 stays locked through an async run exactly as through a sync one. So async changes only how the
@@ -85,8 +91,8 @@ Four rules, each learned the hard way:
    the whole object into a single text field - the classic `[object Object]`
    in every field.
 
-**`isList`, as the designer writes it** (counted over every designer-written row in the
-reference exports, 2026-11): on the process side it is the process variable's own `isList`;
+**`isList`, as the designer writes it**<!-- hosted:strip --> (counted over every designer-written row in the
+reference exports, 2026-11)<!-- /hosted:strip -->: on the process side it is the process variable's own `isList`;
 on the form side of a value path it is `false`, even when the field holds a list (a multiple
 select's value, a dynamic row's source). Only a form VARIABLE on the right (one segment,
 `path: {}`) carries `isList: true` when it is a list.
@@ -113,6 +119,7 @@ with `FIELDS_NS = 11223344-5566-7788-99aa-aabbccddeeff` (constant on every form)
 element's event config, resolves variable names to guids, and fails loudly *before
 writing anything* if a name is unknown.
 
+<!-- hosted:strip -->
 ```bash
 python scripts/run-tool.py procesio form-set-element-event \
   --id <form-id> --element <element-name-or-id> \
@@ -125,6 +132,8 @@ Drop `--dry-run` to write. Inspect what is currently wired with:
 ```bash
 python scripts/run-tool.py procesio form-get-element-events --id <form-id> --element <name>
 ```
+<!-- /hosted:strip -->
+<!-- hosted:add Use `form-set-element-event` with the form, the element, `on: input`, `action: RUN_PROCESS`, replace, and the event config; do a dry run first. Read what is wired with `form-get-element-events`. -->
 
 Because it resolves names, `event.json` can be written readably:
 
@@ -147,20 +156,20 @@ Measured on a public form: a 300 ms wait, with or without a blur, sent the stale
 11 of 11 got the new one. So write, wait about 560 ms, then click.
 Serialise these calls (one queue), or two writes interleave and each click sends the other's
 value. The click works on a button that is off screen. A process round trip from click to
-the output landing in the field took 0.7 to 1.0 s for a small Node-only flow. It is two
+the output landing in the field took 0.7 to 1.0 s for a small Node-only flow. It is <!-- hosted:strip -->two
 sequential requests: `POST /api/formProcess/{formId}/{processId}/publish` (creates the instance,
-~300-470 ms) then `POST /api/formProcess/{formId}/{instanceId}/launch?runSynchronous=true`
+~300-470 ms) then `POST /api/formProcess/{formId}/{instanceId}/launch?runSynchronous=true`<!-- /hosted:strip --><!-- hosted:add two sequential requests, a publish (~300-470 ms) then a launch -->
 (~670-800 ms for ~260 ms of execution), so roughly 1.1-1.2 s per call whatever the flow does. A
 Node action costs ~56-85 ms of execution each (re-measured 2026-11-30: ~45 ms per extra trivial
-Node, 1 Node 163 ms vs 6 Nodes ~380 ms per synchronous run; billing counts a Node as a flat ~4 ms
-whatever it does, see PROCESIO-API-NOTES "What the meter actually counts") and a Query Store
+Node, 1 Node 163 ms vs 6 Nodes ~380 ms per synchronous run<!-- hosted:strip -->; billing counts a Node as a flat ~4 ms
+whatever it does, see PROCESIO-API-NOTES "What the meter actually counts"<!-- /hosted:strip -->) and a Query Store
 ~16 ms: keep form-facing flows to
 few Nodes (pass one JSON value into SQL and unpack it with `JSON_EXTRACT` rather than one Node
 per column). For a live
 "N results" count while the visitor is still choosing, filter a cached copy in the browser
 and keep the process for the authoritative search and the logging.
 
-**Measured again on production, 2026-11-22** (a private form, a two-action process: one Query
+**Measured again<!-- hosted:strip --> on production, 2026-11-22<!-- /hosted:strip -->** (a private form, a two-action process: one Query
 Store and one Node): click to the output landing in the field about 375 ms (p90 410 ms), so a
 script-driven call including the 560 ms debounce wait takes about 1.0 s. Five signed-in sessions
 calling at the same time: p50 1.0 s, p90 1.1 s. The host form may be hidden with
@@ -187,23 +196,26 @@ viewer's id from the instance tree (`instance.currentUser.id`); the renderer fil
 session at publish. Write the name path as the row's form side (`{"to": "<process input>",
 "from": "instance.currentUser.id"}` in a `form-create` / `form-edit` config, or the row's
 `right` in `form-set-element-event`): all three turn it into the id path the renderer reads,
-`<data-model root>.<instance id>.<currentUser id>.<id id>`, the same ids on every form. Until
+`<data-model root>.<instance id>.<currentUser id>.<id id>`, the same ids on every form. <!-- hosted:strip -->Until
 2026-11-22 `form-create` / `form-edit` resolved only field names, the API accepted the words,
 and the process received the literal text `instance.currentUser.id` (seen on production). So a
-form saved by an older tool may still carry the words: check the row (a resolved one starts with
+form saved by an older tool may still carry the words<!-- /hosted:strip --><!-- hosted:add A form saved by an older tool may still carry the words, and the process then receives the literal text `instance.currentUser.id` -->: check the row (a resolved one starts with
 the form's data-model root id), and a `form-edit` of that form, or a re-wire through
 `form-set-element-event`, writes the id path. A misspelled attribute is refused at build with
 the names that exist.
 
+<!-- hosted:strip -->
 **Test the wiring through the form, not only the process:** `run-form-with-files --form-id <form>
 --process-id <process> --payload '{...}' [--file VAR=PATH]` publishes, uploads and launches through
 the same FormProcess routes a browser uses, and returns the outputs as `variable`. Every one of
 those calls is scoped by the `formTemplateWorkspaceId` header, which must be the FORM's
 workspace: the action reads it from the form (all zeros for a personal workspace) unless
 `--workspace-id` is given, and says which under `workspace_source`.
+<!-- /hosted:strip -->
 
 ## 3c. The wire, request by request (measured on the forms host, 2026-10-22)
 
+<!-- hosted:strip -->
 What a RUN_PROCESS sends, for a runtime that has to follow one run among several:
 
 | request | carries |
@@ -216,7 +228,10 @@ So tie a run to its process by the launch request BODY (`flowTemplateId`) and re
 id from the launch URL; `/variables` carries both ids. A required process input whose form side
 is empty is refused at publish: `HTTP 400 statusCode 373 "Missing required input for variables:
 <name>"`, nothing launches.
+<!-- /hosted:strip -->
+<!-- hosted:add A runtime that follows one run among several ties it to its process by the `flowTemplateId` in the launch request body. A result is final at status 50 (finished) or 40 (finished with errors). A required process input whose form side is empty is refused before anything launches. -->
 
+<!-- hosted:strip -->
 **A hand-made launch does not run, even from inside the form page (measured 2026-11-18).** The publish
 body is `[{"id": <process variable id>, "value": …}]` and the only header besides the content type is
 `formtemplateworkspaceid`; no cookie or token is involved. Replaying that pair with a fresh client-minted
@@ -225,28 +240,30 @@ occurred.") for a process the form IS wired to as well as for one it is not, bot
 and from `fetch` inside the live public form with the page's own `connectionId`. So the test could not tell
 whether a public form can start a process it is not wired to. Do not rely on it either way: a form-facing
 process must check identity and rights itself, on the server, as if anyone could call it.
+<!-- /hosted:strip -->
+<!-- hosted:add A form-facing process must check identity and rights itself, on the server, as if anyone could call it. -->
 
-A File output mapped to a control is fetched ONCE, right after the run, by
+A File output mapped to a control is fetched ONCE, right after the run<!-- hosted:strip -->, by
 `GET /api/formProcess/download` with no query string: the file is named by request HEADERS
 (`flowtemplateid`, `formtemplateid`, `instanceid`, `variableid`, `workspaceid`, `uploadfilepath` =
 `flow/flow-<processId>/flow-instance-<instanceId>/variable-<variableId>/<fileId>`), cookie auth,
-answer = the bytes with `content-disposition: attachment; filename=…`. A File output that is empty
-still triggers the call with `uploadfilepath: undefined` and gets a 400; harmless, but it shows in
+answer = the bytes with `content-disposition: attachment; filename=…`<!-- /hosted:strip -->. A File output that is empty
+still triggers the call<!-- hosted:strip --> with `uploadfilepath: undefined`<!-- /hosted:strip --> and gets a 400; harmless, but it shows in
 the console.
 
 **A synchronous step keeps the form locked for its whole run.** While a chain runs every button is
 `disabled` ([08](08-PITFALLS.md)); with `syncRun: true` that lasts until the process ends (measured:
 a hidden RUN_PROCESS button stayed `disabled` for the 33 s a document-generating process took, and
-came back the moment it answered). (Corrected 2026-11-30: with `syncRun: false` the chain does NOT end at launch on
-form-runtime 1.34; it waits for the result and the form stays locked, so a hidden poll button
+came back the moment it answered). (<!-- hosted:strip -->Corrected 2026-11-30: with<!-- /hosted:strip --><!-- hosted:add With --> `syncRun: false` the chain does NOT end at launch<!-- hosted:strip --> on
+form-runtime 1.34;<!-- /hosted:strip --><!-- hosted:add ; --> it waits for the result and the form stays locked, so a hidden poll button
 cannot run meanwhile. See §1.) A runtime that clicks a hidden button after
-a sync step must wait for `button.disabled === false`, not for a timer. Since form-runtime v1.34.0
-a `RUN_DATA_STORE_OPERATION` event (a read, a write or a saved query) raises the same loading bar
-and lock while it runs (source), and a failed one shows the toast "Something went wrong! The data
+a sync step must wait for `button.disabled === false`, not for a timer. <!-- hosted:strip -->Since form-runtime v1.34.0
+a `RUN_DATA_STORE_OPERATION`<!-- /hosted:strip --><!-- hosted:add A `RUN_DATA_STORE_OPERATION` --> event (a read, a write or a saved query) raises the same loading bar
+and lock while it runs<!-- hosted:strip --> (source), and a failed one<!-- /hosted:strip --><!-- hosted:add , and a failed one --> shows the toast "Something went wrong! The data
 store operation couldn't be completed..." instead of only logging.
 
-**What the public runtime changed around a run (form-runtime 1.30 to 1.32, 2026-10, read in the
-source; the runtime is never announced).**
+<!-- hosted:add **How the public runtime behaves around a run.** --><!-- hosted:strip -->**What the public runtime changed around a run (form-runtime 1.30 to 1.32, 2026-10, read in the
+source; the runtime is never announced).**<!-- /hosted:strip -->
 - A trigger that fails shows an error toast of the runtime's own; before, nothing on the page said so.
   A form with its own toasts may show two.
 - An async run whose push message does not arrive falls back to polling the run's status, so the
@@ -264,6 +281,7 @@ output map writes the dynamic row again; the table re-renders from the new value
 detail stays where it is. Controls set by the chain that OPENED a record (MAPs on its status) do
 not follow the new row by themselves: reopen the record, or tell the user it moved on.
 
+<!-- hosted:strip -->
 **Testing a form runtime without running anything (measured 2026-10-22).** Route
 `**/formProcess/**/launch*` in Playwright, pick the run by the request body's `flowTemplateId`, and
 fulfill it with `{"instanceId": "<any guid>", "status": 50, "variable": {<output name>: <value>},
@@ -272,6 +290,7 @@ their fields and variables, `visible` outputs show their controls, and the chain
 then run on the faked values. Nothing launches on the server (the publish before it only
 registers the inputs). This is how to rehearse states the test data no longer has; File outputs
 left out simply leave their viewers empty.
+<!-- /hosted:strip -->
 
 ## 4. Design rule: **one output variable per field, all primitives**
 
@@ -316,8 +335,8 @@ natively - which is also the honest completion signal (§6).
 
 ## 5. Notes on the process side
 
-- **Changing a process behind a live form?** Audit, speed, failure handling and rollout are in
-  [05-OPTIMIZING-A-WORKSPACE](../../../agents/procesio/IMPLEMENTATION-PATTERNS/05-OPTIMIZING-A-WORKSPACE.md).
+- **Changing a process behind a live form?** Audit, speed, failure handling and rollout are <!-- hosted:strip -->in
+  [05-OPTIMIZING-A-WORKSPACE](../../../agents/procesio/IMPLEMENTATION-PATTERNS/05-OPTIMIZING-A-WORKSPACE.md)<!-- /hosted:strip --><!-- hosted:add in the `patterns-optimizing` topic -->.
 - **A file input's variable is `FileDataModel`**, not a primitive type. `file` is
   not a type.
 - **`Call API v3` is superseded** - use `Call API`, with `Response Status`,
@@ -348,9 +367,9 @@ natively - which is also the honest completion signal (§6).
   came back null and `error[]` was empty. A returned warning object flows on and can be surfaced
   to the user.
 
-- **A process does not know who launched it.** `ProcessInfo` carries the workspace,
+- **A process does not know who launched it.** <!-- hosted:strip -->`ProcessInfo` carries the workspace,
   instance, template, name and start time, nothing about the caller, and a form maps
-  `instance.currentUser.email` into the publish body from the browser. So a form-facing
+  `instance.currentUser.email` into the publish body from the browser.<!-- /hosted:strip --><!-- hosted:add Identity values a form passes in (the signed-in user's id or e-mail) arrive as ordinary inputs. --> So a form-facing
   process that gates an action on "is this an admin" is checking a claim. Do the check in
   SQL anyway (it stops the honest mistakes and every other caller), make the action
   reversible (a status change rather than a `DELETE`), and log who claimed to do what, so
@@ -454,7 +473,7 @@ window.UXToast('This is taking longer than usual. You can fill the fields in man
 
 ## A public form that writes: visitor text never enters a Node
 
-A string variable spliced into a Node is code injection ([PROCESIO-NODE-CODE-NOTES](../PROCESIO-NODE-CODE-NOTES.md)),
+A string variable spliced into a Node is code injection<!-- hosted:strip --> ([PROCESIO-NODE-CODE-NOTES](../PROCESIO-NODE-CODE-NOTES.md))<!-- /hosted:strip -->,
 and on a public form anyone supplies that string. A booking-shaped write does not need a Node for the
 visitor's text at all. One Query Store script does the work, with every value bound as a parameter:
 
@@ -544,7 +563,7 @@ A visitor who opened the page before the change submits after it, so every state
 
 - **Stage on a duplicate.** `form-duplicate`, then `form-update --status 1 --is-private false`, then
   `post-customurl-formtemplate` with `{"Type": 3, "EntityType": 1, "EntityId": "<form>", "Url": ""}`: the answer's
-  `tinyUrl` opens at `https://forms.procesio.app/<tinyUrl>`. The copy runs the same processes and writes real rows,
+  `tinyUrl` opens at <!-- hosted:strip -->`https://forms.procesio.app/<tinyUrl>`<!-- /hosted:strip --><!-- hosted:add `<forms host>/<tinyUrl>` -->. The copy runs the same processes and writes real rows,
   so switch it off (`--state false`; the link then says "Form not found") whenever you are not testing.
 - **Make the shared process accept the old request first.** A new input the old page does not send needs a default
   that reproduces the old behaviour, and the old page should book end to end against it before anything else moves.
@@ -575,11 +594,11 @@ config:
     "outputMap": [{ "id": 0, "left": "rows", "right": "<target var/element>" }] } }
 ```
 
-Canonical fields: `page`, `countPerPage`, `rows`, `success`. At runtime the form calls
-`api/Form/dataStore/{id}/rows` (scoped to the template's workspace, PRC-5559). For reading
-a data store from a PROCESS (not a form) use the **Query Store** action (see
-`../PROCESIO-CONNECTORS-NOTES.md`). The process-designer data-store node adds the control
-types `data-store-mapper` / `data-store-decisional` (`FeComponentType` 46 / 47) with a
+Canonical fields: `page`, `countPerPage`, `rows`, `success`. <!-- hosted:strip -->At runtime the form calls
+`api/Form/dataStore/{id}/rows` (scoped to the template's workspace, PRC-5559).<!-- /hosted:strip --><!-- hosted:add At runtime the read is scoped to the form's workspace. --> For reading
+a data store from a PROCESS (not a form) use the **Query Store** action<!-- hosted:strip --> (see
+`../PROCESIO-CONNECTORS-NOTES.md`)<!-- /hosted:strip -->. The process-designer data-store node adds the control
+types `data-store-mapper` / `data-store-decisional`<!-- hosted:strip --> (`FeComponentType` 46 / 47)<!-- /hosted:strip --> with a
 richer decisional operator set (BETWEEN, IN/BELONGS, IS_EMPTY→IsNull, IS_NOT_EMPTY→IsNotNull).
 
 ### Filters, on load, and a dropdown (captured from the designer, run in the runtime)
@@ -605,16 +624,16 @@ writes `page` and `countPerPage` inputs and all four outputs. In a config, write
 
 The same event works as the form's own **onLoad** (top-level `events`, `Data.events`), so a
 form fills its tables and dropdowns when it opens, with no click and no process. A dropdown
-takes `rows` through its `sourceValue` and needs `sourceType` set (`JSON`), or it stays empty;
-see `../PROCESIO-FORM-QUERIES-NOTES.md`, "On load, in a dropdown".
+takes `rows` through its `sourceValue` and needs `sourceType` set (`JSON`), or it stays empty<!-- hosted:strip -->;
+see `../PROCESIO-FORM-QUERIES-NOTES.md`, "On load, in a dropdown"<!-- /hosted:strip -->.
 
 ### Add, Update, Delete
 
 The left of each input row is a column's display name, the right a form value or a typed value,
 and the only output is `success`. ADD fills the audit columns itself and takes no filters. An
 UPDATE needs filters (without them it changes nothing, and a mapped key column is refused); a
-DELETE with no filter deletes every row whose mapped columns all match. Full rules, and
-multi-statement saved queries: `../PROCESIO-FORM-QUERIES-NOTES.md`, "Add, Update, Delete".
+DELETE with no filter deletes every row whose mapped columns all match.<!-- hosted:strip --> Full rules, and
+multi-statement saved queries: `../PROCESIO-FORM-QUERIES-NOTES.md`, "Add, Update, Delete".<!-- /hosted:strip -->
 
 ### Saved queries: SQL from a form event
 
@@ -632,6 +651,6 @@ Three rules decide whether it works:
    queries some event references, so wire each query to an event.
 3. **Parameter names are sent exactly as declared**, and the SQL is first checked when it runs.
 
-The shapes, the run route, its errors and the tool actions (`form-get-queries`,
-`form-set-saved-statement`, `form-delete-saved-statement`, `form-run-saved-statement`) are in
-[`../PROCESIO-FORM-QUERIES-NOTES.md`](../PROCESIO-FORM-QUERIES-NOTES.md).
+<!-- hosted:add The tool actions are `form-get-queries`, --><!-- hosted:strip -->The shapes, the run route, its errors and the tool actions (`form-get-queries`,<!-- /hosted:strip -->
+`form-set-saved-statement`, `form-delete-saved-statement`, `form-run-saved-statement`<!-- hosted:strip -->) are in
+[`../PROCESIO-FORM-QUERIES-NOTES.md`](../PROCESIO-FORM-QUERIES-NOTES.md)<!-- /hosted:strip -->.

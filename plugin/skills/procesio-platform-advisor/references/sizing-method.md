@@ -39,23 +39,6 @@ Example (hypothetical, not a PROCESIO limit): 10,000 executions in one hour, eac
 
 Show low/base/high scenarios, input sources, units and uncertainty. Never substitute this illustrative slot count for a product or commercial guarantee.
 
-## Offline arithmetic helper
-
-Do this arithmetic by hand, or with the capacity calculator in the procesio-cli repository (skills/procesio-platform-advisor/scripts, Python 3.11+, not part of this plugin). Its input is one UTF-8 JSON object (maximum 64 KiB):
-
-```json
-{
-  "executions": 10000,
-  "available_seconds": 3600,
-  "mean_active_compute_seconds": 2,
-  "mean_occupied_seconds": 20,
-  "busy_interval_arrival_rate": 5,
-  "safety_factor": 1.25
-}
-```
-
-All rates/durations use seconds. Counts are nonnegative integers; available time is positive; the safety factor is at least one. Missing occupancy, Boolean/nonfinite numbers and unknown fields fail closed. Add optional `verified_slots_per_ee` (positive integer) together with a nonempty `capacity_source` only when that assumption has an attributable basis. The helper does not verify the source and never supplies a default product limit. Without capacity, its EE lower bound is null. Output is one JSON object, exit 0 on success or an error envelope and exit 1 for invalid data. Run low/base/high scenarios separately; it is not a queue simulator, multi-class planner, deployment tool or SLA proof.
-
 ## Commercial comparison
 
 Obtain current prices and contractual terms before calculating costs. Compare like for like:

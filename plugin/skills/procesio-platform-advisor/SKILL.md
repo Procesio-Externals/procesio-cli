@@ -26,7 +26,6 @@ Read:
 - `references/capability-map.md` for stable product areas and CLI-verifiable surfaces.
 - `references/fit-framework.md` for feasibility and prioritization.
 - `references/sizing-method.md` for capacity estimates without inventing prices.
-- The single-class capacity arithmetic in the sizing reference, once measurements are supplied; it does not certify EE limits.
 - `references/freshness-policy.md` before answering pricing, roadmap, compliance, hosting, certifications, or competitor questions.
 
 
@@ -54,7 +53,7 @@ If current sources are unavailable, give a provisional assessment, separate stab
 
 ## Non-negotiable rules
 
-- Do not expose private prices, internal plans, credentials, or customer details from stale skill prose.
+- Do not state prices, internal plans or other customers' details.
 - Do not present roadmap items as shipped features.
 - Do not equate infrastructure certification with automatic compliance of a customer's complete solution.
 - Do not claim a percentage cost advantage without a current, comparable workload and source.

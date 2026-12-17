@@ -1,8 +1,8 @@
 # Form patterns: generalized techniques (PROCESIO forms ↔ processes)
 
-These patterns were distilled from a production multi-step form workspace. Only reusable mechanics
+These patterns <!-- hosted:strip -->were distilled from a production multi-step form workspace. Only reusable mechanics
 are kept here: no client, id or business value. Each pattern says how it relates to
-`tools/procesio/FORM-DEV-GUIDE/`: **NEW** (not covered), **REFINES** (adds to or corrects a
+`tools/procesio/FORM-DEV-GUIDE/`<!-- /hosted:strip --><!-- hosted:add relate to the form guide, cited by chapter number (02 = `forms-code`, 04 = `forms-interaction`, 05 = `forms-motion`, 06 = `forms-process`, 08 = `forms-pitfalls`) -->: **NEW** (not covered), **REFINES** (adds to or corrects a
 section) or **CONFIRMS+** (covered, plus a field-tested detail).
 
 ---
@@ -24,7 +24,7 @@ section) or **CONFIRMS+** (covered, plus a field-tested detail).
   - **A MAP in the SAME chain as the JS never sees the flag it just wrote** (verified live): input
     values reach the model after a 500 ms debounce, so the first click always reads the old value
     and users learn to click twice. Read the flag from a LATER chain, through the trigger field of
-    P2 (FORM-DEV-GUIDE 04 §16), never from the button's own chain.
+    P2 (<!-- hosted:strip -->FORM-DEV-GUIDE <!-- /hosted:strip -->04 §16), never from the button's own chain.
   - The field must be *rendered* for JS to find it, so hide it with CSS, not `visible=false` (a
     hidden element is not in the DOM).
   - Also re-check silently on later edits and reset the flag to 0, or a user can pass, edit and still
@@ -40,8 +40,8 @@ section) or **CONFIRMS+** (covered, plus a field-tested detail).
   Next. The branch comes from the clicked button, never from a Boolean form variable (P3). **Modify**
   unlocks the step, resets its flag, hides every later step and resets them to their first-pass
   state. Measured at about 0.8 s from click to the next step. Recipe, rules and the renderer facts
-  behind it: FORM-DEV-GUIDE 04 §16. Wiring: `procesio form-set-element-chains`.
-- **Legacy form (what production forms were built with).** The triad below needs three clicks per
+  behind it: <!-- hosted:strip -->FORM-DEV-GUIDE <!-- /hosted:strip -->04 §16. Wiring: `procesio form-set-element-chains`.
+- **Legacy form<!-- hosted:strip --> (what production forms were built with)<!-- /hosted:strip -->.** The triad below needs three clicks per
   step (validate twice because of the P1 pitfall, then confirm). Migrate it rather than copy it.
 - **Problem.** The native stepper lets users move freely, and a step's data should be final before
   the next step unlocks.
@@ -188,7 +188,7 @@ section) or **CONFIRMS+** (covered, plus a field-tested detail).
 - **When.** Any large form submit, and any process shared by several variants of the same form.
 - **Pitfalls.**
   - Field keys are element **names**, so a duplicate name silently collides.
-  - Names can be re-derived in lower case after a designer save (see `PROCESIO-API-NOTES.md`), so
+  - Names can be re-derived in lower case after a designer save<!-- hosted:strip --> (see `PROCESIO-API-NOTES.md`)<!-- /hosted:strip -->, so
     resolve case-insensitively.
   - Files needed as `File` inputs should still be mapped explicitly.
 
@@ -219,11 +219,11 @@ section) or **CONFIRMS+** (covered, plus a field-tested detail).
     parent.
 
 ## P13. Async RUN_PROCESS: outputs do land, but the chain does not wait - REFINES 06 §1 / 08 "outputMap populates nothing"
-- **Observation.** Production forms here map dozens of outputs from `syncRun:false` events (71 async
+- **<!-- hosted:strip -->Observation.** Production forms here map dozens of outputs from `syncRun:false` events (71 async
   events against 12 sync) and depend on them for visibility and tables. This matches
   `PROCESIO-API-NOTES.md`: async outputs **arrive later**. It contradicts the guide's "fire and
   forget, outputMap can never populate" and should be re-verified live.
-- **Rule.** Async is fine when the outputs only paint the UI. Use `syncRun:true` whenever a **later
+- **Rule.**<!-- /hosted:strip --><!-- hosted:add Rule.** --> Async is fine when the outputs only paint the UI. Use `syncRun:true` whenever a **later
   event in the same chain** (MAP condition, JS, another process's inputMap) reads those outputs, or
   when a loader or Next must wait for them.
 - **Pitfall.** Several async processes on one click (status change + notify + refresh) have no
@@ -260,8 +260,8 @@ section) or **CONFIRMS+** (covered, plus a field-tested detail).
     evaluated on the variable's default, the TEXT "false", which a condition reads as true (measured
     live, P3). The load therefore runs for every visitor, and a correct condition would still be only
     a browser-side check.
-  - The re-check in the process is a claim check too: the e-mail it reads comes from the browser
-    ([05-OPTIMIZING-A-WORKSPACE](05-OPTIMIZING-A-WORKSPACE.md) O14).
+  - The <!-- hosted:strip -->re-check in the process is a claim check too: the e-mail it reads comes from the browser
+    ([05-OPTIMIZING-A-WORKSPACE](05-OPTIMIZING-A-WORKSPACE.md) O14).<!-- /hosted:strip --><!-- hosted:add safe choice for data only some people may see is a private form or a per-person token. -->
 
 ## P17. CSS by attribute-id families - NEW
 - **Mechanics.** Style with `[id="…"]` and prefix families (`[id^="separator"]`,

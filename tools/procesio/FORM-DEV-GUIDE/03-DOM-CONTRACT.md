@@ -29,8 +29,8 @@ build on.
 
 ### `.pds-c-*` - the design system. **Use with care.**
 
-These come from the `@procesio/procesio-design-system` npm package, whose internals
-are **not in this repo**. Only the ones the renderer's own SCSS references are safe;
+<!-- hosted:add These come from the platform's design system, whose internals can change. --><!-- hosted:strip -->These come from the `@procesio/procesio-design-system` npm package, whose internals
+are **not in this repo**.<!-- /hosted:strip --> Only the ones the renderer's own SCSS references are safe;
 anything deeper must be verified against a live render before you rely on it.
 
 | Selector | What it is |
@@ -156,9 +156,11 @@ Never hardcode the hash; it changes on every frontend rebuild. Clone an existing
 node of the same kind instead - `cloneNode(true)` carries the scope attributes, the inner
 markup and the theme for free.
 
+<!-- hosted:strip -->
 Worked example, with the inner-structure details and the "exclude your own node from the
 template query" trap:
 [`../dto/form/description.md`](../dto/form/description.md).
+<!-- /hosted:strip -->
 
 ### `overflow: hidden` on `.form-builder--form` kills page scrolling
 
@@ -280,14 +282,14 @@ scrolled:
   `box-shadow: inset 0 0 0 1000px <opaque field colour> !important`, with the colour read from a screenshot of a
   normal field when the wrapper is translucent, a `border-radius` that matches the wrapper's inner radius (the
   input is square and its corners would stick out), and `caret-color`, since the browser also forces `color`.
-  The selector survives the platform's CSS scoping. Typing never shows this, so test with real autofill: in Chrome
+  The selector survives the platform's CSS scoping. Typing never shows this, so test with real autofill<!-- hosted:strip -->: in Chrome
   driven by Playwright (`channel="chrome"`), the CDP call `Autofill.trigger` with an `address` fills a field
-  without saving anything.
-- **The branding band is an `<img>` in flow after the scroller** (`.form-builder-view > img`, 38 px).
-  A `position: fixed; bottom: 0` bar covers it: read its height at runtime and set `bottom` from it.
-  CSS cannot hide it (the class is filtered); the `hideBranding` config can.
+  without saving anything.<!-- /hosted:strip --><!-- hosted:add . -->
+- **The branding band is an `<img>` in flow after the scroller**<!-- hosted:strip --> (`.form-builder-view > img`, 38 px)<!-- /hosted:strip -->.
+  A `position: fixed; bottom: 0` bar covers it: read its height at runtime and set `bottom` from it.<!-- hosted:strip -->
+  CSS cannot hide it (the class is filtered); the `hideBranding` config can.<!-- /hosted:strip -->
 
-### Theme surfaces, tabs and buttons (read from the renderer's stylesheet and bundle, 2026-10-23)
+### Theme surfaces, tabs and buttons<!-- hosted:strip --> (read from the renderer's stylesheet and bundle, 2026-10-23)<!-- /hosted:strip -->
 
 - **Every container has a theme surface.** Sections (`--c-section-background`, `--bw-section`,
   `--pv-section`…), tabs (`--c-tabs-surface-background`, `--bw-tabs-surface`, `--pv-tabs-surface`
@@ -304,8 +306,8 @@ scrolled:
 - **A radio group's value is an attribute, not `.value`:** `[id=<radio id>] > [role=radiogroup] >
   label.pds-c-radiobox--group > input.pds-c-radiobox--field[modelvalue="<option value>"] +
   span.pds-c-radiobox[role=radio][aria-checked] + span.pds-c-radiobox--label`. The input has no
-  `value` attribute, so its `.value` is `"on"` for every option; read `getAttribute('modelvalue')`
-  (forms bundle, Radiobox.component, 2026-10-26). An empty option in the source list renders as a
+  `value` attribute, so its `.value` is `"on"` for every option; read `getAttribute('modelvalue')`<!-- hosted:strip -->
+  (forms bundle, Radiobox.component, 2026-10-26)<!-- /hosted:strip -->. An empty option in the source list renders as a
   radio with an empty label.
 - **A button's visible label is `.pds-c-button--text`.** The component also keeps a `v-show`-hidden
   span with the slot content. Hide `.pds-c-button--text` to dedupe and the button goes blank.
@@ -353,8 +355,8 @@ and width equal to the pixel). Style the ROW as the card (border, radius, backgr
 cells.
 
 - The design system's table body puts EVERY item between two helper rows, each a
-  `tr.pds-c-table--row.pds-c-table--row--before` / `--after` with one `td[colspan]` (read from the
-  forms bundle, GeneralTable, 2026-10-26). The Table's own `tbody` therefore holds, per dynamic row,
+  `tr.pds-c-table--row.pds-c-table--row--before` / `--after` with one `td[colspan]`<!-- hosted:strip --> (read from the
+  forms bundle, GeneralTable, 2026-10-26)<!-- /hosted:strip -->. The Table's own `tbody` therefore holds, per dynamic row,
   before-row, the row element itself (`div.form-builder--element`), after-row; the dynamic row's
   table does the same around every `div.--item`. A column defined with no key and no label still
   draws `th#th` and an empty cell per row.
@@ -400,8 +402,8 @@ wrapper of `HTMLAnchorElement.prototype.click` cancel that one `blob:` click (th
 revoke its own URL right after, so make a fresh one from the kept Blob). Load it into a hidden
 same-origin `<iframe>` and call `contentWindow.print()` on load. Measured: in Chrome the frame
 loads as `application/pdf` and `print()` opens the dialog with nothing saved. Where
-`navigator.pdfViewerEnabled === false` (PDF viewing turned off, and Playwright's default
-headless shell) the frame does not render the PDF, it DOWNLOADS it under the blob's GUID, so
+`navigator.pdfViewerEnabled === false` (PDF viewing turned off<!-- hosted:strip -->, and Playwright's default
+headless shell<!-- /hosted:strip -->) the frame does not render the PDF, it DOWNLOADS it under the blob's GUID, so
 skip the frame there and let the normal download run. Safari and Firefox print such a frame
 blank or refuse it: open the PDF in a new tab instead (inside the click, or the pop-up blocker
 stops it).
@@ -438,8 +440,8 @@ inside carries the element's `id` config as its DOM `id` and most configs as att
 - **Dynamic table:** `.form-builder--table` > `.pds-c-table--container` > `table.pds-c-table`;
   header cells `th#th<column key>`; the dynamic row's own `.pds-c-table--wrapper--empty` shows
   "Row is empty." with no data.
-- **Number field (`number-input`), since ui-builder 0.184 / 1.41 (design-system ADR 0001; measured
-  on the live runtime 2026-11-15: `1,5` accepted, `1.234,5` refused with the message below):** a
+- **Number field (`number-input`)<!-- hosted:strip -->, since ui-builder 0.184 / 1.41 (design-system ADR 0001; measured
+  on the live runtime 2026-11-15: `1,5` accepted, `1.234,5` refused with the message below)<!-- /hosted:strip -->:** a
   text field, `<input type="text" inputmode="decimal">`, not a native number input.
   ⚠ `input[type=number]` matches nothing; select it by the element's class or wrapper. A dot or
   a comma is the decimal separator (`1,5` is 1.5); thousands separators are refused. The model
